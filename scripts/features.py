@@ -1,0 +1,150 @@
+"""Point-in-time price features for every stock and date.
+
+All features use only data up to the date they describe, so the model can be
+tested honestly with walk-forward validation (no look-ahead).
+"""
+import numpy as np
+import pandas as pd
+
+FEATURES = [
+    "r5", "r21", "r63", "r126", "mom12_1", "vol21", "vol63", "dvol63", "hi52", "lo52",
+    "sma50", "sma200", "cross", "rsi14", "macd", "beta", "ivol", "skew63", "maxret21",
+    "volu", "ldv", "range21", "corr63", "r252", "m_r21", "m_vol21",
+]
+
+LABELS = {
+    "r5": ("1-week return", "Short-term reversal: last week's big movers often give some back"),
+    "r21": ("1-month return", "Recent 1-month performance"),
+    "r63": ("3-month return", "Medium-term trend"),
+    "r126": ("6-month return", "6-month momentum"),
+    "mom12_1": ("12-month momentum", "Return over the past year excluding the last month, a classic momentum factor"),
+    "vol21": ("1-month volatility", "How much the price swings day to day"),
+    "vol63": ("3-month volatility", "Price swings over 3 months"),
+    "dvol63": ("Downside volatility", "Size of the down days"),
+    "hi52": ("Distance from 52-week high", "Stocks near their highs tend to keep leading"),
+    "lo52": ("Distance from 52-week low", "How far it has bounced off the low"),
+    "sma50": ("vs 50-day average", "Price relative to its 50-day trend line"),
+    "sma200": ("vs 200-day average", "Price relative to its long-term trend line"),
+    "cross": ("50/200-day trend", "Golden cross (positive) or death cross (negative)"),
+    "rsi14": ("RSI (14)", "Overbought above 70, oversold below 30"),
+    "macd": ("MACD", "Trend acceleration"),
+    "beta": ("Beta", "Sensitivity to the market"),
+    "ivol": ("Stock-specific risk", "Volatility not explained by the market"),
+    "skew63": ("Return skew", "Lottery-like return pattern"),
+    "maxret21": ("Biggest daily gain (1M)", "Lottery effect: big spikes often fade"),
+    "volu": ("Volume surge", "Recent trading volume vs normal"),
+    "ldv": ("Liquidity", "Average dollar volume traded"),
+    "m_r21": ("Market 1-month return", "Market regime"),
+    "m_vol21": ("Market volatility", "Market regime"),
+    "range21": ("Daily trading range", "Average high-low range: how jumpy intraday trading is"),
+    "corr63": ("Correlation with market", "How closely it moves with the S&P 500"),
+    "r252": ("12-month return", "Total return over the past year"),
+}
+
+
+def rsi(close, n=14):
+    d = close.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
+    dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
+    rs = up / dn.replace(0, np.nan)
+    return 100 - 100 / (1 + rs)
+
+
+def build_raw(close, volume, market, high=None, low=None):
+    """Return dict feature -> DataFrame (dates x tickers) of raw values."""
+    close = close.astype(float)
+    ret = close.pct_change(fill_method=None)
+    mret = market.pct_change(fill_method=None).reindex(close.index)
+    F = {}
+    F["r5"] = close / close.shift(5) - 1
+    F["r21"] = close / close.shift(21) - 1
+    F["r63"] = close / close.shift(63) - 1
+    F["r126"] = close / close.shift(126) - 1
+    F["mom12_1"] = close.shift(21) / close.shift(252) - 1
+    F["vol21"] = ret.rolling(21, min_periods=15).std() * np.sqrt(252)
+    F["vol63"] = ret.rolling(63, min_periods=40).std() * np.sqrt(252)
+    F["dvol63"] = ret.where(ret < 0, 0).rolling(63, min_periods=40).std() * np.sqrt(252)
+    F["hi52"] = close / close.rolling(252, min_periods=120).max() - 1
+    F["lo52"] = close / close.rolling(252, min_periods=120).min() - 1
+    s50 = close.rolling(50, min_periods=40).mean()
+    s200 = close.rolling(200, min_periods=150).mean()
+    F["sma50"] = close / s50 - 1
+    F["sma200"] = close / s200 - 1
+    F["cross"] = s50 / s200 - 1
+    F["rsi14"] = rsi(close)
+    e12 = close.ewm(span=12, adjust=False).mean()
+    e26 = close.ewm(span=26, adjust=False).mean()
+    m = e12 - e26
+    F["macd"] = (m - m.ewm(span=9, adjust=False).mean()) / close
+    mxy = ret.mul(mret, axis=0).rolling(252, min_periods=120).mean()
+    mx = ret.rolling(252, min_periods=120).mean()
+    my = mret.rolling(252, min_periods=120).mean()
+    var = mret.rolling(252, min_periods=120).var(ddof=0)
+    F["beta"] = (mxy - mx.mul(my, axis=0)).div(var, axis=0)
+    mv63 = mret.rolling(63, min_periods=40).std() * np.sqrt(252)
+    F["ivol"] = np.sqrt((F["vol63"] ** 2 - (F["beta"] ** 2).mul(mv63 ** 2, axis=0)).clip(lower=0))
+    F["skew63"] = ret.rolling(63, min_periods=40).skew()
+    F["maxret21"] = ret.rolling(21, min_periods=15).max()
+    if volume is not None and not volume.empty:
+        volume = volume.reindex(index=close.index, columns=close.columns).astype(float)
+        F["volu"] = volume.rolling(20, min_periods=10).mean() / volume.rolling(120, min_periods=60).mean()
+        F["ldv"] = np.log1p((close * volume).rolling(21, min_periods=10).mean())
+    else:
+        F["volu"] = close * np.nan
+        F["ldv"] = close * np.nan
+    # market regime features (same value for all stocks on a date)
+    def bcast(s):
+        s = s.reindex(close.index)
+        return pd.DataFrame(np.repeat(s.values[:, None], close.shape[1], axis=1), index=close.index, columns=close.columns)
+    F["m_r21"] = bcast(market / market.shift(21) - 1)
+    F["m_vol21"] = bcast(mret.rolling(21).std() * np.sqrt(252))
+    F["r252"] = close / close.shift(252) - 1
+    if high is not None and low is not None:
+        hl = (high.reindex_like(close) - low.reindex_like(close)) / close
+        F["range21"] = hl.rolling(21, min_periods=15).mean()
+    else:
+        F["range21"] = close * np.nan
+    sx = ret.rolling(63, min_periods=40).std()
+    sm = mret.rolling(63, min_periods=40).std()
+    cxy = ret.mul(mret, axis=0).rolling(63, min_periods=40).mean() - ret.rolling(63, min_periods=40).mean().mul(mret.rolling(63, min_periods=40).mean(), axis=0)
+    F["corr63"] = cxy.div(sx.mul(sm, axis=0))
+    return F
+
+
+MARKET_FEATS = {"m_r21", "m_vol21"}
+
+
+def panel(F, close, dates, horizon=21, member=None):
+    """Long panel at sample dates with rank-normalised features and forward labels."""
+    fwd = close.shift(-horizon) / close - 1
+    rows = []
+    for d in dates:
+        if d not in close.index:
+            continue
+        x = {}
+        for k in FEATURES:
+            v = F[k].loc[d]
+            x[k] = v
+        df = pd.DataFrame(x)
+        df["date"] = d
+        df["ticker"] = df.index
+        df["fwd"] = fwd.loc[d]
+        ok = close.loc[d].notna() & F["vol63"].loc[d].notna() & F["r126"].loc[d].notna()
+        if member is not None:
+            ok &= member(d, df.index)
+        rows.append(df[ok.values])
+    P = pd.concat(rows, ignore_index=True)
+    # rank-normalise within each date among eligible stocks only
+    for k in FEATURES:
+        if k not in MARKET_FEATS:
+            P[k] = P.groupby("date")[k].rank(pct=True) - 0.5
+    for k in FEATURES:
+        if k in MARKET_FEATS:
+            P[k] = P[k].astype(float)
+        P[k] = P[k].fillna(0.0)
+    # excess return vs same-date median and rank target
+    g = P.groupby("date")["fwd"]
+    P["excess"] = P["fwd"] - g.transform("median")
+    P["y_rank"] = g.rank(pct=True) - 0.5
+    P["y_cls"] = (P["excess"] > 0).astype(int)
+    return P

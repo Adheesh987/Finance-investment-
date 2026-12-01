@@ -1,0 +1,478 @@
+"""Daily build: download data, train/score the engine, write the website's JSON.
+
+Usage: python scripts/build.py [--offline]   (--offline uses cached history only, for testing)
+"""
+import json, os, sys, time, math
+from datetime import datetime, timezone
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.path.dirname(__file__))
+from config import MACRO, SECTORS, REGIONS, FX
+import fetch, history, model, patterns, fscore, news, brief
+from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS
+from fetch import log, jload, jsave, clean, CACHE, region_of
+
+OUT = os.environ.get("OUT_DIR", "site/data")
+STATE = os.environ.get("STATE_DIR", "state")
+OFFLINE = "--offline" in sys.argv
+t_start = time.time()
+
+
+def r2(x, n=2):
+    return None if x is None or (isinstance(x, float) and not math.isfinite(x)) else round(float(x), n)
+
+
+# ------------------------------------------------------------------ 1. engine training on point-in-time history
+def train_engine():
+    hcache = history.download(os.path.join(CACHE, "hist")) if not OFFLINE else os.environ.get("HIST_DIR", os.path.join(CACHE, "hist"))
+    close, vol, hi, lo, spy, member = history.load(hcache)
+    log("history", close.shape, "last", close.index[-1].date())
+    F = build_raw(close.astype("float32"), vol.astype("float32"), spy, hi.astype("float32"), lo.astype("float32"))
+    dates = close.index[260::5]
+    dates = dates[dates >= "2005-01-01"]
+    P = panel(F, close, dates, horizon=63, member=member)
+    rep_path = os.path.join(STATE, "model_report.json")
+    rep = jload(rep_path, {})
+    age = time.time() - rep.get("ts", 0)
+    if age > 6 * 86400 or os.environ.get("FULL_RETRAIN"):
+        log("running full walk-forward evaluation")
+        O, metrics = model.walk_forward(P, test_years=float(os.environ.get("TEST_YEARS", 12)), step=52, embargo=13,
+                                        max_train=80000, log=log)
+        w = model.ensemble_weights(metrics)
+        O["ens"] = model.blend(O, w)
+        metrics["Ensemble"] = model.evaluate(O, "ens")
+        cal = model.calibration(O)
+        # yearly performance of the ensemble top-quintile vs universe
+        O["yr"] = pd.to_datetime(O["date"]).dt.year
+        yearly = []
+        for y, g in O.groupby("yr"):
+            q = g.groupby("date")["ens"].rank(pct=True)
+            top = g.loc[q > 0.8].groupby("date")["fwd"].mean().iloc[::13]
+            allm = g.groupby("date")["fwd"].mean().iloc[::13]
+            yearly.append({"year": int(y), "top": float((1 + top).prod() - 1), "all": float((1 + allm).prod() - 1)})
+        # candlestick pattern back-test on the same history (raw OHLC rescaled to adjusted)
+        try:
+            raw = pd.read_parquet(os.path.join(hcache, "prices.parquet"), columns=["date", "ticker", "open", "close"])
+            raw = raw[raw["date"] >= "2009-01-01"]
+            ro = raw.pivot(index="date", columns="ticker", values="open").reindex_like(close)
+            rc = raw.pivot(index="date", columns="ticker", values="close").reindex_like(close)
+            adjf = close / rc
+            pat = patterns.backtest(ro * adjf, hi, lo, close, close)
+        except Exception as e:
+            log("pattern backtest failed", e)
+            pat = rep.get("patterns", {})
+        # how well does the engine predict RISK? rank of trailing 3M vol vs realised next-3M vol
+        try:
+            fut = close.pct_change(fill_method=None).rolling(63).std().shift(-63)
+            rk = []
+            for d in sorted(P["date"].unique())[-300::4]:
+                a = F["vol63"].loc[d]; b_ = fut.loc[d]
+                ok = a.notna() & b_.notna()
+                if ok.sum() > 50:
+                    rk.append(a[ok].rank().corr(b_[ok].rank()))
+            risk_ic = float(np.nanmean(rk))
+        except Exception:
+            risk_ic = None
+        zoo = model.model_zoo()
+        rep = {"risk_ic": risk_ic, "horizon": "3 months (63 trading days)","ts": time.time(), "date": str(datetime.now(timezone.utc).date()), "weights": w,
+               "metrics": {k: {kk: vv for kk, vv in v.items()} for k, v in metrics.items()},
+               "calibration": cal, "yearly": yearly, "patterns": pat,
+               "models": {k: {"family": v[2], "desc": v[3], "kind": v[0]} for k, v in zoo.items()},
+               "n_rows": int(len(P)), "n_dates": int(P["date"].nunique()),
+               "period": [str(pd.Timestamp(P["date"].min()).date()), str(pd.Timestamp(P["date"].max()).date())]}
+        jsave(rep_path, rep)
+    else:
+        log("using model report from", rep.get("date"))
+    return P, rep
+
+
+# ------------------------------------------------------------------ 2. live features per region
+def live_features(px, uni):
+    close, volu, hi, lo = px["close"], px["volume"], px["high"], px["low"]
+    rows = []
+    raw_latest = {}
+    for reg, (idx_sym, _) in REGIONS.items():
+        ts = [t for t in uni if region_of(t) == reg and t in close.columns and close[t].notna().sum() > 260]
+        if not ts or idx_sym not in close.columns:
+            continue
+        mkt = close[idx_sym].ffill()
+        c = close[ts].ffill(limit=3)
+        F = build_raw(c, volu[ts], mkt, hi[ts], lo[ts])
+        d = c.index[-1]
+        X = pd.DataFrame({k: F[k].loc[d] for k in FEATURES})
+        raw_latest.update({t: X.loc[t].to_dict() for t in X.index})
+        for k in FEATURES:
+            if k not in MARKET_FEATS:
+                X[k] = X[k].rank(pct=True) - 0.5
+        X = X.fillna(0.0)
+        X["region"] = reg
+        rows.append(X)
+    X = pd.concat(rows)
+    return X, raw_latest
+
+
+def explain_ml(t, x, raw, coef):
+    """Top drivers from the ridge model (coefficient x standardised rank) with plain-English values."""
+    if not coef:
+        return []
+    contrib = {k: coef[k] * x[k] for k in FEATURES if k not in MARKET_FEATS}
+    items = sorted(contrib.items(), key=lambda kv: abs(kv[1]), reverse=True)[:5]
+    out = []
+    for k, v in items:
+        rv = raw.get(k)
+        if rv is None or (isinstance(rv, float) and not math.isfinite(rv)):
+            continue
+        name = LABELS[k][0]
+        if k in ("r5", "r21", "r63", "r126", "r252", "mom12_1", "hi52", "lo52", "sma50", "sma200", "cross"):
+            val = f"{rv * 100:+.1f}%"
+        elif k in ("vol21", "vol63", "dvol63", "ivol"):
+            val = f"{rv * 100:.0f}% a year"
+        elif k == "rsi14":
+            val = f"{rv:.0f}"
+        elif k in ("beta", "corr63", "volu"):
+            val = f"{rv:.2f}"
+        elif k == "maxret21":
+            val = f"{rv * 100:+.1f}%"
+        else:
+            val = None
+        out.append({"factor": name, "value": val, "effect": "up" if v > 0 else "down", "why": LABELS[k][1]})
+    return out
+
+
+def fund_reasons(m, s, sector_med):
+    R = []
+    pe = (1 / m["ey"]) if m.get("ey") and m["ey"] > 0 else None
+    med = sector_med.get("pe")
+    if s.get("value") is not None:
+        if s["value"] >= 70:
+            R.append(("up", f"Cheap vs its sector" + (f": P/E {pe:.1f} vs sector median {med:.1f}" if pe and med else "")))
+        elif s["value"] <= 30:
+            R.append(("down", f"Expensive vs its sector" + (f": P/E {pe:.1f} vs sector median {med:.1f}" if pe and med else "")))
+    if s.get("quality") is not None:
+        roe = m.get("roe")
+        if s["quality"] >= 70:
+            R.append(("up", "High-quality business" + (f": return on equity {roe * 100:.0f}%" if roe else "")))
+        elif s["quality"] <= 30:
+            R.append(("down", "Weak profitability or balance sheet" + (f": return on equity {roe * 100:.0f}%" if roe is not None else "")))
+    if s.get("growth") is not None:
+        g = m.get("rev_g")
+        if s["growth"] >= 70:
+            R.append(("up", "Growing faster than peers" + (f": revenue {g * 100:+.0f}% y/y" if g is not None else "")))
+        elif s["growth"] <= 30:
+            R.append(("down", "Growth lagging peers" + (f": revenue {g * 100:+.0f}% y/y" if g is not None else "")))
+    if m.get("fscore") is not None:
+        if m["fscore"] >= 7:
+            R.append(("up", f"Piotroski F-score {m['fscore']}/9: financial health improving"))
+        elif m["fscore"] <= 3:
+            R.append(("down", f"Piotroski F-score {m['fscore']}/9: financial health deteriorating"))
+    if m.get("upside") is not None:
+        if m["upside"] > 0.2:
+            R.append(("up", f"Analysts' average target is {m['upside'] * 100:.0f}% above the price"))
+        elif m["upside"] < -0.03:
+            R.append(("down", f"Price is already {abs(m['upside']) * 100:.0f}% above analysts' average target"))
+    return R
+
+
+def how_it_earns(name, info, ann):
+    L = []
+    rev = info.get("totalRevenue") or (ann[-1].get("revenue") if ann else None)
+    cur = info.get("currency") or ""
+    def money(x):
+        if x is None:
+            return None
+        a = abs(x)
+        for d, s in ((1e12, "T"), (1e9, "B"), (1e6, "M")):
+            if a >= d:
+                return f"{cur} {x / d:.1f}{s}".strip()
+        return f"{cur} {x:,.0f}".strip()
+    if rev:
+        L.append(f"{name} brought in {money(rev)} of revenue over the last 12 months.")
+    gm, om, pm = info.get("grossMargins"), info.get("operatingMargins"), info.get("profitMargins")
+    if gm is not None and pm is not None:
+        L.append(f"For every $100 of sales it keeps ${gm * 100:.0f} after the direct cost of its products"
+                 + (f", ${om * 100:.0f} after running the business (staff, R&D, marketing)" if om is not None else "")
+                 + f", and ${pm * 100:.0f} as final profit.")
+    if len(ann) >= 2 and ann[0].get("revenue") and ann[-1].get("revenue"):
+        g = (ann[-1]["revenue"] / ann[0]["revenue"]) ** (1 / (len(ann) - 1)) - 1
+        L.append(f"Revenue has grown about {g * 100:.0f}% a year over the last {len(ann) - 1} years.")
+    fcf = info.get("freeCashflow")
+    if fcf:
+        L.append(f"It generates {money(fcf)} of free cash flow, the cash left after investing in the business, "
+                 "which funds dividends, buybacks or growth.")
+    pe = info.get("trailingPE")
+    if pe and pe > 0:
+        L.append(f"At a P/E of {pe:.1f}, investors pay about ${pe:.0f} for every $1 of yearly profit.")
+    dy = info.get("trailingAnnualDividendYield")
+    if dy is None and info.get("dividendYield") is not None:
+        dy = info["dividendYield"] / 100  # yfinance reports this one in percent
+    if dy:
+        L.append(f"It pays a dividend yielding {dy * 100:.1f}% a year.")
+    return L
+
+
+# ------------------------------------------------------------------ 3. main
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(os.path.join(OUT, "s"), exist_ok=True)
+    os.makedirs(STATE, exist_ok=True)
+
+    P, rep = train_engine()
+    uni = fetch.get_universe() if not OFFLINE else jload(os.path.join(CACHE, "universe.json"), {})
+    macro_syms = [m[0] for m in MACRO] + [s for s, _ in SECTORS] + [v[0] for v in REGIONS.values()] + list(FX.values())
+    px = fetch.download_prices(list(uni) + macro_syms, period="2y") if not OFFLINE else pd.read_pickle(os.path.join(CACHE, "ohlcv.pkl"))
+    close = px["close"]
+    log("prices", close.shape)
+
+    # final model fit on history, score today's cross-section in every region
+    X, raw = live_features(px, uni)
+    ens, preds, importance, coef = model.train_final(P, rep["weights"], X, log=log)
+    ml = pd.Series(index=X.index, dtype=float)
+    votes = {}
+    for reg in X["region"].unique():
+        ix = X.index[X["region"] == reg]
+        ml.loc[ix] = ens.loc[ix].rank(pct=True) * 100
+        for k, p in preds.items():
+            pr = p.loc[ix].rank(pct=True)
+            for t in ix:
+                votes.setdefault(t, {})[k] = round(float(pr[t]) * 100)
+    cal = rep.get("calibration", [])
+
+    # fundamentals
+    funds = fetch.fetch_fundamentals(list(uni)) if not OFFLINE else {
+        t: jload(os.path.join(CACHE, "fund", t + ".json"), {}) for t in uni}
+    last_px = close.ffill().iloc[-1]
+    metrics, sectors = {}, {}
+    for t in uni:
+        rec = funds.get(t, {}) or {}
+        info = rec.get("info", {}) or {}
+        sectors[t] = info.get("sector") or uni[t].get("sector") or "Other"
+        metrics[t] = fscore.raw_metrics(t, rec, last_px.get(t))
+    S, M = fscore.score_all(metrics, sectors)
+    pe_med = {}
+    for sec, g in M.groupby("sector"):
+        e = g["ey"][g["ey"] > 0]
+        pe_med[sec] = {"pe": float(np.median(1 / e)) if len(e) >= 5 else None}
+
+    # stability and composite
+    rows = {}
+    regions = {t: region_of(t) for t in uni}
+    vol63 = {t: raw.get(t, {}).get("vol63") for t in uni}
+    vs = pd.Series(vol63, dtype=float)
+    stab = pd.Series(index=vs.index, dtype=float)
+    for reg in set(regions.values()):
+        ix = [t for t in vs.index if regions[t] == reg]
+        stab.loc[ix] = 100 - vs.loc[ix].rank(pct=True) * 100
+    # recent price stats
+    c_ff = close.ffill()
+    def chg(t, n):
+        s = c_ff[t].dropna() if t in c_ff else pd.Series(dtype=float)
+        return r2((s.iloc[-1] / s.iloc[-1 - n] - 1) * 100) if len(s) > n else None
+    def ytd(t):
+        s = c_ff[t].dropna() if t in c_ff else pd.Series(dtype=float)
+        if s.empty:
+            return None
+        prev = s[s.index.year < s.index[-1].year]
+        return r2((s.iloc[-1] / prev.iloc[-1] - 1) * 100) if len(prev) else None
+
+    # candlestick patterns firing now
+    try:
+        o, h, l = px["open"], px["high"], px["low"]
+        pat_now = patterns.latest(o[list(set(uni) & set(o.columns))], h[list(set(uni) & set(h.columns))],
+                                  l[list(set(uni) & set(l.columns))], close[list(set(uni) & set(close.columns))])
+    except Exception as e:
+        log("patterns latest failed", e)
+        pat_now = {}
+    pat_stats = rep.get("patterns", {})
+
+    # news
+    stock_news = {t: (funds.get(t, {}) or {}).get("news", []) for t in uni}
+    try:
+        feed = news.collect(uni, {t: v for t, v in stock_news.items() if v})
+    except Exception as e:
+        log("news failed", e)
+        feed = []
+    sent = {}
+    for it in feed:
+        for t in it["tickers"]:
+            sent.setdefault(t, []).append(it["sent"])
+
+    total = {}
+    for t in uni:
+        parts, wts = [], []
+        for val, w in ((ml.get(t), 0.25), (S.at[t, "fundamental"] if t in S.index and not pd.isna(S.at[t, "value"]) else None, 0.45),
+                       (S.at[t, "analyst"] if t in S.index else None, 0.15), (stab.get(t), 0.15)):
+            if val is not None and not pd.isna(val):
+                parts.append(val * w)
+                wts.append(w)
+        total[t] = sum(parts) / sum(wts) if wts else None
+    tot = pd.Series(total, dtype=float)
+    rating = {}
+    for reg in set(regions.values()):
+        ix = [t for t in tot.index if regions[t] == reg and not pd.isna(tot[t])]
+        q = tot.loc[ix].rank(pct=True)
+        for t in ix:
+            v = q[t]
+            rating[t] = "Strong Buy" if v > 0.9 else "Buy" if v > 0.75 else "Hold" if v > 0.25 else "Sell" if v > 0.1 else "Strong Sell"
+
+    # strategy screens
+    mom = pd.Series({t: raw.get(t, {}).get("mom12_1") for t in uni}, dtype=float)
+    s200 = pd.Series({t: raw.get(t, {}).get("sma200") for t in uni}, dtype=float)
+    rsi = pd.Series({t: raw.get(t, {}).get("rsi14") for t in uni}, dtype=float)
+    strat = {t: [] for t in uni}
+    for reg in set(regions.values()):
+        ix = [t for t in uni if regions[t] == reg]
+        sub = S.reindex(ix)
+        momq = mom.reindex(ix).rank(pct=True)
+        mcq = sub["mcap"].rank(pct=True)
+        dyq = sub["dy"].rank(pct=True)
+        volq = vs.reindex(ix).rank(pct=True)
+        mf = sub["magic_rank"].rank()
+        for t in ix:
+            g = lambda k: sub.at[t, k] if t in sub.index and not pd.isna(sub.at[t, k]) else None
+            if (g("value") or 0) >= 70: strat[t].append("Value")
+            if (momq.get(t) or 0) >= 0.8 and (s200.get(t) or -1) > 0: strat[t].append("Momentum")
+            if (g("quality") or 0) >= 70: strat[t].append("Quality")
+            if (g("growth") or 0) >= 70: strat[t].append("Growth")
+            if (mcq.get(t) or 0) >= 0.8 and (g("quality") or 0) >= 55 and (volq.get(t) or 1) <= 0.6: strat[t].append("Blue chip")
+            if (dyq.get(t) or 0) >= 0.75 and (g("quality") or 0) >= 40 and (g("dy") or 0) > 0.02: strat[t].append("Dividend")
+            if not pd.isna(mf.get(t, np.nan)) and mf.get(t) <= 25: strat[t].append("Magic formula")
+            if (g("fscore") or 0) >= 7: strat[t].append("Piotroski 7+")
+            if (volq.get(t) or 1) <= 0.2: strat[t].append("Low volatility")
+            if (rsi.get(t) or 50) < 32 and (ml.get(t) or 0) >= 55: strat[t].append("Oversold")
+
+    # calibration bucket for each stock
+    def cal_for(p):
+        if p is None or pd.isna(p) or not cal:
+            return None
+        d = min(10, int(p / 10) + 1)
+        return next((c for c in cal if c["decile"] == d), None)
+
+    # ---------------------------------------------- write per-stock files and screener
+    fx_now = {"USD": 1.0}
+    for ccy, sym in FX.items():
+        if sym in close.columns and close[sym].dropna().size:
+            fx_now[ccy] = float(close[sym].dropna().iloc[-1])
+    if fx_now.get("HKD"):
+        pass
+    scr = []
+    for t, u in uni.items():
+        rec = funds.get(t, {}) or {}
+        info = rec.get("info", {}) or {}
+        if t not in close.columns or close[t].dropna().empty:
+            continue
+        s = c_ff[t].dropna()
+        name = info.get("longName") or info.get("shortName") or u.get("name") or t
+        reg = regions[t]
+        m = metrics[t]
+        sc = S.loc[t].to_dict() if t in S.index else {}
+        item = {"t": t, "n": name, "r": reg, "idx": u.get("idx", []), "sec": sectors[t], "ind": info.get("industry") or u.get("industry"),
+                "ccy": info.get("currency") or REGIONS[reg][1], "px": r2(s.iloc[-1], 4), "d1": chg(t, 1), "w1": chg(t, 5), "m1": chg(t, 21),
+                "m3": chg(t, 63), "y1": chg(t, 252), "ytd": ytd(t), "mc": info.get("marketCap"), "pe": r2(info.get("trailingPE"), 1),
+                "fpe": r2(info.get("forwardPE"), 1), "dy": r2(m.get("dy") * 100, 2) if m.get("dy") else None,
+                "sc": r2(total.get(t), 0), "rt": rating.get(t, "Hold"), "ml": r2(ml.get(t), 0),
+                "fv": r2(sc.get("value"), 0), "fq": r2(sc.get("quality"), 0), "fg": r2(sc.get("growth"), 0),
+                "an": r2(sc.get("analyst"), 0), "st": r2(stab.get(t), 0), "fs": m.get("fscore"),
+                "vol": r2((vol63.get(t) or 0) * 100, 0) if vol63.get(t) else None, "beta": r2(raw.get(t, {}).get("beta"), 2),
+                "ed": (datetime.fromtimestamp(info["earningsTimestamp"], tz=timezone.utc).date().isoformat()
+                       if info.get("earningsTimestamp") and 0 < info["earningsTimestamp"] - time.time() < 21 * 86400 else None),
+                "vr": r2(raw.get(t, {}).get("volu"), 2),
+                "dv": (lambda v: r2(float(v) * float(s.iloc[-1]) / fx_now.get(info.get("currency") or REGIONS[reg][1], 1.0), 0) if v is not None and pd.notna(v) else None)(
+                    px["volume"][t].dropna().iloc[-1] if t in px["volume"] and px["volume"][t].dropna().size else None), "inst": r2((info.get("heldPercentInstitutions") or 0) * 100, 0) if info.get("heldPercentInstitutions") else None,
+                "short": r2((info.get("shortPercentOfFloat") or 0) * 100, 1) if info.get("shortPercentOfFloat") else None,
+                "na": info.get("numberOfAnalystOpinions"), "up": r2(m.get("upside") * 100, 0) if m.get("upside") is not None else None,
+                "tags": strat[t], "pat": [p["pattern"] for p in pat_now.get(t, [])][:2],
+                "sp": [r2(v, 4) for v in s.iloc[-30:].values]}
+        scr.append(item)
+        # full detail
+        o_, h_, l_, v_ = (px[k][t].reindex(s.index) if t in px[k] else None for k in ("open", "high", "low", "volume"))
+        ohlc = []
+        for i, d in enumerate(s.index[-520:]):
+            j = len(s) - min(520, len(s)) + i
+            ohlc.append([str(d.date()), r2(o_.iloc[j], 4) if o_ is not None else None, r2(h_.iloc[j], 4) if h_ is not None else None,
+                         r2(l_.iloc[j], 4) if l_ is not None else None, r2(s.iloc[j], 4),
+                         int(v_.iloc[j]) if v_ is not None and pd.notna(v_.iloc[j]) else 0])
+        reasons_f = fund_reasons(m, sc, pe_med.get(sectors[t], {}))
+        x = X.loc[t].to_dict() if t in X.index else None
+        detail = dict(item)
+        detail.update({
+            "ohlc": ohlc, "info": {k: clean(v) for k, v in info.items()}, "annual": rec.get("annual", []),
+            "quarterly": rec.get("quarterly", []), "divs": rec.get("divs", []), "earnings": rec.get("earnings", []),
+            "metrics": {k: (r2(v, 4) if isinstance(v, float) else v) for k, v in m.items() if k != "fdet"},
+            "fdet": m.get("fdet", []), "magic_rank": r2(sc.get("magic_rank"), 0),
+            "ml_reasons": explain_ml(t, x, raw.get(t, {}), coef) if x else [],
+            "f_reasons": [{"effect": e, "text": tx} for e, tx in reasons_f],
+            "votes": votes.get(t, {}), "calib": cal_for(ml.get(t)),
+            "patterns": [dict(p, **{"test": pat_stats.get(p["pattern"], {})}) for p in pat_now.get(t, [])],
+            "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts")} for n in stock_news.get(t, [])][:8]
+                     + [{"title": n["title"], "src": n["src"], "url": n["url"], "ts": n["ts"]} for n in feed if t in n["tickers"]][:6]),
+            "sent": r2(float(np.mean(sent[t])), 2) if sent.get(t) else None,
+            "earns": how_it_earns(name, info, rec.get("annual", [])),
+            "summary": info.get("longBusinessSummary"),
+            "raw": {k: r2(v, 4) for k, v in raw.get(t, {}).items() if k in FEATURES},
+        })
+        jsave(os.path.join(OUT, "s", t.replace("^", "_") + ".json"), detail)
+
+    # ---------------------------------------------- markets board
+    board = []
+    for sym, nm, grp, unit in MACRO:
+        if sym not in c_ff:
+            continue
+        s = c_ff[sym].dropna()
+        if s.empty:
+            continue
+        trend = None
+        if len(s) >= 200:
+            a50, a200 = s.tail(50).mean(), s.tail(200).mean()
+            trend = "Uptrend" if s.iloc[-1] > a50 > a200 else "Downtrend" if s.iloc[-1] < a50 < a200 else "Mixed"
+        board.append({"t": sym, "n": nm, "g": grp, "u": unit, "px": r2(s.iloc[-1], 4), "d1": chg(sym, 1), "w1": chg(sym, 5), "trend": trend,
+                      "hi52": r2(s.tail(252).max(), 4), "lo52": r2(s.tail(252).min(), 4),
+                      "m1": chg(sym, 21), "ytd": ytd(sym), "y1": chg(sym, 252),
+                      "sp": [r2(v, 4) for v in s.iloc[-120:].values], "dt": [str(d.date()) for d in s.index[-120:]]})
+    sectors_out = []
+    for sym, nm in SECTORS:
+        if sym in c_ff:
+            sectors_out.append({"t": sym, "n": nm, "d1": chg(sym, 1), "w1": chg(sym, 5), "m1": chg(sym, 21), "ytd": ytd(sym)})
+    fx = {}
+    for ccy, sym in FX.items():
+        if sym in c_ff and c_ff[sym].dropna().size:
+            fx[ccy] = r2(c_ff[sym].dropna().iloc[-1], 6)
+    fx["USD"] = 1.0
+
+    if len(scr) < 100:
+        log("FATAL: only", len(scr), "stocks scored; refusing to publish a broken site")
+        sys.exit(1)
+    scr_df = pd.DataFrame(scr)
+    try:
+        b = brief.make(scr_df, board, sectors_out, feed, rep)
+    except Exception as e:
+        import traceback; traceback.print_exc()
+        b = jload(os.path.join(OUT, "brief.json"), {}) or {"headline": "Market update", "lead": [], "stance": ""}
+    try:
+        track = brief.update_track(os.path.join(STATE, "track.json"), scr_df, c_ff, fx)
+    except Exception as e:
+        log("track failed", e)
+        track = jload(os.path.join(STATE, "track.json"), {})
+
+    now = datetime.now(timezone.utc)
+    jsave(os.path.join(OUT, "screener.json"), {"asof": str(close.index[-1].date()), "rows": scr})
+    jsave(os.path.join(OUT, "markets.json"), {"board": board, "sectors": sectors_out, "fx": fx})
+    jsave(os.path.join(OUT, "news.json"), {"items": feed[:300]})
+    jsave(os.path.join(OUT, "brief.json"), b)
+    jsave(os.path.join(OUT, "track.json"), track)
+    rep_out = {k: v for k, v in rep.items() if k != "ts"}
+    rep_out["importance"] = {k: r2(v, 4) for k, v in sorted(importance.items(), key=lambda kv: -kv[1])} if importance else {}
+    rep_out["ridge"] = {k: r2(v, 4) for k, v in (coef or {}).items()}
+    rep_out["labels"] = {k: list(v) for k, v in LABELS.items()}
+    rep_out["pattern_info"] = {k: list(v) for k, v in patterns.PATTERNS.items()}
+    jsave(os.path.join(OUT, "model.json"), rep_out)
+    ai = jload(os.path.join(STATE, "ai_brief.json"))
+    if ai:
+        jsave(os.path.join(OUT, "ai_brief.json"), ai)
+    jsave(os.path.join(OUT, "meta.json"), {"updated": now.isoformat(), "asof": str(close.index[-1].date()),
+                                           "n_stocks": len(scr), "secs": round(time.time() - t_start)})
+    log("done", len(scr), "stocks in", round(time.time() - t_start), "s")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,418 @@
+"""Download universe, prices, fundamentals, financial statements and per-stock news.
+
+Everything is cached in .cache/ so a partial failure never wipes the site:
+the last good value is reused and marked stale.
+"""
+import json, os, time, math, re
+from io import StringIO
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+
+import numpy as np
+import pandas as pd
+import requests
+
+from config import STI, DOW_FALLBACK, MACRO, SECTORS, NIKKEI_FALLBACK, HSI_FALLBACK, CN_FALLBACK, POPULAR
+
+CACHE = os.environ.get("CACHE_DIR", ".cache")
+os.makedirs(CACHE, exist_ok=True)
+UA = {"User-Agent": "Mozilla/5.0 (invest-desk; github actions) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
+
+
+def log(*a):
+    print(datetime.now().strftime("%H:%M:%S"), *a, flush=True)
+
+
+def jload(path, default=None):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def jsave(path, obj):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, separators=(",", ":"), default=_default)
+    os.replace(tmp, path)
+
+
+def _default(o):
+    if isinstance(o, (np.integer,)):
+        return int(o)
+    if isinstance(o, (np.floating,)):
+        return None if not np.isfinite(o) else float(o)
+    if isinstance(o, (pd.Timestamp, datetime)):
+        return o.isoformat()
+    return str(o)
+
+
+def clean(v):
+    """Make a value JSON safe (NaN/inf -> None, numpy -> python)."""
+    if v is None:
+        return None
+    if isinstance(v, (np.floating, float)):
+        return None if not math.isfinite(float(v)) else float(v)
+    if isinstance(v, (np.integer,)):
+        return int(v)
+    return v
+
+
+# ---------------------------------------------------------------- universe
+def _wiki_tables(url):
+    r = requests.get(url, headers=UA, timeout=30)
+    r.raise_for_status()
+    return pd.read_html(StringIO(r.text))
+
+
+def region_of(t):
+    if t.endswith(".SI"):
+        return "SG"
+    if t.endswith(".T"):
+        return "JP"
+    if t.endswith(".HK"):
+        return "HK"
+    if t.endswith(".SS") or t.endswith(".SZ"):
+        return "CN"
+    return "US"
+
+
+def yahoo_symbol(s):
+    return s.strip().replace(".", "-")
+
+
+def get_universe():
+    """Return dict ticker -> {name, sector, industry, idx:[...]}"""
+    cache = os.path.join(CACHE, "universe.json")
+    uni = {}
+
+    def add(t, name, idx, sector=None, industry=None):
+        d = uni.setdefault(t, {"name": name, "idx": [], "sector": sector, "industry": industry})
+        if idx not in d["idx"]:
+            d["idx"].append(idx)
+        d["sector"] = d["sector"] or sector
+        d["industry"] = d["industry"] or industry
+        if not d["name"]:
+            d["name"] = name
+
+    ok = True
+    try:  # primary: datasets/s-and-p-500-companies (GitHub, refreshed by its own Action)
+        cons = pd.read_csv(StringIO(requests.get(
+            "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv", headers=UA, timeout=30).text))
+        for _, r in cons.iterrows():
+            add(yahoo_symbol(r["Symbol"]), r["Security"], "S&P 500", r.get("GICS Sector"), r.get("GICS Sub-Industry"))
+        if sum("S&P 500" in v["idx"] for v in uni.values()) < 450:
+            raise ValueError("short list")
+        t = None
+    except Exception as e:
+        log("WARN S&P 500 csv failed, trying Wikipedia", e)
+        try:
+            t = _wiki_tables("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies")[0]
+        except Exception as e2:
+            log("WARN S&P 500 Wikipedia failed", e2)
+            t, ok = None, False
+    try:
+        if t is None:
+            raise StopIteration
+        for _, r in t.iterrows():
+            add(yahoo_symbol(r["Symbol"]), r["Security"], "S&P 500", r.get("GICS Sector"), r.get("GICS Sub-Industry"))
+        log("S&P 500:", sum("S&P 500" in v["idx"] for v in uni.values()))
+    except StopIteration:
+        pass
+    except Exception as e:
+        ok = False
+        log("WARN S&P 500 list failed", e)
+    try:
+        for t in _wiki_tables("https://en.wikipedia.org/wiki/Nasdaq-100"):
+            cols = [str(c) for c in t.columns]
+            if "Ticker" in cols and ("Company" in cols or "Security" in cols):
+                nc = "Company" if "Company" in cols else "Security"
+                sc = next((c for c in cols if "Sector" in c), None)
+                for _, r in t.iterrows():
+                    add(yahoo_symbol(r["Ticker"]), r[nc], "Nasdaq 100", r[sc] if sc else None)
+                break
+        log("Nasdaq 100:", sum("Nasdaq 100" in v["idx"] for v in uni.values()))
+    except Exception as e:
+        ok = False
+        log("WARN Nasdaq 100 list failed", e)
+    try:
+        dow = []
+        for t in _wiki_tables("https://en.wikipedia.org/wiki/Dow_Jones_Industrial_Average"):
+            cols = [str(c) for c in t.columns]
+            if "Symbol" in cols and "Company" in cols and len(t) >= 25:
+                dow = [(yahoo_symbol(str(r["Symbol"]).split(":")[-1]), r["Company"]) for _, r in t.iterrows()]
+                break
+        if len(dow) < 25:
+            raise ValueError("dow table not found")
+        for s, n in dow:
+            add(s, n, "Dow 30")
+    except Exception as e:
+        log("WARN Dow list failed, using fallback", e)
+        for s in DOW_FALLBACK:
+            add(s, None, "Dow 30")
+    for s, n in STI.items():
+        add(s, n, "STI 30")
+
+    def scrape_codes(url, idx, suffix, pad, fallback, mincount):
+        got = []
+        try:
+            for t in _wiki_tables(url):
+                cols = [str(c) for c in t.columns]
+                code_col = next((c for c in cols if re.search(r"code|ticker|symbol|stock", c, re.I)), None)
+                name_col = next((c for c in cols if re.search(r"company|name|constituent", c, re.I)), None)
+                if not code_col or not name_col or len(t) < mincount:
+                    continue
+                for _, r in t.iterrows():
+                    m = re.search(r"(\d{4,6})", str(r[code_col]))
+                    if m:
+                        code = m.group(1).zfill(pad)
+                        sfx = suffix(code) if callable(suffix) else suffix
+                        got.append((code + sfx, str(r[name_col])))
+                if len(got) >= mincount:
+                    break
+                got = []
+        except Exception as e:
+            log("WARN", idx, "scrape failed", e)
+        if len(got) < mincount:
+            log("WARN", idx, "using fallback list")
+            got = list(fallback.items())
+        for s, n in got:
+            add(s, n, idx)
+        log(idx, len(got))
+
+    scrape_codes("https://en.wikipedia.org/wiki/Nikkei_225", "Nikkei 225", ".T", 4, NIKKEI_FALLBACK, 150)
+    scrape_codes("https://en.wikipedia.org/wiki/Hang_Seng_Index", "Hang Seng", ".HK", 4, HSI_FALLBACK, 40)
+    scrape_codes("https://en.wikipedia.org/wiki/SSE_50_Index", "SSE 50", ".SS", 6, CN_FALLBACK, 30)
+    for reg, d in POPULAR.items():
+        for s, n in d.items():
+            add(s, n, "Popular")
+    for s, n in CN_FALLBACK.items():  # add Shenzhen leaders too
+        if s.endswith(".SZ"):
+            add(s, n, "China A leaders")
+
+    prev = jload(cache, {})
+    if not ok and prev:
+        # keep previous memberships for indices we failed to refresh
+        for t, d in prev.items():
+            if t not in uni:
+                uni[t] = d
+    jsave(cache, uni)
+    return uni
+
+
+# ---------------------------------------------------------------- prices
+def download_prices(tickers, period="5y"):
+    """Adjusted close and volume panels (dates x tickers)."""
+    import yfinance as yf
+    closes, vols, opens, highs, lows = [], [], [], [], []
+    tickers = list(dict.fromkeys(tickers))
+    for i in range(0, len(tickers), 80):
+        chunk = tickers[i:i + 80]
+        for attempt in range(3):
+            try:
+                df = yf.download(chunk, period=period, interval="1d", auto_adjust=True, group_by="ticker",
+                                 threads=True, progress=False)
+                break
+            except Exception as e:
+                log("retry chunk", i, e)
+                time.sleep(5 * (attempt + 1))
+        else:
+            continue
+        if not isinstance(df.columns, pd.MultiIndex):  # single ticker
+            df.columns = pd.MultiIndex.from_product([[chunk[0]], df.columns])
+        for lst, fld in ((closes, "Close"), (vols, "Volume"), (opens, "Open"), (highs, "High"), (lows, "Low")):
+            lst.append(df.xs(fld, axis=1, level=1, drop_level=True))
+        log(f"prices {i + len(chunk)}/{len(tickers)}")
+    def cat(lst):
+        if not lst:
+            return pd.DataFrame()
+        x = pd.concat(lst, axis=1)
+        x.index = pd.to_datetime(x.index).tz_localize(None)
+        return x.loc[:, ~x.columns.duplicated()].sort_index()
+    out = {k: cat(v) for k, v in (("close", closes), ("volume", vols), ("open", opens), ("high", highs), ("low", lows))}
+    path = os.path.join(CACHE, "ohlcv.pkl")
+    if len(out["close"].columns) > 10:
+        pd.to_pickle(out, path)
+    elif os.path.exists(path):
+        log("WARN price download failed, using cached panel")
+        out = pd.read_pickle(path)
+    return out
+
+
+# ---------------------------------------------------------------- fundamentals
+INFO_KEYS = [
+    "longName", "shortName", "sector", "industry", "longBusinessSummary", "country", "website", "fullTimeEmployees",
+    "currency", "marketCap", "enterpriseValue", "trailingPE", "forwardPE", "pegRatio", "priceToBook",
+    "priceToSalesTrailing12Months", "enterpriseToEbitda", "enterpriseToRevenue", "profitMargins", "grossMargins",
+    "operatingMargins", "ebitdaMargins", "returnOnEquity", "returnOnAssets", "revenueGrowth", "earningsGrowth",
+    "earningsQuarterlyGrowth", "debtToEquity", "currentRatio", "quickRatio", "totalCash", "totalDebt",
+    "freeCashflow", "operatingCashflow", "totalRevenue", "netIncomeToCommon", "trailingEps", "forwardEps",
+    "dividendYield", "trailingAnnualDividendYield", "payoutRatio", "beta", "targetMeanPrice", "targetHighPrice",
+    "targetLowPrice", "recommendationMean", "recommendationKey", "numberOfAnalystOpinions", "fiftyTwoWeekHigh",
+    "fiftyTwoWeekLow", "shortPercentOfFloat", "heldPercentInstitutions", "earningsTimestamp",
+    "earningsTimestampStart", "exDividendDate", "bookValue", "sharesOutstanding", "averageVolume",
+]
+
+ROWS = {
+    "revenue": ["Total Revenue", "Operating Revenue"],
+    "cogs": ["Cost Of Revenue", "Reconciled Cost Of Revenue"],
+    "gross": ["Gross Profit"],
+    "opinc": ["Operating Income", "Total Operating Income As Reported"],
+    "ebit": ["EBIT", "Operating Income"],
+    "net": ["Net Income", "Net Income Common Stockholders"],
+    "eps": ["Diluted EPS", "Basic EPS"],
+    "rnd": ["Research And Development"],
+    "sga": ["Selling General And Administration"],
+    "interest": ["Interest Expense"],
+    # balance sheet
+    "assets": ["Total Assets"],
+    "cur_assets": ["Current Assets"],
+    "cur_liab": ["Current Liabilities"],
+    "ltd": ["Long Term Debt", "Long Term Debt And Capital Lease Obligation"],
+    "debt": ["Total Debt"],
+    "cash": ["Cash And Cash Equivalents", "Cash Cash Equivalents And Short Term Investments"],
+    "ppe": ["Net PPE"],
+    "equity": ["Stockholders Equity", "Common Stock Equity"],
+    "shares": ["Ordinary Shares Number", "Share Issued"],
+    # cash flow
+    "cfo": ["Operating Cash Flow", "Cash Flow From Continuing Operating Activities"],
+    "capex": ["Capital Expenditure"],
+    "fcf": ["Free Cash Flow"],
+    "buyback": ["Repurchase Of Capital Stock"],
+    "divpaid": ["Cash Dividends Paid", "Common Stock Dividend Paid"],
+}
+
+
+def _stmt(*dfs):
+    """Merge income, balance and cash-flow statements into one record per period."""
+    dfs = [d for d in dfs if d is not None and not getattr(d, "empty", True)]
+    if not dfs:
+        return []
+    cols = sorted({pd.Timestamp(c) for d in dfs for c in d.columns}, reverse=True)[:5]
+    out = []
+    for col in cols:
+        rec = {"period": str(col.date())}
+        for k, names in ROWS.items():
+            val = None
+            for d in dfs:
+                cmatch = [c for c in d.columns if pd.Timestamp(c) == col]
+                if not cmatch:
+                    continue
+                for n in names:
+                    if n in d.index:
+                        v = d.loc[n, cmatch[0]]
+                        if pd.notna(v):
+                            val = float(v)
+                            break
+                if val is not None:
+                    break
+            rec[k] = val
+        if rec.get("revenue") is not None or rec.get("assets") is not None:
+            out.append(rec)
+    return out[::-1]
+
+
+def _news(tk):
+    out = []
+    try:
+        for it in (tk.news or [])[:8]:
+            c = it.get("content", it)
+            title = c.get("title")
+            if not title:
+                continue
+            prov = (c.get("provider") or {}).get("displayName") if isinstance(c.get("provider"), dict) else it.get("publisher")
+            url = ((c.get("canonicalUrl") or {}).get("url") if isinstance(c.get("canonicalUrl"), dict) else None) or it.get("link")
+            ts = c.get("pubDate") or c.get("displayTime")
+            if not ts and it.get("providerPublishTime"):
+                ts = datetime.fromtimestamp(it["providerPublishTime"], tz=timezone.utc).isoformat()
+            out.append({"title": title, "src": prov or "Yahoo Finance", "url": url, "ts": ts,
+                        "summary": (c.get("summary") or "")[:280]})
+    except Exception:
+        pass
+    return out
+
+
+def fetch_one(t, need_fin):
+    import yfinance as yf
+    tk = yf.Ticker(t)
+    rec = {"t": t}
+    for attempt in range(4):
+        try:
+            info = tk.info or {}
+            rec["info"] = {k: clean(info.get(k)) for k in INFO_KEYS if info.get(k) is not None}
+            break
+        except Exception as e:
+            # Yahoo rate limits shared CI runners now and then: back off and retry
+            time.sleep((30 if "rate" in str(e).lower() or "429" in str(e) else 3) * (attempt + 1))
+    if need_fin:
+        try:
+            rec["annual"] = _stmt(tk.income_stmt, tk.balance_sheet, tk.cashflow)
+        except Exception:
+            pass
+        try:
+            rec["quarterly"] = _stmt(tk.quarterly_income_stmt, tk.quarterly_balance_sheet, tk.quarterly_cashflow)
+        except Exception:
+            pass
+        try:
+            d = tk.dividends
+            if d is not None and len(d):
+                d.index = pd.to_datetime(d.index).tz_localize(None)
+                yr = d.groupby(d.index.year).sum().tail(6)
+                rec["divs"] = [{"year": int(y), "amt": float(v)} for y, v in yr.items()]
+        except Exception:
+            pass
+    try:
+        ed = tk.get_earnings_dates(limit=12)
+        if ed is not None and len(ed):
+            ed = ed.reset_index()
+            dcol = ed.columns[0]
+            out = []
+            for _, r in ed.iterrows():
+                est, act = r.get("EPS Estimate"), r.get("Reported EPS")
+                sur = r.get("Surprise(%)")
+                out.append({"date": str(pd.Timestamp(r[dcol]).date()), "est": clean(est), "act": clean(act),
+                            "surprise": clean(sur)})
+            rec["earnings"] = out
+    except Exception:
+        pass
+    rec["news"] = _news(tk)
+    return rec
+
+
+def fetch_fundamentals(tickers, workers=5):
+    """info daily, financial statements weekly (cached)."""
+    now = time.time()
+    out = {}
+    jobs = {}
+    with ThreadPoolExecutor(workers) as ex:
+        for t in tickers:
+            path = os.path.join(CACHE, "fund", t + ".json")
+            old = jload(path, {})
+            need_fin = now - old.get("fin_ts", 0) > 3 * 86400 or not old.get("annual")
+            jobs[ex.submit(fetch_one, t, need_fin)] = (t, old, need_fin, path)
+        done = 0
+        for f in as_completed(jobs):
+            t, old, need_fin, path = jobs[f]
+            try:
+                rec = f.result()
+            except Exception as e:
+                rec = {"t": t}
+            merged = dict(old)
+            if rec.get("info"):
+                merged["info"] = rec["info"]
+                merged["info_ts"] = now
+            for k in ("annual", "quarterly", "divs", "earnings"):
+                if rec.get(k):
+                    merged[k] = rec[k]
+            if need_fin and rec.get("annual"):
+                merged["fin_ts"] = now
+            if rec.get("news"):
+                merged["news"] = rec["news"]
+            jsave(path, merged)
+            out[t] = merged
+            done += 1
+            if done % 50 == 0:
+                log(f"fundamentals {done}/{len(tickers)}")
+    return out
