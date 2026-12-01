@@ -7,9 +7,30 @@ import numpy as np
 import pandas as pd
 
 
+def _num(v):
+    """Coerce Yahoo values (sometimes strings like '1.2%' or 'Infinity') to a finite float or None."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, str):
+        v = v.strip().replace(",", "")
+        pct = v.endswith("%")
+        try:
+            v = float(v.rstrip("%")) / (100 if pct else 1)
+        except ValueError:
+            return None
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return None
+    return v if np.isfinite(v) else None
+
+
 def _g(d, k):
-    v = d.get(k)
-    return None if v is None or (isinstance(v, float) and not np.isfinite(v)) else v
+    return _num(d.get(k))
+
+
+TEXT_KEYS = {"longName", "shortName", "sector", "industry", "longBusinessSummary", "country", "website", "currency",
+             "recommendationKey", "quoteType", "category", "fundFamily"}
 
 
 def piotroski(annual):
@@ -48,7 +69,7 @@ def piotroski(annual):
 
 
 def raw_metrics(t, rec, last_px):
-    info = rec.get("info", {}) or {}
+    info = {k: (_num(v) if not isinstance(v, str) or k not in TEXT_KEYS else v) for k, v in (rec.get("info", {}) or {}).items()}
     ann = rec.get("annual") or []
     a = ann[-1] if ann else {}
     mcap = _g(info, "marketCap")

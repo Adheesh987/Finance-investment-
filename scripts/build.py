@@ -241,6 +241,9 @@ def main():
     # fundamentals
     funds = fetch.fetch_fundamentals(list(uni), etfs=[t for t, u in uni.items() if u.get("etf") or u.get("fund")]) if not OFFLINE else {
         t: jload(os.path.join(CACHE, "fund", t + ".json"), {}) for t in uni}
+    for t, rec in funds.items():
+        if rec and rec.get("info"):
+            rec["info"] = {k: (v if k in fscore.TEXT_KEYS else fscore._num(v)) for k, v in rec["info"].items()}
     last_px = close.ffill().iloc[-1]
     metrics, sectors = {}, {}
     for t in uni:
