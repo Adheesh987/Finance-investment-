@@ -12,11 +12,13 @@ import numpy as np
 import pandas as pd
 import requests
 
-from config import STI, DOW_FALLBACK, MACRO, SECTORS, NIKKEI_FALLBACK, HSI_FALLBACK, CN_FALLBACK, POPULAR
+from config import STI, DOW_FALLBACK, MACRO, SECTORS, NIKKEI_FALLBACK, HSI_FALLBACK, CN_FALLBACK, POPULAR, NDX_FALLBACK, ETFS, FUNDS, SG_REITS
 
 CACHE = os.environ.get("CACHE_DIR", ".cache")
 os.makedirs(CACHE, exist_ok=True)
 UA = {"User-Agent": "Mozilla/5.0 (invest-desk; github actions) AppleWebKit/537.36 Chrome/120 Safari/537.36"}
+# Wikipedia asks bots to identify themselves with a contact URL
+WIKI_UA = {"User-Agent": "InvestDeskBot/1.0 (https://github.com/Adheesh987/Finance-investment-; educational research tool)"}
 
 
 def log(*a):
@@ -62,7 +64,7 @@ def clean(v):
 
 # ---------------------------------------------------------------- universe
 def _wiki_tables(url):
-    r = requests.get(url, headers=UA, timeout=30)
+    r = requests.get(url, headers=WIKI_UA, timeout=30)
     r.raise_for_status()
     return pd.read_html(StringIO(r.text))
 
@@ -135,8 +137,11 @@ def get_universe():
                 break
         log("Nasdaq 100:", sum("Nasdaq 100" in v["idx"] for v in uni.values()))
     except Exception as e:
-        ok = False
         log("WARN Nasdaq 100 list failed", e)
+    if sum("Nasdaq 100" in v["idx"] for v in uni.values()) < 90:
+        log("Nasdaq 100 using fallback list")
+        for s in NDX_FALLBACK:
+            add(s, None, "Nasdaq 100")
     try:
         dow = []
         for t in _wiki_tables("https://en.wikipedia.org/wiki/Dow_Jones_Industrial_Average"):
@@ -185,6 +190,16 @@ def get_universe():
     scrape_codes("https://en.wikipedia.org/wiki/Nikkei_225", "Nikkei 225", ".T", 4, NIKKEI_FALLBACK, 150)
     scrape_codes("https://en.wikipedia.org/wiki/Hang_Seng_Index", "Hang Seng", ".HK", 4, HSI_FALLBACK, 40)
     scrape_codes("https://en.wikipedia.org/wiki/SSE_50_Index", "SSE 50", ".SS", 6, CN_FALLBACK, 30)
+    for reg, d in ETFS.items():
+        for s, n in d.items():
+            add(s, n, "ETF")
+            uni[s]["etf"] = True
+    for s, (n, cat) in FUNDS.items():
+        add(s, n, "Funds")
+        uni[s]["fund"] = True
+        uni[s]["fcat"] = cat
+    for s, n in SG_REITS.items():
+        add(s, n, "S-REITs")
     for reg, d in POPULAR.items():
         for s, n in d.items():
             add(s, n, "Popular")
@@ -253,6 +268,8 @@ INFO_KEYS = [
     "targetLowPrice", "recommendationMean", "recommendationKey", "numberOfAnalystOpinions", "fiftyTwoWeekHigh",
     "fiftyTwoWeekLow", "shortPercentOfFloat", "heldPercentInstitutions", "earningsTimestamp",
     "earningsTimestampStart", "exDividendDate", "bookValue", "sharesOutstanding", "averageVolume",
+    "quoteType", "netExpenseRatio", "totalAssets", "yield", "category", "fundFamily", "navPrice", "ytdReturn",
+    "threeYearAverageReturn", "fiveYearAverageReturn", "trailingThreeMonthReturns",
 ]
 
 ROWS = {
@@ -381,16 +398,17 @@ def fetch_one(t, need_fin):
     return rec
 
 
-def fetch_fundamentals(tickers, workers=5):
-    """info daily, financial statements weekly (cached)."""
+def fetch_fundamentals(tickers, workers=5, etfs=()):
+    """info every run, financial statements every few days (cached). ETFs have no statements."""
     now = time.time()
+    etfs = set(etfs)
     out = {}
     jobs = {}
     with ThreadPoolExecutor(workers) as ex:
         for t in tickers:
             path = os.path.join(CACHE, "fund", t + ".json")
             old = jload(path, {})
-            need_fin = now - old.get("fin_ts", 0) > 3 * 86400 or not old.get("annual")
+            need_fin = t not in etfs and (now - old.get("fin_ts", 0) > 3 * 86400 or not old.get("annual"))
             jobs[ex.submit(fetch_one, t, need_fin)] = (t, old, need_fin, path)
         done = 0
         for f in as_completed(jobs):

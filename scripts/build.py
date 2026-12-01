@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
-from config import MACRO, SECTORS, REGIONS, FX
+from config import MACRO, SECTORS, REGIONS, FX, ETF_CAT, THEMES
 import fetch, history, model, patterns, fscore, news, brief
 from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS
 from fetch import log, jload, jsave, clean, CACHE, region_of
@@ -239,7 +239,7 @@ def main():
     cal = rep.get("calibration", [])
 
     # fundamentals
-    funds = fetch.fetch_fundamentals(list(uni)) if not OFFLINE else {
+    funds = fetch.fetch_fundamentals(list(uni), etfs=[t for t, u in uni.items() if u.get("etf") or u.get("fund")]) if not OFFLINE else {
         t: jload(os.path.join(CACHE, "fund", t + ".json"), {}) for t in uni}
     last_px = close.ffill().iloc[-1]
     metrics, sectors = {}, {}
@@ -306,10 +306,54 @@ def main():
                 parts.append(val * w)
                 wts.append(w)
         total[t] = sum(parts) / sum(wts) if wts else None
+    # ---- asset class, category, themes
+    def cls_of(t, info):
+        u = uni[t]
+        if u.get("etf"):
+            return "ETF"
+        if u.get("fund") or info.get("quoteType") == "MUTUALFUND":
+            return "Fund"
+        ind = (info.get("industry") or u.get("industry") or "")
+        nm = (info.get("longName") or u.get("name") or "").lower()
+        if ind.startswith("REIT") or " reit" in nm or "real estate investment trust" in nm or ("trust" in nm and sectors.get(t) == "Real Estate"):
+            return "REIT"
+        return "Stock"
+    acls, acat, athemes = {}, {}, {}
+    for t in uni:
+        info = (funds.get(t, {}) or {}).get("info", {}) or {}
+        k = cls_of(t, info)
+        acls[t] = k
+        ind = info.get("industry") or uni[t].get("industry") or ""
+        acat[t] = ETF_CAT.get(t) if k == "ETF" else uni[t].get("fcat") if k == "Fund" else (ind if k == "REIT" else None)
+        nm = " " + (info.get("longName") or uni[t].get("name") or "").lower() + " "
+        th = [name for name, rule in THEMES.items()
+              if any(x.lower() in ind.lower() for x in rule["ind"]) or any(x in nm for x in rule["kw"])]
+        divs = (funds.get(t, {}) or {}).get("divs", [])
+        if len(divs) >= 5 and all(divs[i]["amt"] >= divs[i - 1]["amt"] * 0.98 for i in range(1, len(divs) - 1)):
+            th.append("Dividend aristocrats")
+        if k == "REIT" and "Data centres" not in th and "Data Center" in ind:
+            th.append("Data centres")
+        athemes[t] = th
+    # ---- ETFs and funds: no company fundamentals, so score on price models, trend, timing, income and cost
+    pool = [t for t in uni if acls[t] in ("ETF", "Fund")]
+    if pool:
+        P_ = pd.DataFrame({t: {"ml": ml.get(t), "mom": raw.get(t, {}).get("mom12_1"), "s200": raw.get(t, {}).get("sma200"),
+                               "rsi": raw.get(t, {}).get("rsi14"), "dy": metrics[t].get("dy"),
+                               "er": ((funds.get(t, {}) or {}).get("info", {}) or {}).get("netExpenseRatio")} for t in pool}).T.astype(float)
+        trend = P_["mom"].rank(pct=True) * 70 + (P_["s200"] > 0) * 30
+        timing = 100 - P_["rsi"].rank(pct=True) * 100
+        income = P_["dy"].rank(pct=True) * 100
+        cost = 100 - P_["er"].rank(pct=True) * 100
+        sc_ = (0.40 * P_["ml"].fillna(50) + 0.25 * trend.fillna(50) + 0.15 * timing.fillna(50) + 0.10 * income.fillna(30) + 0.10 * cost.fillna(50))
+        for t in pool:
+            total[t] = float(sc_[t]) if pd.notna(sc_[t]) else total.get(t)
     tot = pd.Series(total, dtype=float)
     rating = {}
-    for reg in set(regions.values()):
-        ix = [t for t in tot.index if regions[t] == reg and not pd.isna(tot[t])]
+    groups = [[t for t in tot.index if regions[t] == reg and acls.get(t) not in ("ETF", "Fund") and not pd.isna(tot[t])] for reg in set(regions.values())]
+    groups.append([t for t in tot.index if acls.get(t) in ("ETF", "Fund") and not pd.isna(tot[t])])
+    for ix in groups:
+        if not ix:
+            continue
         q = tot.loc[ix].rank(pct=True)
         for t in ix:
             v = q[t]
@@ -355,6 +399,19 @@ def main():
             fx_now[ccy] = float(close[sym].dropna().iloc[-1])
     if fx_now.get("HKD"):
         pass
+    def levels(t):
+        """Support/resistance, moving averages and ATR for trade plans."""
+        try:
+            c_ = c_ff[t].dropna()
+            h_ = px["high"][t].reindex(c_.index).ffill() if t in px["high"] else c_
+            l_ = px["low"][t].reindex(c_.index).ffill() if t in px["low"] else c_
+            tr = pd.concat([h_ - l_, (h_ - c_.shift()).abs(), (l_ - c_.shift()).abs()], axis=1).max(axis=1)
+            return {"atr": r2(tr.tail(14).mean(), 4), "s20": r2(c_.tail(20).mean(), 4), "s50": r2(c_.tail(50).mean(), 4),
+                    "s200": r2(c_.tail(200).mean(), 4) if len(c_) >= 200 else None, "hi20": r2(h_.tail(20).max(), 4),
+                    "lo20": r2(l_.tail(20).min(), 4), "rsi": r2(raw.get(t, {}).get("rsi14"), 0),
+                    "er": ((funds.get(t, {}) or {}).get("info", {}) or {}).get("netExpenseRatio")}
+        except Exception:
+            return {}
     scr = []
     for t, u in uni.items():
         rec = funds.get(t, {}) or {}
@@ -381,6 +438,8 @@ def main():
                     px["volume"][t].dropna().iloc[-1] if t in px["volume"] and px["volume"][t].dropna().size else None), "inst": r2((info.get("heldPercentInstitutions") or 0) * 100, 0) if info.get("heldPercentInstitutions") else None,
                 "short": r2((info.get("shortPercentOfFloat") or 0) * 100, 1) if info.get("shortPercentOfFloat") else None,
                 "na": info.get("numberOfAnalystOpinions"), "up": r2(m.get("upside") * 100, 0) if m.get("upside") is not None else None,
+                "cls": acls.get(t, "Stock"), "cat": acat.get(t), "th": athemes.get(t, []),
+                **levels(t),
                 "tags": strat[t], "pat": [p["pattern"] for p in pat_now.get(t, [])][:2],
                 "sp": [r2(v, 4) for v in s.iloc[-30:].values]}
         scr.append(item)
@@ -457,7 +516,17 @@ def main():
     now = datetime.now(timezone.utc)
     jsave(os.path.join(OUT, "screener.json"), {"asof": str(close.index[-1].date()), "rows": scr})
     jsave(os.path.join(OUT, "markets.json"), {"board": board, "sectors": sectors_out, "fx": fx})
-    jsave(os.path.join(OUT, "news.json"), {"items": feed[:300]})
+    try:
+        rated = {r["t"]: (r["n"], r["rt"]) for r in scr}
+        bigs = set(scr_df.sort_values("mc", ascending=False).groupby("r").head(60)["t"]) if "mc" in scr_df else set()
+        top = news.top_stories(feed, rated, bigs)
+        top_reg = {}
+        for reg, keyw in (("US", ["US"]), ("SG", ["Singapore"]), ("Asia", ["Asia"]), ("Global", ["Global"]), ("Crypto", ["Crypto"])):
+            top_reg[reg] = news.top_stories([x for x in feed if x.get("region") in keyw], rated, bigs, n=8)
+    except Exception as e:
+        log("top stories failed", e)
+        top, top_reg = [], {}
+    jsave(os.path.join(OUT, "news.json"), {"top": top, "top_by_region": top_reg, "items": feed[:300]})
     jsave(os.path.join(OUT, "brief.json"), b)
     jsave(os.path.join(OUT, "track.json"), track)
     rep_out = {k: v for k, v in rep.items() if k != "ts"}

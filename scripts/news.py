@@ -112,3 +112,49 @@ def collect(universe, stock_news):
         out.append(it)
     out.sort(key=lambda x: x["ts"] or "", reverse=True)
     return out[:400]
+
+
+IMPORTANT_TOPICS = {"Fed & rates": 3, "Earnings": 2, "Deals": 2, "Tech & AI": 1, "Energy & commodities": 1, "Singapore": 1, "Crypto": 1}
+WHY = {"Fed & rates": "Rates move every asset: watch growth stocks, REITs and bonds.",
+       "Earnings": "Results reset expectations; the stock and its peers can move sharply.",
+       "Deals": "Takeover or deal news can re-price the companies involved.",
+       "Tech & AI": "AI and chip sentiment drives the biggest index weights.",
+       "Energy & commodities": "Commodity moves feed into inflation, energy and airline stocks.",
+       "Crypto": "Moves crypto and crypto-linked stocks.",
+       "Singapore": "Relevant to SGX stocks, banks and S-REITs."}
+
+
+def _toks(s):
+    return set(w for w in re.findall(r"[a-z0-9]+", s.lower()) if len(w) > 3)
+
+
+def top_stories(items, rated, big, n=16):
+    """Rank by recency, source quality, topic importance and mentions of large companies; drop near-duplicates."""
+    now = datetime.now(timezone.utc)
+    scored = []
+    for it in items:
+        try:
+            age_h = (now - datetime.fromisoformat(it["ts"])).total_seconds() / 3600 if it.get("ts") else 36
+        except Exception:
+            age_h = 36
+        s = max(0, 48 - age_h) / 12 + SRC_WEIGHT.get(it["src"], 0.9)
+        s += sum(IMPORTANT_TOPICS.get(tp, 0) for tp in it.get("topics", []))
+        s += sum(1.5 for t in it.get("tickers", []) if t in big) + 0.5 * len(it.get("tickers", []))
+        s += abs(it.get("sent", 0))
+        scored.append((s, it))
+    scored.sort(key=lambda x: -x[0])
+    out, seen = [], []
+    for s, it in scored:
+        tk = _toks(it["title"])
+        if any(len(tk & o) / max(1, len(tk | o)) > 0.45 for o in seen):
+            continue
+        seen.append(tk)
+        why = next((WHY[tp] for tp in it.get("topics", []) if tp in WHY), "")
+        if it.get("tickers"):
+            names = [f"{rated[t][0]} ({rated[t][1]})" for t in it["tickers"][:2] if t in rated]
+            if names:
+                why = "Affects " + ", ".join(names) + ". " + why
+        out.append(dict(it, why=why.strip(), impact="up" if it.get("sent", 0) > 0.2 else "down" if it.get("sent", 0) < -0.2 else "neutral"))
+        if len(out) >= n:
+            break
+    return out

@@ -69,8 +69,9 @@ def raw_metrics(t, rec, last_px):
         "rev_g": _g(info, "revenueGrowth"), "eps_g": _g(info, "earningsGrowth"),
         "upside": (info["targetMeanPrice"] / last_px - 1) if _g(info, "targetMeanPrice") and last_px else None,
         "rec": -(info["recommendationMean"]) if _g(info, "recommendationMean") else None,
-        "dy": (_g(info, "trailingAnnualDividendYield") if _g(info, "trailingAnnualDividendYield") is not None
-               else (info["dividendYield"] / 100 if _g(info, "dividendYield") is not None else None)),
+        "dy": (_g(info, "trailingAnnualDividendYield") if _g(info, "trailingAnnualDividendYield")
+               else (info["dividendYield"] / 100 if _g(info, "dividendYield") is not None
+                     else _g(info, "yield"))),
         "mcap": mcap,
     }
     if m["dy"] is not None and m["dy"] > 0.3:  # guard against unit mix-ups (yields above 30% are not real)
