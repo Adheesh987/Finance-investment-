@@ -169,3 +169,11 @@ details.pd>summary .quote{cursor:pointer}details.pd[open]>summary .quote{backgro
 @media(max-width:600px){.withside{grid-template-columns:86px minmax(0,1fr);gap:8px}.side a,.side button{font-size:11.5px;padding:7px 7px}.side{max-height:calc(100vh - var(--hh,108px) - 110px)}}
 @media(max-width:600px){.sidebody .verdict{grid-template-columns:minmax(0,1fr)}.sidebody .verdict>div:first-child{justify-self:start}}
 .side>a{background:var(--card);border:1px solid var(--ln);color:var(--ink);font-weight:600;text-decoration:none}
+
+.pd{border-bottom:1px solid var(--ln);padding-bottom:4px}
+.pd .quote{border-bottom:0}
+details.pdx>summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--brand,#0b5d63);padding:2px 0 6px;list-style:none}
+details.pdx>summary::-webkit-details-marker{display:none}
+details.pdx>summary::after{content:" ▾"}details.pdx[open]>summary::after{content:" ▴"}
+@media(max-width:600px){.sidebody .quote{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}.sidebody .quote>:first-child{grid-row:span 2}.sidebody .quote>:last-child{grid-column:2;justify-self:end}}
+html,body{overflow-x:clip}
