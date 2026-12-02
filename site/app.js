@@ -166,6 +166,32 @@ document.addEventListener('click', e => { if (!e.target.closest('.search')) qs.h
 const quoteRow = r => `<a class="quote" href="#s-${esc(r.t)}"><span><div class="nm">${esc(r.n)}</div><div class="sub">${esc(r.t)} · ${esc(r.sec || '')}${r.tags?.length ? ' · ' + esc(r.tags.slice(0, 2).join(', ')) : ''}</div></span><span class="spk">${Charts.spark(r.sp)}</span><span class="px">${px(r.px, r.ccy)}<div class="${cls(r.d1)} xs">${pc(r.d1, 2)}</div></span><span style="text-align:right">${pill(r.rt)}<div class="xs mut m">${r.sc ?? '–'}</div></span></a>`;
 const tileOf = b => `<a class="tile" href="#i-${esc(b.t)}"><div class="n">${esc(b.n)}</div><div class="p">${b.u === '%' ? num(b.px, 2) + '%' : num(b.px, b.px < 10 ? 3 : 2)}</div><div class="xs m ${cls(b.d1)}">${pc(b.d1, 2)} today · ${pc(b.m1)} 1M</div>${Charts.spark(b.sp.slice(-60), 150, 30)}</a>`;
 
+
+// ------------------------------------------------------------ INSIGHT HELPERS
+function expOut(r) { const cal = D.model?.calibration || []; if (r?.ml == null || !cal.length) return null; const d = Math.min(10, Math.floor(r.ml / 10) + 1); const c = cal.find(x => x.decile === d); return c ? c.avg_excess * 100 : null; }
+function why1(r) {
+  const p = [];
+  if (r.fv >= 70) p.push('cheap vs peers'); else if (r.fv != null && r.fv <= 30) p.push('expensive');
+  if (r.fq >= 70) p.push('high quality'); else if (r.fq != null && r.fq <= 30) p.push('weak finances');
+  if (r.fg >= 70) p.push('fast growth'); else if (r.fg != null && r.fg <= 30) p.push('slowing growth');
+  if (r.ml >= 70) p.push('strong price trend'); else if (r.ml != null && r.ml <= 30) p.push('weak trend');
+  if (r.up != null && r.up > 20) p.push(`analysts see ${pc(r.up, 0)}`);
+  if (r.vr > 1.3) p.push('volume surging');
+  if (r.rsi > 72) p.push('overbought'); else if (r.rsi && r.rsi < 30) p.push('oversold');
+  if (r.ed) p.push('earnings ' + r.ed);
+  return p.slice(0, 3).join(' · ') || (r.tags || []).slice(0, 2).join(' · ');
+}
+function moveCall(r) {
+  // will today's mover keep going?
+  const buy = r.rt.includes('Buy'), sell = r.rt.includes('Sell');
+  if ((r.d1 || 0) < 0) return buy ? ['Bounce candidate', 'up', 'Fell today but the engine rates it ' + r.rt + ': a dip to consider buying.'] : sell ? ['Likely to keep falling', 'dn', 'Weak across the board: avoid catching the falling knife.'] : ['Wait and see', 'mut', 'No strong edge either way.'];
+  return buy ? ['Can keep running', 'up', 'Strength backed by a ' + r.rt + ' rating; buy pullbacks rather than chasing.'] : sell ? ['Likely to fade', 'dn', 'Rally in a ' + r.rt + '-rated name: a chance to sell into strength.'] : ['Wait and see', 'mut', 'Move not confirmed by the scores.'];
+}
+function optPlay(r) {
+  const p = plan(r); if (!p) return null;
+  return {r, side: p.side, text: p.opt};
+}
+
 // ------------------------------------------------------------ TODAY
 ROUTES.home = () => {
   const B = D.brief || {}, P = ptype();
@@ -185,6 +211,9 @@ ROUTES.home = () => {
    ${(B.lead || []).map(l => `<p class="lead">${esc(l)}</p>`).join('')}
    <div class="stance"><b>What I'd do:</b> ${esc(B.stance || '')}</div>
   </section>
+  <section class="card" style="margin-top:12px"><div class="row between"><h2 style="margin:0">Decision board</h2><span class="xs mut">${esc(P.markets.map(k => REG[k]).join(', '))} · <a href="#me">change</a></span></div>
+   <div class="seg" id="dtabs" style="margin:10px 0 6px">${[['buy', 'Buy now'], ['sell', 'Sell / avoid'], ['opt', 'Options plays'], ['win', 'Winners today'], ['lose', 'Losers today']].map(([k, l], i) => `<button data-k="${k}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div>
+   <p class="xs mut" id="dnote" style="margin:0 0 4px"></p><div id="dlist"></div></section>
   <nav class="quick">${[['#explore', 'Explore', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5'], ['#sectors', 'Sectors', 'M12 3v9h9M12 3a9 9 0 1 0 9 9'], ['#sim', 'Simulator', 'M3 6h18v13H3zM3 10h18'], ['#news', 'News', 'M4 5h13v14H6a2 2 0 0 1-2-2z'], ['#compare', 'Compare', 'M8 4v16M16 4v16M3 8h10M11 16h10'], ['#me', 'My profile', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0']].map(([h, l, p]) => `<a href="${h}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg>${l}</a>`).join('')}</nav>
   <div class="strip" style="margin-top:10px">${pulse.map(tileOf).join('')}</div>
   <div class="grid g2" style="margin-top:4px">
@@ -220,6 +249,19 @@ ROUTES.home = () => {
     ${watchCard()}
    </div>
   </div>`;
+  const inMk = D.scr.filter(r => P.markets.includes(r.r) && r.cls !== 'Fund');
+  const bigM = r => (r.mc || 0) > 0 ? r.mc / fx(r.ccy) > 5e9 : true;
+  const drow = (r, extra) => { const e = expOut(r); return `<a class="li" href="#s-${esc(r.t)}"><span><div class="nm">${esc(r.n)} <span class="xs mut">${esc(r.t)}</span></div><div class="sub">${extra || esc(why1(r))}</div></span><span class="r">${pill(r.rt)}<div class="xs m ${cls(e)}">${e != null ? '3M ' + pc(e) + ' vs mkt' : pc(r.d1, 2)}</div></span></a>`; };
+  const DB = {
+    buy: ['Highest scores in your markets, diversified by sector. 3M figure = how stocks with similar signals did vs the market in testing.', () => myPicks(P.markets, 8).map(r => drow(r)).join('')],
+    sell: ['Weakest large companies. If you own these, consider selling; if not, avoid.', () => inMk.filter(r => r.rt.includes('Sell') && bigM(r)).sort((a, b) => a.sc - b.sc).slice(0, 8).map(r => drow(r)).join('')],
+    opt: ['Directional ideas from the trade plans. Check live premiums in Moomoo; options can lose 100% of what you pay.', () => [...inMk.filter(r => r.rt === 'Strong Buy' && bigM(r)).sort((a, b) => b.sc - a.sc).slice(0, 4), ...inMk.filter(r => r.rt === 'Strong Sell' && bigM(r)).sort((a, b) => a.sc - b.sc).slice(0, 4)].map(optPlay).filter(Boolean).map(o => drow(o.r, `<b class="${o.side === 'Long' ? 'up' : 'dn'}">${o.side === 'Long' ? 'Calls / sell puts' : 'Puts / bear spreads'}:</b> ${esc(o.text.split(': ')[1] || o.text)}`)).join('')],
+    win: ["Today's biggest gainers among large companies, and whether the move is likely to last.", () => inMk.filter(r => bigM(r) && r.d1 != null).sort((a, b) => b.d1 - a.d1).slice(0, 8).map(r => { const [l, c, x] = moveCall(r); return drow(r, `<b class="${c}">${pc(r.d1, 2)} · ${l}</b> ${esc(x)}`); }).join('')],
+    lose: ["Today's biggest losers among large companies: bounce or more pain?", () => inMk.filter(r => bigM(r) && r.d1 != null).sort((a, b) => a.d1 - b.d1).slice(0, 8).map(r => { const [l, c, x] = moveCall(r); return drow(r, `<b class="${c}">${pc(r.d1, 2)} · ${l}</b> ${esc(x)}`); }).join('')],
+  };
+  const showD = k => { $('#dnote').textContent = DB[k][0]; $('#dlist').innerHTML = DB[k][1]() || '<div class="empty">Nothing qualifies today.</div>'; };
+  $('#dtabs').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; $$('#dtabs button').forEach(x => x.setAttribute('aria-pressed', x === b)); showD(b.dataset.k); };
+  showD('buy');
   const showP = k => { $('#plist').innerHTML = (B.picks?.[k] || []).map(r => quoteRow(BY[r.t] || r)).join(''); };
   $('#ptabs')?.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; $$('#ptabs button').forEach(x => x.setAttribute('aria-pressed', x === b)); showP(b.dataset.k); });
   if (picksTabs[0]) showP(picksTabs.find(k => P.markets.includes(k)) || picksTabs[0]);
@@ -429,6 +471,21 @@ ROUTES.s = async t => {
      const exp = calib ? calib.avg_excess * 100 : null;
      return `<div class="row" style="margin-top:12px;gap:14px"><span class="tag" style="font-size:14px">Confidence: <b>${conf}</b></span>${exp != null ? `<span class="tag" style="font-size:14px">3-month outlook vs market: <b class="${cls(exp)}">${pc(exp)}</b></span>` : ''}${d.up != null ? `<span class="tag" style="font-size:14px">Analyst target: <b class="${cls(d.up)}">${pc(d.up, 0)}</b></span>` : ''}</div>`; })()}
   </section>
+  <section class="card" style="margin-top:12px"><h2>My take</h2>${(() => {
+    const e = expOut(r), p = plan(r), L = [];
+    const peerBest = bestPeer && bestPeer.sc > d.sc ? bestPeer : null;
+    L.push(`<b>${d.rt.includes('Buy') ? 'I would buy' : d.rt.includes('Sell') ? 'I would sell or avoid' : 'I would hold, not add'} ${esc(d.n)}.</b> It scores ${d.sc}/100, ${d.sc >= 75 ? 'in the top tier' : d.sc >= 60 ? 'above most' : d.sc >= 40 ? 'middle of the pack' : 'near the bottom'} of ${esc(REG[d.r])}${e != null ? `, and stocks with similar signals have beaten the market by ${pc(e)} over 3 months on average` : ''}.`);
+    const v = []; if (d.pe && pm('pe')) v.push(`P/E ${num(d.pe, 1)} vs peers ${num(pm('pe'), 1)} (${d.pe < pm('pe') * .85 ? 'cheaper' : d.pe > pm('pe') * 1.15 ? 'pricier' : 'similar'})`);
+    if (info.revenueGrowth != null) v.push(`revenue ${pc(info.revenueGrowth * 100, 0)}`); if (info.profitMargins != null) v.push(`${(info.profitMargins * 100).toFixed(0)}% profit margin`);
+    if (v.length) L.push('Fundamentals: ' + esc(v.join(', ')) + '.');
+    L.push(`Momentum: ${pc(d.m1)} this month vs ${esc(ib?.n || 'the index')} ${pc(ib?.m1)}; ${d.s200 ? (d.px > d.s200 ? 'above' : 'below') + ' its 200-day average' : ''}${d.rsi ? `, RSI ${d.rsi}${d.rsi > 70 ? ' (overbought)' : d.rsi < 30 ? ' (oversold)' : ''}` : ''}.`);
+    L.push(`Money flow: ${flow.toLowerCase()} interest${vr ? ` (${num(vr, 2)}x normal volume)` : ''}${d.up != null ? `; analysts' target implies ${pc(d.up, 0)}` : ''}.`);
+    L.push(`Risk: ${risk.toLowerCase()}${d.vol ? ` (${d.vol}% yearly swings)` : ''}${dd != null ? `, worst drop in a year ${pc(dd, 0)}` : ''}.`);
+    if (p && p.entry) L.push(`<b>Plan:</b> ${p.side === 'Long' ? 'buy' : 'short or buy puts'} around ${px(p.entry[0], d.ccy)}–${px(p.entry[1], d.ccy)}, stop ${px(p.stop, d.ccy)}, target ${px(p.target, d.ccy)} (${p.rr.toFixed(1)}:1).`);
+    if (peerBest) L.push(`<b>Better alternative:</b> <a href="#s-${esc(peerBest.t)}">${esc(peerBest.n)}</a> scores ${peerBest.sc} vs ${d.sc} in the same sector.`);
+    if (d.ed) L.push(`Heads-up: earnings on ${esc(d.ed)}, so expect a big move.`);
+    return L.map(x => `<p style="margin:0 0 8px">${x}</p>`).join('');
+  })()}</section>
   <section class="card" style="margin-top:12px" id="j-t">${planHTML(r) || '<p class="mut">Trade plan not available.</p>'}<p class="xs mut" style="margin:6px 0 0">Levels come from recent support, resistance and daily volatility (ATR). Check live option prices in Moomoo before trading.</p></section>
   <div class="grid g2" style="margin-top:12px"><div class="col">
    <section class="card" id="j-c">
@@ -527,7 +584,7 @@ function plan(r) {
   const mv3 = r.vol ? P * r.vol / 100 * 0.5 : A * 8;   // ~1 standard deviation over 3 months
   const rnd = v => +v.toPrecision(4);
   if (bull) {
-    const entryLo = Math.min(P, Math.max(r.lo20 || P - A, r.s20 ? Math.min(r.s20, P) : P - A)), stop = Math.min(entryLo - A, P - 2 * A);
+    const entryLo = r.s20 && r.s20 < P - 0.3 * A ? Math.max(r.s20, P - 1.5 * A) : P - A, stop = Math.min(entryLo - A, P - 2 * A);
     const tgtA = r.up != null ? P * (1 + r.up / 100) : null, tgt = Math.max(P + 2 * (P - stop), Math.min(tgtA || Infinity, P + mv3 * 1.5));
     return {side: 'Long', entry: [rnd(entryLo), rnd(P)], stop: rnd(stop), target: rnd(tgt), rr: (tgt - P) / (P - stop), hz: '1-3 months',
       opt: `Bullish: buy a ~3-month call near ${rnd(P * 1.05)} (about 5% above), or sell a cash-secured put near support ${rnd(r.lo20 || P * 0.93)} to get paid while you wait to buy lower.`,
