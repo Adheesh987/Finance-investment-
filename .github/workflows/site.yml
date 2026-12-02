@@ -1,0 +1,39 @@
+name: Deploy site changes
+
+# Publishes design/code changes in a minute, reusing the latest market data already on gh-pages.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "!site/data/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: invest-desk-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bring in the latest published data
+        run: |
+          git fetch --depth=1 origin gh-pages
+          rm -rf site/data
+          git --work-tree=/tmp/live checkout origin/gh-pages -- data 2>/dev/null || (mkdir -p /tmp/live && git archive origin/gh-pages data | tar -x -C /tmp/live)
+          cp -r /tmp/live/data site/data
+          ls site/data | head
+      - name: Publish
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
+          force_orphan: true
+          enable_jekyll: false
+          user_name: invest-desk-bot
+          user_email: invest-desk-bot@users.noreply.github.com
+          commit_message: "site: design update"
