@@ -442,6 +442,17 @@ function summaryLine(d) {
   const verb = {'Strong Buy': 'One of the best opportunities in its market right now', 'Buy': 'Worth buying', 'Hold': 'Fine to hold, not a priority to buy', 'Sell': 'Better opportunities elsewhere; consider selling', 'Strong Sell': 'Among the weakest in its market; avoid'}[d.rt];
   return `${verb}. ${up.length ? 'Working for it: ' + up.slice(0, 2).join('; ') + '.' : ''} ${dn.length ? 'Against it: ' + dn.slice(0, 2).join('; ') + '.' : ''}`.trim();
 }
+// ------------------------------------------------------------ where the numbers come from, and whether a second source agrees
+function dataCheck(d) {
+  const C = d.check || {}, g = C.vs_google || {}, s = C.vs_sgx, L = [];
+  const nice = {trailingPE: 'P/E', marketCap: 'market cap', trailingEps: 'EPS', sharesOutstanding: 'shares', sector: 'sector', industry: 'industry', dividendYield: 'dividend yield', fiftyTwoWeekHigh: '52-week high', fiftyTwoWeekLow: '52-week low', fullTimeEmployees: 'employees'};
+  Object.entries(g).forEach(([k, v]) => L.push(v.ok ? `<span class="up">✓</span> ${k} matches Google Finance (${k === 'P/E' ? num(v.google, 1) : big(v.google, d.ccy)})`
+    : `<span class="dn">!</span> ${k} differs: Yahoo ${k === 'P/E' ? num(v.yahoo, 1) : big(v.yahoo, d.ccy)} vs Google ${k === 'P/E' ? num(v.google, 1) : big(v.google, d.ccy)}. Treat with care.`));
+  if (s) L.push(s.ok ? `<span class="up">✓</span> Price matches SGX's official feed (${px(s.sgx, d.ccy)})` : `<span class="dn">!</span> Price differs from SGX's feed: ${px(s.sgx, d.ccy)} on SGX vs ${px(s.yahoo, d.ccy)} here.`);
+  const f = (C.filled || []).map(k => nice[k] || k);
+  if (f.length) L.push(`Filled from Google Finance because Yahoo had no figure: ${esc(f.join(', '))}.`);
+  return `<p class="xs mut" style="margin:10px 0 0"><b>Data sources:</b> prices and financials from Yahoo Finance${s ? ', checked against SGX' : ''}${Object.keys(g).length || f.length ? ', cross-checked with Google Finance' : ''}.</p>${L.length ? `<div class="xs" style="margin-top:4px;line-height:1.6">${L.join('<br>')}</div>` : ''}`;
+}
 // ------------------------------------------------------------ left-column section nav
 function sideNav(nav) {
   if (!nav || nav.closest('.withside')) return;
@@ -652,6 +663,7 @@ ROUTES.s = async t => {
        ['EPS growth', info.earningsGrowth != null ? pc(info.earningsGrowth * 100, 0) : '–'], ['52W high', px(info.fiftyTwoWeekHigh, d.ccy)], ['52W low', px(info.fiftyTwoWeekLow, d.ccy)], ['Next earnings', d.ed || '–'], ['Employees', info.fullTimeEmployees ? info.fullTimeEmployees.toLocaleString() : '–']]
       .map(([k, v]) => `<div><div class="k">${k}</div><div class="val">${esc(v)}</div></div>`).join('')}</div>
     ${peers.length && d.pe ? `<p class="sm">P/E of ${num(d.pe, 1)} vs peer median ${num(pm('pe'), 1)}: ${d.pe < pm('pe') * 0.85 ? 'cheaper than peers' : d.pe > pm('pe') * 1.15 ? 'more expensive than peers' : 'in line with peers'}.</p>` : ''}
+    ${dataCheck(d)}
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
    <section class="card"><h2>Candlestick patterns</h2>${(d.patterns || []).length ? d.patterns.map(p => { const T = p.test || {}; return `<div class="li" style="align-items:start"><span><div class="nm">${p.dir === 'bull' ? '▲' : p.dir === 'bear' ? '▼' : '•'} ${esc(p.pattern)} <span class="xs mut">${esc(p.date)}</span></div><div class="sub">${esc(mT[p.pattern]?.[2] || '')}</div>${T.n ? `<div class="xs" style="margin-top:4px">Tested on ${T.n.toLocaleString()} past S&amp;P 500 cases: next 10 days ${pc((T.ex10 || 0) * 100, 2)} vs market, right ${((T.win10 || 0) * 100).toFixed(0)}% of the time. <b>${esc(T.verdict)}</b>.</div>` : ''}</span></div>`; }).join('') : '<p class="sm mut">No textbook pattern in the last 5 sessions.</p>'}<p class="xs mut">Patterns are shown for learning. Most have little proven edge, so they carry no weight in the verdict. <a href="#lab">See the test</a>.</p></section>

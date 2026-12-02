@@ -289,6 +289,70 @@ def main():
             info["trailingAnnualDividendYield"] = divs[-2]["amt"] / float(p)
         if derived:
             info["_derived"] = derived
+    # ---- backup sources: fill what Yahoo refused, and cross-check a rotating sample of what it gave us
+    checks = {}
+    if not OFFLINE:
+        try:
+            import backup
+            is_fund = {t for t, u in uni.items() if u.get("etf") or u.get("fund")}
+            def _info(t): return ((funds.get(t) or {}).get("info") or {})
+            gaps = [t for t in uni if t not in is_fund and (not _info(t).get("marketCap") or not _info(t).get("sector")
+                                                            or (_info(t).get("trailingPE") is None and _info(t).get("trailingEps", 1) > 0))]
+            have = sorted(t for t in uni if t not in is_fund and t not in gaps)
+            day = int(time.time() // 86400)
+            sample = [t for i, t in enumerate(have) if i % 15 == day % 15]   # every stock re-verified about every 3 weeks
+            G = backup.google_finance(gaps + sample)
+            filled = 0
+            for t, g in G.items():
+                rec = funds.setdefault(t, {}) or {}
+                info = rec.setdefault("info", {})
+                src = info.setdefault("_src", {})
+                for k_y, k_g in (("trailingPE", "pe"), ("marketCap", "mcap"), ("trailingEps", "eps"), ("sharesOutstanding", "shares"),
+                                 ("sector", "sector"), ("industry", "industry"), ("fiftyTwoWeekHigh", "hi52"), ("fiftyTwoWeekLow", "lo52"),
+                                 ("fullTimeEmployees", "employees")):
+                    if info.get(k_y) in (None, "", 0) and g.get(k_g) not in (None, ""):
+                        info[k_y] = g[k_g]; src[k_y] = "Google Finance"; filled += 1
+                if info.get("trailingAnnualDividendYield") is None and info.get("dividendYield") is None and g.get("dy") is not None:
+                    info["trailingAnnualDividendYield"] = g["dy"]; src["dividendYield"] = "Google Finance"; filled += 1
+                c = {}
+                for lab, y, gv in (("P/E", info.get("trailingPE") if src.get("trailingPE") is None else None, g.get("pe")),
+                                   ("Market cap", info.get("marketCap") if src.get("marketCap") is None else None, g.get("mcap"))):
+                    ok = backup.agree(y, gv, 0.15 if lab == "P/E" else 0.10)
+                    if ok is not None:
+                        c[lab] = {"yahoo": round(y, 2), "google": round(gv, 2), "ok": ok}
+                if c or src:
+                    checks[t] = {"vs_google": c, "filled": sorted(src)}
+            ok_n = sum(1 for v in checks.values() for x in v["vs_google"].values() if x["ok"])
+            all_n = sum(len(v["vs_google"]) for v in checks.values())
+            log(f"backup: filled {filled} fields from Google Finance; cross-check agreed on {ok_n}/{all_n}")
+            SG = backup.sgx_prices()
+            for t in uni:
+                if t.endswith(".SI") and t[:-3] in SG and t in close and close[t].dropna().size:
+                    y, s_ = float(close[t].dropna().iloc[-1]), SG[t[:-3]]
+                    checks.setdefault(t, {"vs_google": {}, "filled": []})["vs_sgx"] = {"yahoo": round(y, 4), "sgx": s_, "ok": abs(y / s_ - 1) <= 0.03}
+            meta_checks = {"google_agree": ok_n, "google_total": all_n,
+                           "sgx_agree": sum(1 for v in checks.values() if v.get("vs_sgx", {}).get("ok")),
+                           "sgx_total": sum(1 for v in checks.values() if "vs_sgx" in v)}
+            log("sgx price check:", meta_checks)
+            # headlines for companies Yahoo has little news on
+            fresh = 0
+            for t, u in uni.items():
+                rec = funds.get(t) or {}
+                if len(rec.get("news") or []) >= 3 or fresh >= 200 or t in is_fund:
+                    continue
+                nm = (rec.get("info") or {}).get("longName") or u.get("name") or ""
+                items, new = backup.google_news(t, nm, region_of(t))
+                fresh += new
+                if items:
+                    seen = {n.get("title") for n in rec.get("news") or []}
+                    rec["news"] = (rec.get("news") or []) + [i for i in items if i["title"] not in seen]
+                    funds[t] = rec
+            log(f"google news: {fresh} companies refreshed")
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            meta_checks = {}
+    else:
+        meta_checks = {}
     metrics, sectors = {}, {}
     for t in uni:
         rec = funds.get(t, {}) or {}
@@ -579,6 +643,7 @@ def main():
             "earns": how_it_earns(name, info, rec.get("annual", [])),
             "summary": info.get("longBusinessSummary"),
             "raw": {k: r2(v, 4) for k, v in raw.get(t, {}).items() if k in FEATURES},
+            "check": checks.get(t),
         })
         jsave(os.path.join(OUT, "s", t.replace("^", "_") + ".json"), detail)
 
@@ -659,7 +724,7 @@ def main():
     if ai:
         jsave(os.path.join(OUT, "ai_brief.json"), ai)
     jsave(os.path.join(OUT, "meta.json"), {"updated": now.isoformat(), "asof": str(close.index[-1].date()),
-                                           "n_stocks": len(scr), "secs": round(time.time() - t_start)})
+                                           "n_stocks": len(scr), "secs": round(time.time() - t_start), "checks": meta_checks})
     log("done", len(scr), "stocks in", round(time.time() - t_start), "s")
 
 
