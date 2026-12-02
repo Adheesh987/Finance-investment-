@@ -96,9 +96,10 @@ def live_features(px, uni):
         ts = [t for t in uni if region_of(t) == reg and t in close.columns and close[t].notna().sum() > 260]
         if not ts or idx_sym not in close.columns:
             continue
-        mkt = close[idx_sym].ffill()
-        c = close[ts].ffill(limit=3)
-        F = build_raw(c, volu[ts], mkt, hi[ts], lo[ts])
+        live = close[idx_sym].notna()
+        mkt = close.loc[live, idx_sym]
+        c = close.loc[live, ts].ffill(limit=3)
+        F = build_raw(c, volu.loc[live, ts], mkt, hi.loc[live, ts], lo.loc[live, ts])
         d = c.index[-1]
         X = pd.DataFrame({k: F[k].loc[d] for k in FEATURES})
         raw_latest.update({t: X.loc[t].to_dict() for t in X.index})
@@ -248,6 +249,46 @@ def main():
         if rec and rec.get("info"):
             rec["info"] = {k: (v if k in fscore.TEXT_KEYS else fscore._num(v)) for k, v in rec["info"].items()}
     last_px = close.ffill().iloc[-1]
+    # fill gaps in Yahoo's summary from the financial statements, so P/E, size, margins and growth are rarely blank
+    for t, rec in funds.items():
+        if not rec:
+            continue
+        info = rec.setdefault("info", {}) or {}
+        ann = rec.get("annual") or []
+        p = last_px.get(t)
+        if not ann or p is None or pd.isna(p):
+            continue
+        a = ann[-1]
+        b_ = ann[-2] if len(ann) >= 2 else {}
+        sh = a.get("shares")
+        derived = []
+        if info.get("marketCap") is None and sh:
+            info["marketCap"] = float(p) * sh; derived.append("marketCap")
+        if info.get("trailingPE") is None and a.get("eps") and a["eps"] > 0:
+            info["trailingPE"] = float(p) / a["eps"]; derived.append("trailingPE")
+        if info.get("profitMargins") is None and a.get("net") is not None and a.get("revenue"):
+            info["profitMargins"] = a["net"] / a["revenue"]; derived.append("profitMargins")
+        if info.get("grossMargins") is None and a.get("gross") is not None and a.get("revenue"):
+            info["grossMargins"] = a["gross"] / a["revenue"]
+        if info.get("operatingMargins") is None and a.get("opinc") is not None and a.get("revenue"):
+            info["operatingMargins"] = a["opinc"] / a["revenue"]
+        if info.get("returnOnEquity") is None and a.get("net") is not None and a.get("equity"):
+            info["returnOnEquity"] = a["net"] / a["equity"]
+        if info.get("revenueGrowth") is None and a.get("revenue") and b_.get("revenue"):
+            info["revenueGrowth"] = a["revenue"] / b_["revenue"] - 1
+        if info.get("totalRevenue") is None and a.get("revenue"):
+            info["totalRevenue"] = a["revenue"]
+        if info.get("freeCashflow") is None and a.get("fcf") is not None:
+            info["freeCashflow"] = a["fcf"]
+        if info.get("priceToBook") is None and a.get("equity") and sh:
+            info["priceToBook"] = float(p) * sh / a["equity"]
+        if info.get("debtToEquity") is None and a.get("debt") is not None and a.get("equity"):
+            info["debtToEquity"] = a["debt"] / a["equity"] * 100
+        divs = rec.get("divs") or []
+        if info.get("trailingAnnualDividendYield") is None and info.get("dividendYield") is None and len(divs) >= 2:
+            info["trailingAnnualDividendYield"] = divs[-2]["amt"] / float(p)
+        if derived:
+            info["_derived"] = derived
     metrics, sectors = {}, {}
     for t in uni:
         rec = funds.get(t, {}) or {}
@@ -272,10 +313,10 @@ def main():
     # recent price stats
     c_ff = close.ffill()
     def chg(t, n):
-        s = c_ff[t].dropna() if t in c_ff else pd.Series(dtype=float)
+        s = close[t].dropna() if t in close else pd.Series(dtype=float)
         return r2((s.iloc[-1] / s.iloc[-1 - n] - 1) * 100) if len(s) > n else None
     def ytd(t):
-        s = c_ff[t].dropna() if t in c_ff else pd.Series(dtype=float)
+        s = close[t].dropna() if t in close else pd.Series(dtype=float)
         if s.empty:
             return None
         prev = s[s.index.year < s.index[-1].year]
@@ -392,7 +433,9 @@ def main():
         th = [name for name, rule in THEMES.items()
               if any(x.lower() in ind.lower() for x in rule["ind"]) or any(x in nm for x in rule["kw"])]
         divs = (funds.get(t, {}) or {}).get("divs", [])
-        if len(divs) >= 5 and all(divs[i]["amt"] >= divs[i - 1]["amt"] * 0.98 for i in range(1, len(divs) - 1)):
+        full = divs[:-1]  # last year is usually partial
+        if (len(full) >= 5 and all(full[i]["amt"] > full[i - 1]["amt"] * 1.001 for i in range(1, len(full)))
+                and (metrics.get(t, {}).get("dy") or 0) >= 0.015):
             th.append("Dividend aristocrats")
         if k == "REIT" and "Data centres" not in th and "Data Center" in ind:
             th.append("Data centres")
@@ -465,7 +508,7 @@ def main():
     def levels(t):
         """Support/resistance, moving averages and ATR for trade plans."""
         try:
-            c_ = c_ff[t].dropna()
+            c_ = close[t].dropna()
             h_ = px["high"][t].reindex(c_.index).ffill() if t in px["high"] else c_
             l_ = px["low"][t].reindex(c_.index).ffill() if t in px["low"] else c_
             tr = pd.concat([h_ - l_, (h_ - c_.shift()).abs(), (l_ - c_.shift()).abs()], axis=1).max(axis=1)
@@ -481,7 +524,7 @@ def main():
         info = rec.get("info", {}) or {}
         if t not in close.columns or close[t].dropna().empty:
             continue
-        s = c_ff[t].dropna()
+        s = close[t].dropna()
         name = info.get("longName") or info.get("shortName") or u.get("name") or t
         reg = regions[t]
         m = metrics[t]

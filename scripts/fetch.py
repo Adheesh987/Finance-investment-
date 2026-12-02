@@ -445,4 +445,22 @@ def fetch_fundamentals(tickers, workers=5, etfs=()):
             done += 1
             if done % 50 == 0:
                 log(f"fundamentals {done}/{len(tickers)}")
+    # second, slower pass for tickers Yahoo refused (rate limits / "Invalid Crumb")
+    missing = [t for t in tickers if not (out.get(t) or {}).get("info", {}).get("marketCap") and t not in etfs]
+    stale = [t for t in missing if time.time() - (out.get(t) or {}).get("info_ts", 0) > 3600]
+    log(f"retrying {len(missing)} tickers with missing summary data")
+    import yfinance as yf
+    for i, t in enumerate(missing):
+        try:
+            time.sleep(0.6)
+            info = yf.Ticker(t).info or {}
+            if info.get("marketCap") or info.get("trailingPE"):
+                rec = out.setdefault(t, {})
+                rec["info"] = {k: clean(info.get(k)) for k in INFO_KEYS if info.get(k) is not None}
+                rec["info_ts"] = time.time()
+                jsave(os.path.join(CACHE, "fund", t + ".json"), rec)
+        except Exception as e:
+            if "rate" in str(e).lower() or "429" in str(e) or "crumb" in str(e).lower():
+                time.sleep(20)
+    log("retry done; still missing:", sum(1 for t in missing if not (out.get(t) or {}).get("info", {}).get("marketCap")))
     return out

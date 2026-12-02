@@ -114,6 +114,10 @@ def collect(universe, stock_news):
     return out[:400]
 
 
+TRUSTED = {"Reuters": 1.5, "Bloomberg": 1.5, "The Wall Street Journal": 1.4, "Financial Times": 1.4, "Barron's": 1.2, "CNBC": 1.2,
+           "MarketWatch": 1.1, "Yahoo Finance": 0.8, "Investor's Business Daily": 0.6, "Associated Press": 1.2, "AP": 1.2,
+           "The Business Times": 1.2, "Business Times": 1.2, "The Straits Times": 1.2, "Nikkei Asia": 1.3, "SCMP Business": 1.1,
+           "Japan Times": 1.0, "CNA Business": 1.1, "Federal Reserve": 1.5, "CoinDesk": 0.8, "Investing.com": 0.6, "Morningstar": 1.0}
 IMPORTANT_TOPICS = {"Fed & rates": 3, "Earnings": 2, "Deals": 2, "Tech & AI": 1, "Energy & commodities": 1, "Singapore": 1, "Crypto": 1}
 WHY = {"Fed & rates": "Rates move every asset: watch growth stocks, REITs and bonds.",
        "Earnings": "Results reset expectations; the stock and its peers can move sharply.",
@@ -137,7 +141,7 @@ def top_stories(items, rated, big, n=16):
             age_h = (now - datetime.fromisoformat(it["ts"])).total_seconds() / 3600 if it.get("ts") else 36
         except Exception:
             age_h = 36
-        s = max(0, 48 - age_h) / 12 + SRC_WEIGHT.get(it["src"], 0.9)
+        s = max(0, 48 - age_h) / 12 + SRC_WEIGHT.get(it["src"], TRUSTED.get(it["src"], -1.0))
         s += sum(IMPORTANT_TOPICS.get(tp, 0) for tp in it.get("topics", []))
         s += sum(1.5 for t in it.get("tickers", []) if t in big) + 0.5 * len(it.get("tickers", []))
         s += abs(it.get("sent", 0))
