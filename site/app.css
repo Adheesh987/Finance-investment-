@@ -144,3 +144,5 @@ details summary{cursor:pointer;color:var(--br);font-weight:600;min-height:36px;d
 details.pd>summary{list-style:none;display:block;min-height:0}details.pd>summary::-webkit-details-marker{display:none}
 details.pd>summary .quote{cursor:pointer}details.pd[open]>summary .quote{background:var(--soft)}
 .tag.up{color:var(--up)}.tag.dn{color:var(--dn)}
+
+.evrow{padding:8px 0;border-bottom:1px solid var(--ln)}.evrow:last-of-type{border-bottom:0}

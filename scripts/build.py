@@ -9,7 +9,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
 from config import MACRO, SECTORS, REGIONS, FX, ETF_CAT, THEMES
-import fetch, history, model, patterns, fscore, news, brief
+import fetch, history, model, patterns, fscore, news, brief, sentiment, evidence
 from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS
 from fetch import log, jload, jsave, clean, CACHE, region_of
 
@@ -295,20 +295,77 @@ def main():
     except Exception as e:
         log("news failed", e)
         feed = []
-    sent = {}
+    # ---- FinBERT headline sentiment (feed + per-stock headlines), per-stock news score with recency decay
+    now_ts = time.time()
+    texts = [it["title"] for it in feed]
+    stock_items = [(t, n) for t, lst in stock_news.items() for n in (lst or [])[:8]]
+    texts += [n.get("title", "") for _, n in stock_items]
+    scores, sent_engine = sentiment.score(texts)
+    for it, s_ in zip(feed, scores[:len(feed)]):
+        it["sent"] = s_
+    for (t, n), s_ in zip(stock_items, scores[len(feed):]):
+        n["sent"] = s_
+    sent, news_cnt = {}, {}
+    def _age_days(ts):
+        try:
+            return max(0.0, (now_ts - datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()) / 86400)
+        except Exception:
+            return 3.0
+    seen_titles = {}
     for it in feed:
         for t in it["tickers"]:
-            sent.setdefault(t, []).append(it["sent"])
-
-    total = {}
+            seen_titles.setdefault(t, {})[it["title"]] = (it["sent"], _age_days(it.get("ts")))
+    for t, n in stock_items:
+        seen_titles.setdefault(t, {})[n.get("title", "")] = (n.get("sent", 0), _age_days(n.get("ts")))
+    for t, d in seen_titles.items():
+        recent = [(s_, a) for s_, a in d.values() if a <= 5]
+        if recent:
+            w_ = [np.exp(-a / 2) for _, a in recent]
+            sent[t] = float(np.average([s_ for s_, _ in recent], weights=w_))
+            news_cnt[t] = len(recent)
+    # ---- earnings momentum (post-earnings drift) and analyst revision momentum
+    earn_mom, rev_mom, last_surprise, rev_change = {}, {}, {}, {}
     for t in uni:
-        parts, wts = [], []
-        for val, w in ((ml.get(t), 0.25), (S.at[t, "fundamental"] if t in S.index and not pd.isna(S.at[t, "value"]) else None, 0.45),
-                       (S.at[t, "analyst"] if t in S.index else None, 0.15), (stab.get(t), 0.15)):
-            if val is not None and not pd.isna(val):
-                parts.append(val * w)
-                wts.append(w)
-        total[t] = sum(parts) / sum(wts) if wts else None
+        rec = funds.get(t, {}) or {}
+        ev = [e for e in rec.get("earnings", []) if e.get("act") is not None and e.get("surprise") is not None]
+        if ev:
+            e0 = ev[0]
+            try:
+                age = (pd.Timestamp.utcnow().tz_localize(None) - pd.Timestamp(e0["date"])).days
+            except Exception:
+                age = 999
+            if age <= 100:
+                last_surprise[t] = (float(e0["surprise"]), e0["date"])
+        recs = rec.get("recs") or []
+        def net(r):
+            tot_ = sum(r.get(k, 0) for k in ("strongBuy", "buy", "hold", "sell", "strongSell")) or 1
+            return (2 * r.get("strongBuy", 0) + r.get("buy", 0) - r.get("sell", 0) - 2 * r.get("strongSell", 0)) / tot_
+        if len(recs) >= 2:
+            rev_change[t] = net(recs[0]) - net(recs[min(2, len(recs) - 1)])
+    regions_ = {t: region_of(t) for t in uni}
+    for reg in set(regions_.values()):
+        ix = [t for t in uni if regions_[t] == reg]
+        su = pd.Series({t: last_surprise[t][0] for t in ix if t in last_surprise}, dtype=float).clip(-50, 50)
+        for t, v in (su.rank(pct=True) * 100).items():
+            earn_mom[t] = float(v)
+        rv = pd.Series({t: rev_change[t] for t in ix if t in rev_change}, dtype=float)
+        for t, v in (rv.rank(pct=True) * 100).items():
+            rev_mom[t] = float(v)
+    news_score = {t: 50 + 50 * max(-1, min(1, s_ * min(1, news_cnt.get(t, 0) / 3))) for t, s_ in sent.items()}
+
+    WEIGHTS = {"Fundamentals": 0.40, "Price models": 0.20, "Analysts": 0.15, "Earnings momentum": 0.10, "Stability": 0.10, "News": 0.05}
+    total, comp = {}, {}
+    for t in uni:
+        an = S.at[t, "analyst"] if t in S.index and not pd.isna(S.at[t, "analyst"]) else None
+        if rev_mom.get(t) is not None:
+            an = rev_mom[t] if an is None else 0.6 * an + 0.4 * rev_mom[t]
+        vals = {"Fundamentals": S.at[t, "fundamental"] if t in S.index and not pd.isna(S.at[t, "value"]) else None,
+                "Price models": ml.get(t), "Analysts": an, "Earnings momentum": earn_mom.get(t), "Stability": stab.get(t),
+                "News": news_score.get(t)}
+        vals = {k: (None if v is None or pd.isna(v) else float(v)) for k, v in vals.items()}
+        wsum = sum(WEIGHTS[k] for k, v in vals.items() if v is not None)
+        total[t] = sum(WEIGHTS[k] * v for k, v in vals.items() if v is not None) / wsum if wsum else None
+        comp[t] = vals
     # ---- asset class, category, themes
     def cls_of(t, info):
         u = uni[t]
@@ -443,6 +500,7 @@ def main():
                 "na": info.get("numberOfAnalystOpinions"), "up": r2(m.get("upside") * 100, 0) if m.get("upside") is not None else None,
                 "cls": acls.get(t, "Stock"), "cat": acat.get(t), "th": athemes.get(t, []),
                 **levels(t),
+                "em": r2(earn_mom.get(t), 0), "ns": r2(news_score.get(t), 0), "nc": news_cnt.get(t, 0),
                 "tags": strat[t], "pat": [p["pattern"] for p in pat_now.get(t, [])][:2],
                 "sp": [r2(v, 4) for v in s.iloc[-30:].values]}
         scr.append(item)
@@ -466,9 +524,12 @@ def main():
             "f_reasons": [{"effect": e, "text": tx} for e, tx in reasons_f],
             "votes": votes.get(t, {}), "calib": cal_for(ml.get(t)),
             "patterns": [dict(p, **{"test": pat_stats.get(p["pattern"], {})}) for p in pat_now.get(t, [])],
-            "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts")} for n in stock_news.get(t, [])][:8]
+            "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts"), "sent": n.get("sent")} for n in stock_news.get(t, [])][:8]
                      + [{"title": n["title"], "src": n["src"], "url": n["url"], "ts": n["ts"]} for n in feed if t in n["tickers"]][:6]),
-            "sent": r2(float(np.mean(sent[t])), 2) if sent.get(t) else None,
+            "sent": r2(sent.get(t), 2) if sent.get(t) is not None else None,
+            "evidence": {k: r2(v, 0) for k, v in comp.get(t, {}).items()}, "weights": WEIGHTS,
+            "surprise": last_surprise.get(t), "rev_change": r2(rev_change.get(t), 2), "sent_engine": sent_engine,
+            "recs": (funds.get(t, {}) or {}).get("recs", []),
             "earns": how_it_earns(name, info, rec.get("annual", [])),
             "summary": info.get("longBusinessSummary"),
             "raw": {k: r2(v, 4) for k, v in raw.get(t, {}).items() if k in FEATURES},
@@ -532,6 +593,16 @@ def main():
     jsave(os.path.join(OUT, "news.json"), {"top": top, "top_by_region": top_reg, "items": feed[:300]})
     jsave(os.path.join(OUT, "brief.json"), b)
     jsave(os.path.join(OUT, "track.json"), track)
+    try:
+        lpath = os.path.join(CACHE, "ledger.json")
+        ledger = evidence.record(evidence.load(lpath), str(close.index[-1].date()), scr)
+        jsave(lpath, ledger)
+        jsave(os.path.join(OUT, "ledger.json"), ledger)
+        ev = evidence.evaluate(ledger)
+        ev["sent_engine"] = sent_engine
+        jsave(os.path.join(OUT, "evidence.json"), ev)
+    except Exception as e:
+        log("evidence failed", e)
     rep_out = {k: v for k, v in rep.items() if k != "ts"}
     rep_out["importance"] = {k: r2(v, 4) for k, v in sorted(importance.items(), key=lambda kv: -kv[1])} if importance else {}
     rep_out["ridge"] = {k: r2(v, 4) for k, v in (coef or {}).items()}

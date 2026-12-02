@@ -394,6 +394,13 @@ def fetch_one(t, need_fin):
             rec["earnings"] = out
     except Exception:
         pass
+    try:
+        rt = tk.recommendations
+        if rt is not None and len(rt):
+            rec["recs"] = [{k: (str(v) if k == "period" else int(v)) for k, v in r.items() if k in ("period", "strongBuy", "buy", "hold", "sell", "strongSell")}
+                           for r in rt.to_dict("records")][:4]
+    except Exception:
+        pass
     rec["news"] = _news(tk)
     return rec
 
@@ -421,7 +428,7 @@ def fetch_fundamentals(tickers, workers=5, etfs=()):
             if rec.get("info"):
                 merged["info"] = rec["info"]
                 merged["info_ts"] = now
-            for k in ("annual", "quarterly", "divs", "earnings"):
+            for k in ("annual", "quarterly", "divs", "earnings", "recs"):
                 if rec.get(k):
                     merged[k] = rec[k]
             if need_fin and rec.get("annual"):

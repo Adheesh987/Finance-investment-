@@ -29,11 +29,16 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - name: Install (CPU-only PyTorch for FinBERT, then the rest)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
       - name: Restore data cache
         uses: actions/cache@v4
         with:
-          path: .cache
+          path: |
+            .cache
+            ~/.cache/huggingface
           key: data-${{ github.run_id }}
           restore-keys: data-
       - name: Build data, train and score
