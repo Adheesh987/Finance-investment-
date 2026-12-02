@@ -500,7 +500,7 @@ def main():
         full = divs[:-1]  # last year is usually partial
         if (len(full) >= 5 and all(full[i]["amt"] > full[i - 1]["amt"] * 1.001 for i in range(1, len(full)))
                 and (metrics.get(t, {}).get("dy") or 0) >= 0.015):
-            th.append("Dividend aristocrats")
+            th.append("Dividend growers (5+ yrs)")
         if k == "REIT" and "Data centres" not in th and "Data Center" in ind:
             th.append("Data centres")
         athemes[t] = th

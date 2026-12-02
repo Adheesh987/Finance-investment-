@@ -128,7 +128,7 @@ THEMES = {
     "Shipping & logistics": {"ind": ["Marine Shipping", "Integrated Freight", "Trucking", "Railroads", "Airports"], "kw": ["yangzijiang", "seatrium"]},
     "Telecoms": {"ind": ["Telecom Services"], "kw": []},
     "Data centres": {"ind": [], "kw": ["equinix", "digital realty", "keppel dc", "digital core"]},
-    "Dividend aristocrats": {"ind": [], "kw": []},  # filled by rule: dividend payers with long records
+    "Dividend growers (5+ yrs)": {"ind": [], "kw": []},  # filled by rule: dividend payers with long records
 }
 
 REGIONS = {  # region -> (local index used as the market factor, currency)

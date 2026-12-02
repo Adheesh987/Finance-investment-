@@ -146,7 +146,9 @@ def top_stories(items, rated, big, n=16):
         s += sum(1.5 for t in it.get("tickers", []) if t in big) + 0.5 * len(it.get("tickers", []))
         s += abs(it.get("sent", 0))
         scored.append((s, it))
-    scored.sort(key=lambda x: -x[0])
+    trusted = lambda it: it["src"] in SRC_WEIGHT or it["src"] in TRUSTED
+    # reputable newsrooms first; lesser sites only fill the list if there aren't enough
+    scored.sort(key=lambda x: (not trusted(x[1]), -x[0]))
     out, seen = [], []
     for s, it in scored:
         tk = _toks(it["title"])
