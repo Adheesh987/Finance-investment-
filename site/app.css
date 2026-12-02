@@ -156,3 +156,16 @@ details.pd>summary .quote{cursor:pointer}details.pd[open]>summary .quote{backgro
 .aform{display:flex;flex-direction:column;gap:10px}
 .aform label{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:14px}
 .aform input{font:inherit;font-weight:400;padding:10px 12px;border:1px solid var(--ln);border-radius:10px;background:var(--bg,#fff);color:var(--ink)}
+
+/* section nav as a left column */
+.withside{display:grid;grid-template-columns:168px minmax(0,1fr);gap:16px;align-items:start}
+.sidebody{min-width:0}
+.sidebody>.card:first-child,.sidebody>section:first-child{margin-top:0!important}
+.side{position:sticky;top:calc(var(--hh,108px) + 10px);display:flex;flex-direction:column;gap:4px;overflow-y:auto;overflow-x:hidden;max-height:calc(100vh - var(--hh,108px) - 90px);margin:0!important;padding:0 0 4px;background:none;z-index:5}
+.side a,.side button{display:block;width:100%;text-align:left;white-space:normal;border-radius:10px!important;font-size:13.5px;line-height:1.25;padding:8px 10px;cursor:pointer}
+.side>a>button{padding:0;border:0;background:none;color:inherit;font:inherit}
+.side .on{background:var(--brand,#0b5d63)!important;color:#fff!important;border-color:transparent!important}
+[id^="j-"],[id^="h-"]{scroll-margin-top:calc(var(--hh,108px) + 12px)}
+@media(max-width:600px){.withside{grid-template-columns:86px minmax(0,1fr);gap:8px}.side a,.side button{font-size:11.5px;padding:7px 7px}.side{max-height:calc(100vh - var(--hh,108px) - 110px)}}
+@media(max-width:600px){.sidebody .verdict{grid-template-columns:minmax(0,1fr)}.sidebody .verdict>div:first-child{justify-self:start}}
+.side>a{background:var(--card);border:1px solid var(--ln);color:var(--ink);font-weight:600;text-decoration:none}

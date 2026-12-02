@@ -442,6 +442,23 @@ function summaryLine(d) {
   const verb = {'Strong Buy': 'One of the best opportunities in its market right now', 'Buy': 'Worth buying', 'Hold': 'Fine to hold, not a priority to buy', 'Sell': 'Better opportunities elsewhere; consider selling', 'Strong Sell': 'Among the weakest in its market; avoid'}[d.rt];
   return `${verb}. ${up.length ? 'Working for it: ' + up.slice(0, 2).join('; ') + '.' : ''} ${dn.length ? 'Against it: ' + dn.slice(0, 2).join('; ') + '.' : ''}`.trim();
 }
+// ------------------------------------------------------------ left-column section nav
+function sideNav(nav) {
+  if (!nav || nav.closest('.withside')) return;
+  const wrap = document.createElement('div'), body = document.createElement('div');
+  wrap.className = 'withside'; body.className = 'sidebody';
+  nav.parentNode.insertBefore(wrap, nav);
+  let n = nav.nextSibling; while (n) { const nx = n.nextSibling; body.appendChild(n); n = nx; }
+  nav.classList.add('side'); wrap.append(nav, body);
+  const links = [...nav.querySelectorAll('[data-j]')];
+  let hold = 0;
+  links.forEach(l => l.addEventListener('click', () => { hold = Date.now() + 1200; links.forEach(x => x.classList.toggle('on', x === l)); }));
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && Date.now() > hold) links.forEach(l => l.classList.toggle('on', l.dataset.j === e.target.id)); }), {rootMargin: '-25% 0px -65% 0px'});
+    links.forEach(l => { const t = document.getElementById(l.dataset.j); if (t) io.observe(t); });
+  }
+  links[0]?.classList.add('on');
+}
 // ------------------------------------------------------------ THE CALL: "based on this, this is likely to happen, so do this"
 function callOf(d, r, x) {
   const {pm, ib, info, bestPeer, dd} = x, c = d.ccy, F = [];   // F: [direction +1/-1, what we see, what it usually leads to]
@@ -640,6 +657,7 @@ ROUTES.s = async t => {
    <section class="card"><h2>Candlestick patterns</h2>${(d.patterns || []).length ? d.patterns.map(p => { const T = p.test || {}; return `<div class="li" style="align-items:start"><span><div class="nm">${p.dir === 'bull' ? '▲' : p.dir === 'bear' ? '▼' : '•'} ${esc(p.pattern)} <span class="xs mut">${esc(p.date)}</span></div><div class="sub">${esc(mT[p.pattern]?.[2] || '')}</div>${T.n ? `<div class="xs" style="margin-top:4px">Tested on ${T.n.toLocaleString()} past S&amp;P 500 cases: next 10 days ${pc((T.ex10 || 0) * 100, 2)} vs market, right ${((T.win10 || 0) * 100).toFixed(0)}% of the time. <b>${esc(T.verdict)}</b>.</div>` : ''}</span></div>`; }).join('') : '<p class="sm mut">No textbook pattern in the last 5 sessions.</p>'}<p class="xs mut">Patterns are shown for learning. Most have little proven edge, so they carry no weight in the verdict. <a href="#lab">See the test</a>.</p></section>
   </div></div>`;
   $$('.jump a').forEach(a => a.onclick = () => document.getElementById(a.dataset.j)?.scrollIntoView({behavior: 'smooth', block: 'start'}));
+  sideNav($('.jump'));
   const chart = Charts.candles($('#chart'), rows, {range: chartRange, type: chartType, lines: {...smaOn}, marks: (d.patterns || []).map(p => ({date: p.date, dir: p.dir}))});
   $('#rng').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; chartRange = +b.dataset.n; $$('#rng button').forEach(x => x.setAttribute('aria-pressed', x === b)); chart.redraw({range: chartRange}); };
   $('#ctype').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; chartType = b.dataset.c; $$('#ctype button').forEach(x => x.setAttribute('aria-pressed', x === b)); chart.redraw({type: chartType}); };
@@ -757,7 +775,7 @@ ROUTES.mk = reg => {
    <h1 style="margin-top:8px">${esc(REG[reg])}: ${m.mood === 'Bullish' ? 'trend is up, buy quality on dips' : m.mood === 'Bearish' ? 'trend is down, be selective and defensive' : 'mixed market, pick your spots'}</h1>
    <p class="lead">${esc(m.ib?.n || 'Index')} ${pc(m.ib?.d1, 2)} today, ${pc(m.ib?.m1)} this month, ${pc(m.ib?.ytd)} this year. ${m.above.toFixed(0)}% of stocks are above their 200-day average; ${m.up.toFixed(0)}% rose today.</p>
    <div class="stance"><b>The engine's count:</b> ${m.buys} Buy vs ${m.sells} Sell ratings. ${G[0] ? `Strongest sector this month: <b>${esc(G[0].k)}</b> (${pc(G[0].m1)}); weakest: <b>${esc(G[G.length - 1].k)}</b> (${pc(G[G.length - 1].m1)}).` : ''}</div></section>
-  <div class="chips" style="margin:12px 0"><a href="#list=cls:Stock"><button>All stocks</button></a>${etfs.length ? '<button data-j="h-etf">ETFs</button>' : ''}${reitsL.length ? '<button data-j="h-reit">REITs</button>' : ''}<button data-j="h-short">Avoid / short</button><button data-j="h-sec">Sectors</button><button data-j="h-news">News</button></div>
+  <div class="chips" id="xnav" style="margin:12px 0"><a href="#list=cls:Stock"><button>All stocks</button></a>${etfs.length ? '<button data-j="h-etf">ETFs</button>' : ''}${reitsL.length ? '<button data-j="h-reit">REITs</button>' : ''}<button data-j="h-short">Avoid / short</button><button data-j="h-sec">Sectors</button><button data-j="h-news">News</button></div>
   <div class="grid g2"><div class="col">
    <section class="card"><h2>What to buy in ${esc(REG[reg])} now</h2><p class="sm mut" style="margin-top:-4px">Tap any name for its trade plan and options idea.</p>${buys.map(rowPlan).join('') || '<div class="empty">No Buy-rated stocks fit your profile here today.</div>'}</section>
    ${etfs.length ? `<section class="card" id="h-etf"><h2>${esc(REG[reg])} ETFs ranked</h2><p class="sm mut" style="margin-top:-4px">Best value to buy first; stretched ones flagged.</p>${etfs.map(r => rowPlan(r).replace('</summary>', `${r.rsi > 70 ? '<span class="tag dn">Stretched</span>' : r.rsi < 35 ? '<span class="tag up">Oversold</span>' : ''}</summary>`)).join('')}</section>` : ''}
@@ -768,6 +786,7 @@ ROUTES.mk = reg => {
    <section class="card" id="h-news"><h2>Key news</h2>${topN.map(newsCard).join('') || '<div class="empty">No market-specific headlines yet.</div>'}</section>
   </div></div>`;
   $$('.chips [data-j]').forEach(b => b.onclick = () => document.getElementById(b.dataset.j)?.scrollIntoView({behavior: 'smooth'}));
+  sideNav($('#xnav'));
 };
 function newsCard(n) {
   return `<div class="li" style="align-items:start"><span><a href="${url(n.url)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${n.impact === 'up' ? '▲ ' : n.impact === 'down' ? '▼ ' : ''}${esc(n.title)}</a>
