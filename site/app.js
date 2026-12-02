@@ -435,6 +435,75 @@ function summaryLine(d) {
   const verb = {'Strong Buy': 'One of the best opportunities in its market right now', 'Buy': 'Worth buying', 'Hold': 'Fine to hold, not a priority to buy', 'Sell': 'Better opportunities elsewhere; consider selling', 'Strong Sell': 'Among the weakest in its market; avoid'}[d.rt];
   return `${verb}. ${up.length ? 'Working for it: ' + up.slice(0, 2).join('; ') + '.' : ''} ${dn.length ? 'Against it: ' + dn.slice(0, 2).join('; ') + '.' : ''}`.trim();
 }
+// ------------------------------------------------------------ THE CALL: "based on this, this is likely to happen, so do this"
+function callOf(d, r, x) {
+  const {pm, ib, info, bestPeer, dd} = x, c = d.ccy, F = [];   // F: [direction +1/-1, what we see, what it usually leads to]
+  const idxN = ib?.n || 'the market';
+  const ppe = pm('pe');
+  if (d.pe && ppe) { const gap = (d.pe / ppe - 1) * 100;
+    if (gap < -15) F.push([1, `It trades at ${num(d.pe, 1)}x earnings vs ${num(ppe, 1)}x for its peers (${Math.abs(gap).toFixed(0)}% cheaper).`, 'Cheap stocks with healthy profits tend to close that gap over time, which is extra upside.']);
+    else if (gap > 25) F.push([-1, `It trades at ${num(d.pe, 1)}x earnings vs ${num(ppe, 1)}x for its peers (${gap.toFixed(0)}% pricier).`, 'A premium price only holds if growth stays strong. Any disappointment hits harder.']); }
+  else if (d.fv != null) { if (d.fv >= 70) F.push([1, `Valuation is cheaper than ${d.fv}% of its sector.`, 'Cheap stocks tend to catch up with peers over time.']); else if (d.fv <= 25) F.push([-1, `Valuation is more expensive than ${100 - d.fv}% of its sector.`, 'Expensive stocks have less room for error.']); }
+  if (d.fq != null) { if (d.fq >= 70) F.push([1, `Profits and balance sheet are stronger than ${d.fq}% of its sector${info.profitMargins != null ? ` (keeps ${(info.profitMargins * 100).toFixed(0)}% of sales as profit)` : ''}.`, 'High-quality companies usually fall less in sell-offs and keep compounding.']);
+    else if (d.fq <= 30) F.push([-1, `Profits and balance sheet are weaker than most of its sector${info.profitMargins != null ? ` (profit margin ${(info.profitMargins * 100).toFixed(0)}%)` : ''}.`, 'Weak finances make it vulnerable if business or rates turn worse.']); }
+  const g = info.revenueGrowth;
+  if (g != null) { if (g >= 0.12) F.push([1, `Sales are growing ${(g * 100).toFixed(0)}% a year.`, 'Fast growth usually pushes earnings forecasts up, and the price tends to follow.']);
+    else if (g < 0) F.push([-1, `Sales are shrinking (${(g * 100).toFixed(0)}% a year).`, 'Falling sales usually lead to profit cuts and a lower price.']); }
+  if (d.m3 != null && ib?.m3 != null) { const rel = d.m3 - ib.m3, above = d.s200 ? d.px > d.s200 : null;
+    if (rel > 5 && above !== false) F.push([1, `It is up ${pc(d.m3, 0)} in 3 months vs ${pc(ib.m3, 0)} for ${idxN}, and trading above its 200-day average.`, 'Winners tend to keep winning for the next few months (the momentum effect).']);
+    else if (rel < -5 && above !== true) F.push([-1, `It is ${pc(d.m3, 0)} in 3 months vs ${pc(ib.m3, 0)} for ${idxN}, and below its 200-day average.`, 'Downtrends tend to continue until buyers clearly come back.']); }
+  if (d.surprise && d.surprise[0] != null) { const s = d.surprise[0];
+    if (s > 2) F.push([1, `Last earnings (${d.surprise[1]}) beat forecasts by ${s.toFixed(1)}%.`, 'Stocks that beat tend to keep drifting up for about 2 months after (earnings drift).']);
+    else if (s < -2) F.push([-1, `Last earnings (${d.surprise[1]}) missed forecasts by ${Math.abs(s).toFixed(1)}%.`, 'Stocks that miss tend to keep lagging for weeks after.']); }
+  if (d.up != null) { if (d.up >= 15) F.push([1, `Analysts' average target is ${d.up.toFixed(0)}% above today's price.`, 'Supportive analysts keep big buyers interested.']);
+    else if (d.up < -3) F.push([-1, `The price is already ${(-d.up).toFixed(0)}% above analysts' average target.`, 'Upside looks limited unless forecasts get raised.']); }
+  if (d.rev_change != null) { if (d.rev_change >= 0.15) F.push([1, 'Analysts have upgraded it recently.', 'Upgrades usually lift the price for several weeks.']); else if (d.rev_change <= -0.15) F.push([-1, 'Analysts have downgraded it recently.', 'Downgrades usually weigh on the price for several weeks.']); }
+  const nw = (d.news || []).filter(n => n.sent != null);
+  if (d.sent != null && nw.length >= 2) { const top = [...nw].sort((a, b) => Math.abs(b.sent) - Math.abs(a.sent))[0];
+    if (d.sent > 0.2) F.push([1, `Recent news is mostly positive, e.g. "${top.title}".`, 'Good news keeps attention and buying flowing in.']);
+    else if (d.sent < -0.2) F.push([-1, `Recent news is mostly negative, e.g. "${top.title}".`, 'Bad headlines can keep sellers in charge for a while.']); }
+  if (d.vr != null && d.vr > 1.3 && d.m1 != null) F.push(d.m1 >= 0 ? [1, `Trading volume is ${num(d.vr, 1)}x normal while the price rises.`, 'Big money is buying. Moves backed by volume tend to last.'] : [-1, `Trading volume is ${num(d.vr, 1)}x normal while the price falls.`, 'Big holders are selling. Heavy-volume drops often continue.']);
+  if (d.rsi > 72) F.push([-1, `RSI is ${d.rsi}, meaning it has risen too fast recently.`, 'A short pullback is likely, so a better entry may come.']);
+  else if (d.rsi && d.rsi < 30) F.push([1, `RSI is ${d.rsi}, meaning it has been sold too hard recently.`, 'A short-term bounce is likely.']);
+  if (d.ml != null) { if (d.ml >= 75) F.push([1, `Our price models rank its setup in the top ${100 - d.ml}% of its market.`, 'Similar setups have beaten the market more often than not.']); else if (d.ml <= 25) F.push([-1, `Our price models rank its setup in the bottom ${d.ml}% of its market.`, 'Similar setups have lagged the market more often than not.']); }
+  if (d.vol != null && d.vol >= 45) F.push([0, `It swings a lot (about ${d.vol}% a year${dd != null ? `, fell ${pc(dd, 0)} at its worst in the past year` : ''}).`, 'Even if the call is right, expect big ups and downs along the way.']);
+
+  const buy = d.rt.includes('Buy'), sell = d.rt.includes('Sell'), dir = buy ? 1 : sell ? -1 : 0;
+  const pros = dir ? F.filter(f => f[0] === dir) : F.filter(f => f[0] > 0), cons = dir ? F.filter(f => f[0] !== dir) : F.filter(f => f[0] <= 0);
+  let exp = (d.sc - 50) * 0.12; if (d.calib) exp = 0.5 * exp + 0.5 * d.calib.avg_excess * 100;   // blend overall score with the price models' track record
+  if (d.rt.includes('Buy')) exp = Math.max(exp, 0.5); else if (d.rt.includes('Sell')) exp = Math.min(exp, -0.5);
+  const sw = d.vol ? d.vol / 2 : null;              // ~1 typical 3-month swing, in %
+  const mid = d.px * (1 + exp / 100), lo = sw ? d.px * (1 + (exp - sw) / 100) : null, hi = sw ? d.px * (1 + (exp + sw) / 100) : null;
+  const action = {'Strong Buy': 'Buy', 'Buy': 'Buy', 'Hold': 'Hold', 'Sell': 'Sell', 'Strong Sell': 'Sell / avoid'}[d.rt];
+  const why = pros.slice(0, 2).map(f => f[1].replace(/\.$/, '').replace(/^It (is|trades|swings)/, m => m.toLowerCase())).map(s => s.charAt(0).toLowerCase() + s.slice(1));
+  const outlook = Math.abs(exp) < 0.5 ? `move roughly in line with ${idxN}` : `${exp > 0 ? 'beat' : 'lag'} ${idxN} by about ${Math.abs(exp).toFixed(1)}%`;
+  const low = f => f[1].replace(/\.$/, '').replace(/^\w/, m => m.toLowerCase());
+  const head = dir || !cons.length || !pros.length ? `<b>${action}.</b> ${why.length ? `Because ${why.join(', and ')}, ` : ''}I expect it to ${outlook} over the next 3 months.`
+    : `<b>Hold.</b> The good: ${low(pros[0])}. The bad: ${low(cons.find(f => f[0] < 0) || cons[0])}. These cancel out, so I expect it to ${outlook} over the next 3 months.`;
+  const p = plan(r), todo = [];
+  if (buy && p?.entry) { todo.push(`Buy between ${px(p.entry[0], c)} and ${px(p.entry[1], c)}.${d.rsi > 70 ? ' It has run hot, so wait for a dip toward the lower end.' : ''}`);
+    todo.push(`If it closes below ${px(p.stop, c)}, sell. That would mean I was wrong.`); todo.push(`Take profit around ${px(p.target, c)}.`); }
+  else if (sell) { todo.push('If you own it, sell or cut the position.'); if (d.s200) todo.push(`Don't buy back until it climbs above its 200-day average (${px(d.s200, c)}) and the rating improves.`); if (p?.entry) todo.push(`Advanced: short or buy puts near ${px(d.px, c)}, stop at ${px(p.stop, c)}.`); }
+  else { todo.push('If you own it, keep it. If you don\\u2019t, there are better buys right now.'); if (p) todo.push(`It would turn interesting near support ${px(p.stop, c)}; a break above ${px(p.target, c)} would be bullish.`); }
+  if (bestPeer && bestPeer.sc > d.sc + 5) todo.push(`Better alternative in the same sector: <a href="#s-${esc(bestPeer.t)}">${esc(bestPeer.n)}</a> (score ${bestPeer.sc} vs ${d.sc}).`);
+  if (d.ed) todo.push(`Check back after earnings on ${esc(d.ed)}. Results can change this call.`);
+  return {head, exp, mid, lo, hi, pros, cons, todo, action, idxN};
+}
+function callHTML(C, d) {
+  const li = (f, ok) => f[0] === 0 ? `<li><span class="ic mut">⚠</span><span><b>${esc(f[1])}</b><div class="sm">→ ${esc(f[2])}</div></span></li>` :  `<li><span class="ic ${ok ? 'up' : 'dn'}">${ok ? '✓' : '!'}</span><span><b>${esc(f[1])}</b><div class="sm">→ ${esc(f[2])}</div></span></li>`;
+  const buy = d.rt.includes('Buy'), sell = d.rt.includes('Sell');
+  return `<h2>The call: ${esc(C.action)}</h2>
+   <p style="margin:0 0 10px;font-size:16px">${C.head}</p>
+   <div class="pl" style="margin-bottom:10px"><div><span class="k">Expected vs ${esc(C.idxN)} (3 months)</span><span class="m ${cls(C.exp)}">${pc(C.exp, 1)}</span></div>
+    ${C.lo ? `<div><span class="k">Likely price in 3 months*</span><span class="m">${px(C.lo, d.ccy)} – ${px(C.hi, d.ccy)}</span></div>` : ''}
+    ${d.up != null ? `<div><span class="k">Analysts' target</span><span class="m ${cls(d.up)}">${pc(d.up, 0)}</span></div>` : ''}</div>
+   <h3>${sell ? 'Based on this, it is likely to lag' : buy ? 'Based on this, it is likely to rise' : 'What is going for it'}</h3>
+   <ul class="reasons">${C.pros.map(f => li(f, !sell)).join('') || '<li class="mut">No strong signal in this direction.</li>'}</ul>
+   <h3>${buy || sell ? 'What could prove me wrong' : 'What is holding it back'}</h3>
+   <ul class="reasons">${C.cons.map(f => li(f, sell)).join('') || '<li class="mut">No major warning signs.</li>'}</ul>
+   <h3>What I'd do</h3><ol class="todo">${C.todo.map(t => `<li>${t}</li>`).join('')}</ol>
+   <p class="xs mut" style="margin:8px 0 0">*Range assumes the market is flat and the stock makes a typical move for its volatility. Past patterns, not guarantees.</p>`;
+}
 let chartRange = 252, chartType = 'candle', smaOn = {20: false, 50: true, 200: true};
 ROUTES.s = async t => {
   const r = BY[t]; if (!r) { main.innerHTML = `<div class="empty">Unknown ticker ${esc(t)}</div>`; return; }
@@ -456,37 +525,24 @@ ROUTES.s = async t => {
   const calib = d.calib, votes = Object.entries(d.votes || {}).sort((a, b) => b[1] - a[1]);
   const bullish = votes.filter(v => v[1] >= 50).length;
   const mT = D.model?.pattern_info || {}, modelW = D.model?.weights || {};
+  const C = callOf(d, r, {peers, pm, ib, info, bestPeer, flow, dd});
   main.innerHTML = `
   <div class="row between"><button class="ghost" onclick="history.back()" style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(d.sec || '')}${d.ind ? ' · ' + esc(d.ind) : ''}</span></div>
   <h1 style="margin-bottom:4px">${esc(d.n)}</h1>
   <div class="row" style="margin-bottom:10px"><span class="big">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut">close ${esc(D.meta.asof)}</span>${d.idx.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${[['v', 'Verdict'], ['b', 'Evidence'], ['t', 'Trade plan'], ['c', 'Chart'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a href="javascript:void 0" data-j="j-${k}">${l}</a>`).join('')}</nav>
+  <nav class="jump" aria-label="Sections">${[['v', 'Verdict'], ['call', 'The call'], ['b', 'Evidence'], ['t', 'Trade plan'], ['c', 'Chart'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a href="javascript:void 0" data-j="j-${k}">${l}</a>`).join('')}</nav>
   <section class="card" id="j-v" style="border-color:${VC[d.rt]};border-width:2px">
    <div class="verdict">
     <div>${Charts.gauge(d.sc, VC[d.rt])}</div>
     <div><div class="row">${pill(d.rt, true)}<span class="tag" style="font-size:13px">Risk: <b class="${rc}">${risk}</b></span><span class="tag" style="font-size:13px">${fit ? 'Fits your profile' : 'Outside your profile'}</span></div>
-     <p style="margin:8px 0 0">${esc(summaryLine(d))}</p></div>
+     <p style="margin:8px 0 0;font-size:15px">${C.head}</p></div>
     <div class="act row" style="justify-content:flex-end"><button class="buy" data-ticket="${esc(t)}" data-side="BUY">Buy (sim)</button>${SIM.pos[t] ? `<button class="sell" data-ticket="${esc(t)}" data-side="SELL">Sell</button>` : ''}<a href="#compare=${encodeURIComponent([t, bestPeer?.t].filter(Boolean).join(','))}"><button class="ghost">Compare</button></a><button class="ghost" id="watch">${inW ? '★ Watching' : '☆ Watch'}</button></div>
    </div>
    ${(() => { const agree = d.rt.includes('Sell') ? votes.length - bullish : bullish; const conf = agree >= 9 ? 'High' : agree >= 6 ? 'Medium' : 'Low';
-     const exp = calib ? calib.avg_excess * 100 : null;
-     return `<div class="row" style="margin-top:12px;gap:14px"><span class="tag" style="font-size:14px">Confidence: <b>${conf}</b></span>${exp != null ? `<span class="tag" style="font-size:14px">3-month outlook vs market: <b class="${cls(exp)}">${pc(exp)}</b></span>` : ''}${d.up != null ? `<span class="tag" style="font-size:14px">Analyst target: <b class="${cls(d.up)}">${pc(d.up, 0)}</b></span>` : ''}</div>`; })()}
+     const exp = C.exp;
+     return `<div class="row" style="margin-top:12px;gap:14px"><span class="tag" style="font-size:14px">Confidence: <b>${conf}</b></span>${exp != null ? `<span class="tag" style="font-size:14px">Expected vs market, 3 months: <b class="${cls(exp)}">${pc(exp)}</b></span>` : ''}${d.up != null ? `<span class="tag" style="font-size:14px">Analyst target: <b class="${cls(d.up)}">${pc(d.up, 0)}</b></span>` : ''}</div>`; })()}
   </section>
-  <section class="card" style="margin-top:12px"><h2>My take</h2>${(() => {
-    const e = expOut(r), p = plan(r), L = [];
-    const peerBest = bestPeer && bestPeer.sc > d.sc ? bestPeer : null;
-    L.push(`<b>${d.rt.includes('Buy') ? 'I would buy' : d.rt.includes('Sell') ? 'I would sell or avoid' : 'I would hold, not add'} ${esc(d.n)}.</b> It scores ${d.sc}/100, ${d.sc >= 75 ? 'in the top tier' : d.sc >= 60 ? 'above most' : d.sc >= 40 ? 'middle of the pack' : 'near the bottom'} of ${esc(REG[d.r])}${e != null ? `, and stocks with similar signals have beaten the market by ${pc(e)} over 3 months on average` : ''}.`);
-    const v = []; if (d.pe && pm('pe')) v.push(`P/E ${num(d.pe, 1)} vs peers ${num(pm('pe'), 1)} (${d.pe < pm('pe') * .85 ? 'cheaper' : d.pe > pm('pe') * 1.15 ? 'pricier' : 'similar'})`);
-    if (info.revenueGrowth != null) v.push(`revenue ${pc(info.revenueGrowth * 100, 0)}`); if (info.profitMargins != null) v.push(`${(info.profitMargins * 100).toFixed(0)}% profit margin`);
-    if (v.length) L.push('Fundamentals: ' + esc(v.join(', ')) + '.');
-    L.push(`Momentum: ${pc(d.m1)} this month vs ${esc(ib?.n || 'the index')} ${pc(ib?.m1)}; ${d.s200 ? (d.px > d.s200 ? 'above' : 'below') + ' its 200-day average' : ''}${d.rsi ? `, RSI ${d.rsi}${d.rsi > 70 ? ' (overbought)' : d.rsi < 30 ? ' (oversold)' : ''}` : ''}.`);
-    L.push(`Money flow: ${flow.toLowerCase()} interest${vr ? ` (${num(vr, 2)}x normal volume)` : ''}${d.up != null ? `; analysts' target implies ${pc(d.up, 0)}` : ''}.`);
-    L.push(`Risk: ${risk.toLowerCase()}${d.vol ? ` (${d.vol}% yearly swings)` : ''}${dd != null ? `, worst drop in a year ${pc(dd, 0)}` : ''}.`);
-    if (p && p.entry) L.push(`<b>Plan:</b> ${p.side === 'Long' ? 'buy' : 'short or buy puts'} around ${px(p.entry[0], d.ccy)}–${px(p.entry[1], d.ccy)}, stop ${px(p.stop, d.ccy)}, target ${px(p.target, d.ccy)} (${p.rr.toFixed(1)}:1).`);
-    if (peerBest) L.push(`<b>Better alternative:</b> <a href="#s-${esc(peerBest.t)}">${esc(peerBest.n)}</a> scores ${peerBest.sc} vs ${d.sc} in the same sector.`);
-    if (d.ed) L.push(`Heads-up: earnings on ${esc(d.ed)}, so expect a big move.`);
-    return L.map(x => `<p style="margin:0 0 8px">${x}</p>`).join('');
-  })()}</section>
+  <section class="card call" style="margin-top:12px" id="j-call">${callHTML(C, d)}</section>
   <section class="card" style="margin-top:12px" id="j-b"><h2>What's behind this verdict</h2>
    <p class="sm mut" style="margin-top:-4px">Each piece is scored 0-100 against similar companies, weighted, and backed by published research or our own testing.</p>
    ${(() => { const E = d.evidence || {}, W = d.weights || {};
