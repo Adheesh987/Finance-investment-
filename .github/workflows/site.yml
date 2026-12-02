@@ -27,6 +27,11 @@ jobs:
           git --work-tree=/tmp/live checkout origin/gh-pages -- data 2>/dev/null || (mkdir -p /tmp/live && git archive origin/gh-pages data | tar -x -C /tmp/live)
           cp -r /tmp/live/data site/data
           ls site/data | head
+      - name: Cache-bust scripts so phones load the newest version
+        run: |
+          V=$(git rev-parse --short HEAD)-$(date +%s)
+          sed -i -E "s/(app\.js|app\.css|charts\.js|account\.js|config\.js)\"/\1?v=$V\"/g" site/index.html
+          grep -o 'v=[^"]*' site/index.html | head -2
       - name: Publish
         uses: peaceiris/actions-gh-pages@v4
         with:
