@@ -301,7 +301,7 @@ def main():
     # ---- FinBERT headline sentiment (feed + per-stock headlines), per-stock news score with recency decay
     now_ts = time.time()
     texts = [it["title"] for it in feed]
-    stock_items = [(t, n) for t, lst in stock_news.items() for n in (lst or [])[:8]]
+    stock_items = [(t, n) for t, lst in stock_news.items() for n in (lst or [])[:5]]
     texts += [n.get("title", "") for _, n in stock_items]
     scores, sent_engine = sentiment.score(texts)
     for it, s_ in zip(feed, scores[:len(feed)]):
