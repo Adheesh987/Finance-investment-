@@ -242,6 +242,9 @@ def main():
     funds = fetch.fetch_fundamentals(list(uni), etfs=[t for t, u in uni.items() if u.get("etf") or u.get("fund")]) if not OFFLINE else {
         t: jload(os.path.join(CACHE, "fund", t + ".json"), {}) for t in uni}
     for t, rec in funds.items():
+        if rec and rec.get("earnings"):
+            rec["earnings"] = [{"date": e.get("date"), "est": fscore._num(e.get("est")), "act": fscore._num(e.get("act")),
+                                "surprise": fscore._num(e.get("surprise"))} for e in rec["earnings"] if e.get("date") not in (None, "NaT")]
         if rec and rec.get("info"):
             rec["info"] = {k: (v if k in fscore.TEXT_KEYS else fscore._num(v)) for k, v in rec["info"].items()}
     last_px = close.ffill().iloc[-1]
@@ -327,7 +330,7 @@ def main():
     earn_mom, rev_mom, last_surprise, rev_change = {}, {}, {}, {}
     for t in uni:
         rec = funds.get(t, {}) or {}
-        ev = [e for e in rec.get("earnings", []) if e.get("act") is not None and e.get("surprise") is not None]
+        ev = [e for e in rec.get("earnings", []) if fscore._num(e.get("act")) is not None and fscore._num(e.get("surprise")) is not None]
         if ev:
             e0 = ev[0]
             try:
@@ -335,7 +338,7 @@ def main():
             except Exception:
                 age = 999
             if age <= 100:
-                last_surprise[t] = (float(e0["surprise"]), e0["date"])
+                last_surprise[t] = (fscore._num(e0["surprise"]), e0["date"])
         recs = rec.get("recs") or []
         def net(r):
             tot_ = sum(r.get(k, 0) for k in ("strongBuy", "buy", "hold", "sell", "strongSell")) or 1

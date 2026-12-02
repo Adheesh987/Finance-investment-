@@ -55,6 +55,11 @@ def clean(v):
     """Make a value JSON safe (NaN/inf -> None, numpy -> python)."""
     if v is None:
         return None
+    try:
+        if pd.isna(v):
+            return None
+    except (TypeError, ValueError):
+        pass
     if isinstance(v, (np.floating, float)):
         return None if not math.isfinite(float(v)) else float(v)
     if isinstance(v, (np.integer,)):
