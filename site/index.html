@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b5d63">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Invest Desk</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -18,7 +20,8 @@
    <a href="#home">Today</a><a href="#explore">Explore</a><a href="#markets">Markets</a><a href="#news">News</a><a href="#sim">Simulator</a><a href="#compare">Compare</a><a href="#me">My profile</a><a href="#evidence">Evidence</a><a href="#help">Help</a>
   </nav>
   <span class="sp"></span>
-  <div class="search"><input id="q" type="search" placeholder="Search any stock, e.g. NVDA, DBS, Toyota" autocomplete="off" aria-label="Search stocks"><div class="sugg" id="qs" hidden></div></div>
+  <a class="acct" id="acct" href="#account" hidden>Sign in</a>
+ <div class="search"><input id="q" type="search" placeholder="Search any stock, e.g. NVDA, DBS, Toyota" autocomplete="off" aria-label="Search stocks"><div class="sugg" id="qs" hidden></div></div>
  </div>
  <div class="stamp" id="stamp">Loading market data…</div>
 </header>
@@ -34,5 +37,8 @@
 <div class="toast" id="toast" hidden></div>
 <script src="charts.js"></script>
 <script src="app.js"></script>
+<script src="config.js"></script>
+<script src="vendor/supabase-2.120.0.js"></script>
+<script src="account.js"></script>
 </body>
 </html>

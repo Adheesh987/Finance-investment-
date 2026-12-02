@@ -140,6 +140,13 @@ async function boot() {
   route();
 }
 window.addEventListener('hashchange', route);
+// delegated clicks (no inline handlers, so a strict Content-Security-Policy can apply)
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-back],[data-go],[data-rewelcome]'); if (!el) return;
+  if (el.hasAttribute('data-back')) history.back();
+  else if (el.hasAttribute('data-rewelcome')) { localStorage.removeItem('id_welcomed'); location.reload(); }
+  else location.hash = el.dataset.go;
+});
 const ROUTES = {};
 function route() {
   if (!D.meta) return;
@@ -339,7 +346,7 @@ function mMacro() {
   const groups = {}; D.mk.board.forEach(b => (groups[b.g] = groups[b.g] || []).push(b));
   $('#mbody').innerHTML = Object.entries(groups).map(([g, a]) => `<section class="card" style="margin-bottom:12px"><h2>${esc(g)}</h2>
     <div class="scroll"><table><thead><tr><th>Name</th><th class="hs">Trend</th><th class="n">Last</th><th class="n">1D</th><th class="n">1W</th><th class="n">1M</th><th class="n hs">YTD</th><th class="n hs">1Y</th><th class="hs">Trend</th></tr></thead><tbody>
-    ${a.map(b => `<tr style="cursor:pointer" onclick="location.hash='i-${esc(b.t)}'"><td><b>${esc(b.n)}</b><div class="xs mut">${esc(b.t)}</div></td><td class="hs" style="width:100px">${Charts.spark(b.sp.slice(-60))}</td><td class="n">${b.u === '%' ? num(b.px, 2) + '%' : num(b.px, b.px < 10 ? 4 : 2)}</td><td class="n ${cls(b.d1)}">${pc(b.d1, 2)}</td><td class="n ${cls(b.w1)}">${pc(b.w1)}</td><td class="n ${cls(b.m1)}">${pc(b.m1)}</td><td class="n hs ${cls(b.ytd)}">${pc(b.ytd)}</td><td class="n hs ${cls(b.y1)}">${pc(b.y1)}</td><td class="hs"><span class="${b.trend === 'Uptrend' ? 'up' : b.trend === 'Downtrend' ? 'dn' : 'mut'}">${esc(b.trend || '–')}</span></td></tr>`).join('')}
+    ${a.map(b => `<tr style="cursor:pointer" data-go="i-${esc(b.t)}"><td><b>${esc(b.n)}</b><div class="xs mut">${esc(b.t)}</div></td><td class="hs" style="width:100px">${Charts.spark(b.sp.slice(-60))}</td><td class="n">${b.u === '%' ? num(b.px, 2) + '%' : num(b.px, b.px < 10 ? 4 : 2)}</td><td class="n ${cls(b.d1)}">${pc(b.d1, 2)}</td><td class="n ${cls(b.w1)}">${pc(b.w1)}</td><td class="n ${cls(b.m1)}">${pc(b.m1)}</td><td class="n hs ${cls(b.ytd)}">${pc(b.ytd)}</td><td class="n hs ${cls(b.y1)}">${pc(b.y1)}</td><td class="hs"><span class="${b.trend === 'Uptrend' ? 'up' : b.trend === 'Downtrend' ? 'dn' : 'mut'}">${esc(b.trend || '–')}</span></td></tr>`).join('')}
     </tbody></table></div></section>`).join('');
 }
 let SS = {reg: 'US', per: 'd1', sec: null, ind: null};
@@ -401,7 +408,7 @@ ROUTES.i = sym => {
   const sorted = [...members].sort((a, c) => c.sc - a.sc);
   const buys = members.filter(r => r.rt.includes('Buy')).length, sells = members.filter(r => r.rt.includes('Sell')).length;
   const breadth = members.length ? members.filter(r => (r.d1 || 0) > 0).length / members.length * 100 : null;
-  main.innerHTML = `<button class="ghost" onclick="history.back()">← Back</button>
+  main.innerHTML = `<button class="ghost" data-back>← Back</button>
   <h1>${esc(b.n)}</h1>
   <div class="grid g2"><div class="col">
    <section class="card"><div class="row between"><div><span class="big">${b.u === '%' ? num(b.px, 2) + '%' : num(b.px, 2)}</span> <span class="m ${cls(b.d1)}">${pc(b.d1, 2)} today</span></div><div class="xs mut">${esc(b.g)}</div></div>
@@ -527,10 +534,10 @@ ROUTES.s = async t => {
   const mT = D.model?.pattern_info || {}, modelW = D.model?.weights || {};
   const C = callOf(d, r, {peers, pm, ib, info, bestPeer, flow, dd});
   main.innerHTML = `
-  <div class="row between"><button class="ghost" onclick="history.back()" style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(d.sec || '')}${d.ind ? ' · ' + esc(d.ind) : ''}</span></div>
+  <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(d.sec || '')}${d.ind ? ' · ' + esc(d.ind) : ''}</span></div>
   <h1 style="margin-bottom:4px">${esc(d.n)}</h1>
   <div class="row" style="margin-bottom:10px"><span class="big">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut">close ${esc(D.meta.asof)}</span>${d.idx.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${[['v', 'Verdict'], ['call', 'The call'], ['b', 'Evidence'], ['t', 'Trade plan'], ['c', 'Chart'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a href="javascript:void 0" data-j="j-${k}">${l}</a>`).join('')}</nav>
+  <nav class="jump" aria-label="Sections">${[['v', 'Verdict'], ['call', 'The call'], ['b', 'Evidence'], ['t', 'Trade plan'], ['c', 'Chart'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a role="button" tabindex="0" data-j="j-${k}">${l}</a>`).join('')}</nav>
   <section class="card" id="j-v" style="border-color:${VC[d.rt]};border-width:2px">
    <div class="verdict">
     <div>${Charts.gauge(d.sc, VC[d.rt])}</div>
@@ -582,7 +589,7 @@ ROUTES.s = async t => {
     </tbody></table></div>
     ${peers.length ? `<h3 style="margin-top:12px">Peers in ${esc(d.sec)}, ${esc(REG[d.r])}</h3><div class="scroll"><table><thead><tr><th>Company</th><th>Verdict</th><th class="n">Score</th><th class="n hs">P/E</th><th class="n">1Y</th><th class="n hs">Risk</th></tr></thead><tbody>
      <tr class="hl"><td><b>${esc(d.n)}</b></td><td>${pill(d.rt)}</td><td class="n">${d.sc}</td><td class="n hs">${num(d.pe, 1)}</td><td class="n ${cls(d.y1)}">${pc(d.y1)}</td><td class="n hs">${d.vol ?? '–'}%</td></tr>
-     ${peers.map(p => `<tr style="cursor:pointer" onclick="location.hash='s-${esc(p.t)}'"><td>${esc(p.n)}</td><td>${pill(p.rt)}</td><td class="n">${p.sc}</td><td class="n hs">${num(p.pe, 1)}</td><td class="n ${cls(p.y1)}">${pc(p.y1)}</td><td class="n hs">${p.vol ?? '–'}%</td></tr>`).join('')}</tbody></table></div>
+     ${peers.map(p => `<tr style="cursor:pointer" data-go="s-${esc(p.t)}"><td>${esc(p.n)}</td><td>${pill(p.rt)}</td><td class="n">${p.sc}</td><td class="n hs">${num(p.pe, 1)}</td><td class="n ${cls(p.y1)}">${pc(p.y1)}</td><td class="n hs">${p.vol ?? '–'}%</td></tr>`).join('')}</tbody></table></div>
      ${bestPeer ? `<p class="callout sm" style="margin-top:10px"><b>Why ${esc(d.n)} and not ${esc(bestPeer.n)}?</b> ${(() => { const w = whyNot(r, bestPeer); return d.sc >= bestPeer.sc ? `${esc(d.n)} scores higher (${d.sc} vs ${bestPeer.sc})${w.length ? ': ' + esc(w.join('; ')) : ''}.` : `${esc(bestPeer.n)} actually scores higher (${bestPeer.sc} vs ${d.sc}). ${esc(d.n)} is ${esc(w.join('; ') || 'similar on most measures')}. <a href="#s-${esc(bestPeer.t)}">See ${esc(bestPeer.n)}</a>.`; })()}</p>` : ''}` : ''}
    </section>
    <section class="card" id="j-m"><h2>How ${esc(d.n)} makes money</h2>
@@ -723,7 +730,7 @@ ROUTES.list = arg => {
     const rows = all.filter(r => LR === 'All' || r.r === LR).sort((a, b) => b.sc - a.sc);
     const best = rows.filter(r => r.rt.includes('Buy')), stretched = rows.filter(r => r.rt.includes('Sell') || (r.rsi > 72 && r.s50 && r.px > r.s50 * 1.08));
     const m1 = med(rows.map(r => r.m1)), ytd = med(rows.map(r => r.ytd)), dy = med(rows.map(r => r.dy));
-    main.innerHTML = `<button class="ghost" onclick="history.back()" style="padding-left:0">← Back</button><h1>${esc(title)}</h1>
+    main.innerHTML = `<button class="ghost" data-back style="padding-left:0">← Back</button><h1>${esc(title)}</h1>
      ${regs.length > 1 ? `<div class="chips" id="lreg">${['All', ...regs].map(x => `<button data-k="${x}" aria-pressed="${LR === x}">${x === 'All' ? 'All markets' : esc(REG[x])}</button>`).join('')}</div>` : ''}
      <div class="kv" style="margin:10px 0"><div><div class="k">In this group</div><div class="val">${rows.length}</div></div><div><div class="k">Median 1M</div><div class="val ${cls(m1)}">${pc(m1)}</div></div><div><div class="k">Median YTD</div><div class="val ${cls(ytd)}">${pc(ytd)}</div></div><div><div class="k">Median yield</div><div class="val">${dy != null ? num(dy, 1) + '%' : '–'}</div></div><div><div class="k">Buy-rated</div><div class="val up">${best.length}</div></div><div><div class="k">Stretched / Sell</div><div class="val dn">${stretched.length}</div></div></div>
      <div class="grid g2"><section class="card"><h2>Best value to buy now</h2>${best.slice(0, 15).map(r => `<details class="pd"><summary>${quoteRow(r).replace('<a class="quote"', '<span class="quote"').replace('</a>', '</span>')}</summary>${planHTML(r)}<a href="#s-${esc(r.t)}" class="xs">Full analysis →</a></details>`).join('') || '<div class="empty">Nothing rated Buy here today.</div>'}</section>
@@ -745,7 +752,7 @@ ROUTES.mk = reg => {
   const nkey = {US: 'US', SG: 'SG', JP: 'Asia', HK: 'Asia', CN: 'Asia'}[reg];
   const topN = (D.newsTop?.[nkey] || []).slice(0, 6);
   const rowPlan = r => `<details class="pd"><summary>${quoteRow(r).replace('<a class="quote"', '<span class="quote"').replace('</a>', '</span>')}</summary>${planHTML(r)}<a href="#s-${esc(r.t)}" class="xs">Full analysis →</a></details>`;
-  main.innerHTML = `<button class="ghost" onclick="history.back()" style="padding-left:0">← Back</button>
+  main.innerHTML = `<button class="ghost" data-back style="padding-left:0">← Back</button>
   <section class="card note"><div class="row between"><span class="regime">${m.mood}</span><span class="xs" style="opacity:.85">${esc(REG[reg])} · ${esc(D.meta.asof)}</span></div>
    <h1 style="margin-top:8px">${esc(REG[reg])}: ${m.mood === 'Bullish' ? 'trend is up, buy quality on dips' : m.mood === 'Bearish' ? 'trend is down, be selective and defensive' : 'mixed market, pick your spots'}</h1>
    <p class="lead">${esc(m.ib?.n || 'Index')} ${pc(m.ib?.d1, 2)} today, ${pc(m.ib?.m1)} this month, ${pc(m.ib?.ytd)} this year. ${m.above.toFixed(0)}% of stocks are above their 200-day average; ${m.up.toFixed(0)}% rose today.</p>
@@ -1003,10 +1010,11 @@ ROUTES.help = () => {
    ['Volume vs normal', 'Today\'s trading compared with the usual. Above 1.2x means unusual interest.'], ['Candlestick', 'Each bar shows open, high, low and close for one day. Green = closed higher than it opened.'],
    ['Moving average', 'The average price over the last 20, 50 or 200 days; shows the trend.'], ['Dollar-cost averaging', 'Investing a fixed amount regularly instead of all at once, which reduces timing risk.']];
   main.innerHTML = `<h1>Help and glossary</h1><section class="card">${G.map(([k, v]) => `<div class="li"><span><div class="nm">${k}</div><div class="sub" style="white-space:normal">${v}</div></span></div>`).join('')}</section>
-   <section class="card" style="margin-top:12px"><button class="ghost" onclick="localStorage.removeItem('id_welcomed');location.reload()">Show the welcome guide again</button></section>`;
+   <section class="card" style="margin-top:12px"><button class="ghost" data-rewelcome>Show the welcome guide again</button></section>`;
 };
 ROUTES.more = () => {
-  main.innerHTML = `<h1>More</h1><section class="card">${[['#evidence', 'Why trust the verdicts', 'Live scoreboard and the research behind each method'], ['#markets', 'Markets and screener', 'All stocks, indices, rates, FX, commodities, crypto'], ['#compare', 'Compare stocks', 'Side by side with a verdict on which wins'], ['#sectors', 'Sectors and industries', 'Which industries are leading in each market'], ['#help', 'Help and glossary', 'What every number means'], ['#me', 'My investor profile', ptype().n + ' · ' + ptype().markets.join(', ')], ['#markets', 'All markets', 'Indices, rates, FX, commodities, sectors']].map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>${watchCard()}`;
+  main.innerHTML = `<h1>More</h1><section class="card">${[['#account', window.ACCT?.user ? 'My account' : 'Sign in / create account', window.ACCT?.user ? 'Favourites, portfolio, password' : 'Save your favourites and portfolio across devices'], ['#evidence', 'Why trust the verdicts', 'Live scoreboard and the research behind each method'], ['#markets', 'Markets and screener', 'All stocks, indices, rates, FX, commodities, crypto'], ['#compare', 'Compare stocks', 'Side by side with a verdict on which wins'], ['#sectors', 'Sectors and industries', 'Which industries are leading in each market'], ['#help', 'Help and glossary', 'What every number means'], ['#me', 'My investor profile', ptype().n + ' · ' + ptype().markets.join(', ')], ['#markets', 'All markets', 'Indices, rates, FX, commodities, sectors']].map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>${watchCard()}`;
 };
+window.IDK = {store, ROUTES, esc, pill, toast, route: () => route(), get BY() { return BY; }, get D() { return D; }};
 boot();
 })();

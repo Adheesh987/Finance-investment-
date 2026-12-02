@@ -48,3 +48,21 @@ cd site && python -m http.server  # open http://localhost:8000
 ```
 
 Educational tool. Not financial advice.
+
+## Accounts (optional, free)
+
+People can sign up with a username, email and password to keep their own favourites, simulator portfolio and investor profile, synced across devices.
+
+- Passwords are handled by Supabase Auth (hashed with bcrypt). This site never sees or stores them.
+- Each person's data sits in one database row that only they can read or change (row-level security, see `supabase/setup.sql`).
+- Email confirmation, password reset and rate limiting on login attempts come from Supabase.
+- The page runs under a strict Content-Security-Policy and loads the login library from this repo, not a CDN.
+
+Setup (about 5 minutes):
+1. Create a free project at supabase.com.
+2. SQL Editor → paste `supabase/setup.sql` → Run.
+3. Authentication → URL Configuration → Site URL and Redirect URL: your GitHub Pages address.
+4. Authentication → Providers → Email: keep "Confirm email" on; set minimum password length to 10.
+5. Project Settings → API: copy the Project URL and the `anon` `public` key into `site/config.js`. Never use the `service_role` key.
+
+Leave `site/config.js` blank and the site works as before, saving everything on the device.
