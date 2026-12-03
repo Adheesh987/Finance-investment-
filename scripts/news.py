@@ -44,31 +44,62 @@ def _get(feed):
         return []
 
 
+# First words of company names that are also everyday words: these need the second word too ("Home Depot", not "home")
+COMMON = set("""advanced alpha analog applied arch automatic ball best block bloom boston brown capital cardinal carrier central
+charles charter church city comfort consolidated constellation contemporary cooper credit crown delta digital disco dollar
+dover electronic essex everest expand extra fair fast federal fifth flex fraser frasers globe great hang henry home host
+illinois industrial inner interactive invitation iron jack johnson live lowe marathon marsh martin match meta monster mosaic
+news next northern oriental packaging palo parkway philip phillips ping pinnacle poly power principal progressive quest raymond
+realty recruit regency regions republic rocket roper ross royal sands screen seven sharp shift simon sino southern southwest spdr
+stanley state steel strategy sunny super target texas thai tracker tractor travelers trend trip union unity universal vanguard
+venture vertex walt waste waters wells western williams willis zebra visa intel oracle apple amazon meta block snap
+taiwan tokyo beijing shanghai jiangsu zhejiang shaanxi shanxi shenzhen guangzhou foshan zhangzhou kansai kobe chiba fukuoka
+shizuoka yokohama hongkong ping kweichow""".split())
+STOP_KEYS = {"american", "general", "united", "first", "national", "international", "china", "japan", "singapore", "bank",
+             "global", "public", "new", "south", "west", "east", "north", "hong kong", "ishares", "spdr", "vanguard", "invesco"}
+# brands people know by one word even though it's an everyday word: keep the single word, but only when capitalised
+BRANDS = {"apple", "amazon", "meta", "intel", "oracle", "visa", "target", "delta", "block", "ford", "shell"}
+
+
 def name_keys(universe):
-    """Company short names to detect mentions in headlines."""
+    """Company names to detect in headlines. Returns {key: ticker}."""
     keys = {}
     drop = r"\b(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|holdings?|group|the|class [a-c]|n\.?v\.?|s\.?a\.?|ag|sa|trust|reit|bhd)\b\.?"
     for t, d in universe.items():
         n = (d.get("name") or "").lower()
         n = re.sub(r"[,.()&']", " ", n)
         n = re.sub(drop, " ", n)
-        n = re.sub(r"\s+", " ", n).strip()
-        if len(n) >= 4:
-            first = " ".join(n.split()[:2]) if len(n.split()[0]) < 4 else n.split()[0]
-            if first not in ("american", "general", "united", "first", "national", "international", "china", "japan",
-                             "singapore", "bank", "global", "public", "new", "south", "west", "east", "north", "hong kong"):
-                keys.setdefault(first, t)
+        w = re.sub(r"\s+", " ", n).strip().split()
+        if not w:
+            continue
+        if len(w[0]) < 4 or (w[0] in COMMON and w[0] not in BRANDS):
+            if len(w) < 2:
+                continue
+            k = " ".join(w[:2])
+        else:
+            k = w[0]
+        if len(k) >= 4 and k not in STOP_KEYS and w[0] not in STOP_KEYS:
+            keys.setdefault(k, t)
     return keys
+
+
+_PAT = {}
+
+
+def _pat(k):
+    # names must appear capitalised, as proper nouns do in headlines ("Home Depot", not "home sales")
+    if k not in _PAT:
+        parts = [re.escape(p[0].upper()) + "(?i:" + re.escape(p[1:]) + ")" for p in k.split()]
+        _PAT[k] = re.compile(r"(?<![\w-])" + r"[\s-]+".join(parts) + r"(?![\w-])")
+    return _PAT[k]
 
 
 def tag(item, keys, tickers_set):
     text = (item["title"] + " " + item.get("summary", "")).lower()
     item["topics"] = [k for k, ws in TOPICS.items() if any(w in " " + text + " " for w in ws)]
-    found = []
-    for k, t in keys.items():
-        if re.search(r"\b" + re.escape(k) + r"\b", text):
-            found.append(t)
-    for m in re.findall(r"\(([A-Z]{1,5})\)|\$([A-Z]{1,5})\b", item["title"]):
+    title = item["title"]
+    found = [t for k, t in keys.items() if _pat(k).search(title)]
+    for m in re.findall(r"\(([A-Z]{1,5})\)|\$([A-Z]{1,5})\b", title):
         tk = m[0] or m[1]
         if tk in tickers_set:
             found.append(tk)

@@ -346,7 +346,13 @@ def main():
             fresh = 0
             for t, u in uni.items():
                 rec = funds.get(t) or {}
-                if len(rec.get("news") or []) >= 3 or fresh >= 200 or t in is_fund:
+                def _recent(n):
+                    try:
+                        return (time.time() - datetime.fromisoformat(str(n.get("ts")).replace("Z", "+00:00")).timestamp()) < 4 * 86400
+                    except Exception:
+                        return False
+                lst = rec.get("news") or []
+                if (len(lst) >= 3 and any(_recent(n) for n in lst)) or fresh >= 260 or t in is_fund:
                     continue
                 nm = (rec.get("info") or {}).get("longName") or u.get("name") or ""
                 items, new = backup.google_news(t, nm, region_of(t))
