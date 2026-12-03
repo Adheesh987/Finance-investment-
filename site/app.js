@@ -774,6 +774,7 @@ function bs(S, K, T, iv, type, r = 0.04) {      // Black-Scholes price per share
   const d1 = (Math.log(S / K) + (r + iv * iv / 2) * T) / (iv * Math.sqrt(T)), d2 = d1 - iv * Math.sqrt(T);
   return type === 'C' ? S * ncdf(d1) - K * Math.exp(-r * T) * ncdf(d2) : K * Math.exp(-r * T) * ncdf(-d2) - S * ncdf(-d1);
 }
+const impVol = (S, K, T, p, ty) => { let lo = 0.01, hi = 4; if (p <= Math.max(0, ty === 'C' ? S - K : K - S)) return null; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; bs(S, K, T, m, ty) > p ? hi = m : lo = m; } return (lo + hi) / 2; };
 const yrs = exp => Math.max(0, (new Date(exp + 'T21:00:00Z') - new Date(D.meta.asof + 'T21:00:00Z')) / 3.156e10);
 const optMark = o => bs(usdPx(o.t) || 0, o.K, yrs(o.exp), o.iv, o.type);   // marked to model each day with the implied volatility paid
 function settleOpts() {
@@ -794,7 +795,16 @@ function estChain(d) {             // no listed chain in our data: theoretical p
 let optExp = 0;
 function optionsHTML(d, r) {
   if (d.r !== 'US') return `<h2>Options</h2><p class="sm" style="margin:0">Listed options for ${esc(REG[d.r])} stocks are thin and there is no free data feed for them, so I only cover options on US stocks and ETFs. Most Asian names trade options rarely; HK has some on Moomoo but spreads are wide.</p>`;
-  const C = d.opts || estChain(d), E = C.exp[Math.min(optExp, C.exp.length - 1)]; if (!E) return '';
+  const C = d.opts || estChain(d), E0 = C.exp[Math.min(optExp, C.exp.length - 1)]; if (!E0) return '';
+  // Outside US trading hours Yahoo leaves bid/ask/IV at zero: fall back to the last trade and back out its implied volatility
+  const fix = (L, ty) => { const T = yrs(E0.d), noOI = L.every(x => !x[5]);
+    return L.map(x => { const y = [...x]; if (!(y[1] > 0)) y[1] = null; if (!(y[2] > 0)) y[2] = null; if (noOI) y[5] = null;
+      if (!(y[4] > 0.03) && y[3] > 0 && T > 0) y[4] = impVol(d.px, y[0], T, y[3], ty); if (!(y[4] > 0.03)) y[4] = null; return y; }).filter(y => y[2] || y[3]); };
+  let E = C.est ? E0 : {d: E0.d, calls: fix(E0.calls, 'C'), puts: fix(E0.puts, 'P')};
+  const closed = !C.est && [...E.calls, ...E.puts].every(x => x[1] == null);   // no live bids: market was shut when we grabbed the chain
+  if (!C.est) { const ivs = [...E.calls, ...E.puts].map(x => x[4]).filter(Boolean).sort((p, q) => p - q), mi = ivs[ivs.length >> 1];   // drop IVs from stale trades
+    if (mi) E = {...E, calls: E.calls.map(x => x[4] && (x[4] < mi * .5 || x[4] > mi * 2.2) ? [...x.slice(0, 4), null, ...x.slice(5)] : x), puts: E.puts.map(x => x[4] && (x[4] < mi * .5 || x[4] > mi * 2.2) ? [...x.slice(0, 4), null, ...x.slice(5)] : x)}; }
+  const hasOI = [...E.calls, ...E.puts].some(x => x[5]);
   const S = d.px, Ks = [...new Set([...E.calls.map(x => x[0]), ...E.puts.map(x => x[0])])].sort((a, b) => a - b);
   const atm = Ks.reduce((b, k) => Math.abs(k - S) < Math.abs(b - S) ? k : b, Ks[0]);
   const by = (L, K) => L.find(x => x[0] === K);
@@ -810,20 +820,24 @@ function optionsHTML(d, r) {
     const pcell = (x, ty) => x ? `<td class="n"><button class="optbtn" data-opt="${esc(d.t)}|${ty}|${x[0]}|${E.d}|${x[2]}|${x[4]}">${num(x[2], 2)}</button></td>` : '<td></td>';
     var table = `<table class="chain"><thead><tr><th class="n up">Call price</th><th class="n">Strike</th><th class="n dn">Put price</th></tr></thead><tbody>${Ks.map(K => `<tr class="${K === atm ? 'hl' : ''}">${pcell(by(E.calls, K), 'C').replace('<td class="n', `<td class="n${K < S ? ' itm' : ''}`)}<td class="n strike"><b>${num(K, 2)}</b></td>${pcell(by(E.puts, K), 'P').replace('<td class="n', `<td class="n${K > S ? ' itm' : ''}`)}</tr>`).join('')}</tbody></table>`;
   }
+  if (closed || !hasOI) {
+    const lc = (x, ty) => x ? `<td class="n"><button class="optbtn" data-opt="${esc(d.t)}|${ty}|${x[0]}|${E.d}|${x[2] || x[3]}|${x[4] || (d.vol || 30) / 100}">${num(x[2] || x[3], 2)}</button></td><td class="n hs">${x[4] ? (x[4] * 100).toFixed(0) + '%' : '<span class="mut xs" title="Last trade is old, so its implied volatility is not reliable">stale</span>'}</td>` : '<td></td><td class="hs"></td>';
+    var table = `<table class="chain"><thead><tr><th class="n up">Call ${closed ? 'last' : 'ask'}</th><th class="n hs">IV</th><th class="n">Strike</th><th class="n dn">Put ${closed ? 'last' : 'ask'}</th><th class="n hs">IV</th></tr></thead><tbody>${Ks.filter(K => by(E.calls, K) || by(E.puts, K)).map(K => `<tr class="${K === atm ? 'hl' : ''}">${lc(by(E.calls, K), 'C').replace(/<td class="n/g, `<td class="n${K < S ? ' itm' : ''}`)}<td class="n strike"><b>${num(K, 2)}</b></td>${lc(by(E.puts, K), 'P').replace(/<td class="n/g, `<td class="n${K > S ? ' itm' : ''}`)}</tr>`).join('')}</tbody></table>`;
+  }
   const cell = (x, ty) => { if (!x) return '<td></td><td></td><td class="hs"></td><td class="hs"></td>';
     const ask = x[2] || x[3]; return `<td class="n">${x[1] != null ? num(x[1], 2) : ''}</td><td class="n"><button class="optbtn" data-opt="${esc(d.t)}|${ty}|${x[0]}|${E.d}|${ask}|${x[4] || (d.vol || 30) / 100}" ${ask ? '' : 'disabled'}>${num(ask, 2)}</button></td><td class="n hs">${x[4] ? (x[4] * 100).toFixed(0) + '%' : ''}</td><td class="n hs">${x[5] != null ? big(x[5]) : ''}</td>`; };
   return `<h2>Options ${C.est ? '<span class="tag">estimated prices</span>' : `<span class="tag">listed chain · ${esc(ago(C.asof))}</span>`}</h2>
    <div class="kv" style="margin-bottom:10px">
     ${move ? `<div><div class="k">Expected move by ${esc(E.d)}</div><div class="val">±${move.toFixed(1)}%</div></div>` : ''}
-    <div><div class="k">Implied vs actual volatility</div><div class="val">${ivA ? ivA.toFixed(0) + '%' : '–'} vs ${hv ?? '–'}%</div></div>
-    ${!C.est ? `<div><div class="k">Put / call ratio (open interest)</div><div class="val ${pcr > 1.2 ? 'dn' : pcr < 0.7 ? 'up' : ''}">${pcr ? num(pcr, 2) : '–'}</div></div>` : ''}</div>
+    ${ivA && hv ? `<div><div class="k">Implied vs actual volatility</div><div class="val">${ivA.toFixed(0)}% vs ${hv}%</div></div>` : ''}
+    ${!C.est && pcr ? `<div><div class="k">Put / call ratio (open interest)</div><div class="val ${pcr > 1.2 ? 'dn' : pcr < 0.7 ? 'up' : ''}">${num(pcr, 2)}</div></div>` : ''}</div>
    <p class="sm" style="margin:0 0 8px">${move ? `Option prices imply ${esc(d.n)} will move about ±${move.toFixed(1)}% (to roughly ${px(S * (1 - move / 100), d.ccy)}–${px(S * (1 + move / 100), d.ccy)}) by ${esc(E.d)}. ` : ''}${ivA && hv ? (ivA > hv * 1.2 ? 'Options are pricey vs how much the stock really moves, which favours selling premium (e.g. covered calls) over buying it. ' : ivA < hv * 0.85 ? 'Options are cheap vs how much the stock really moves, which favours buying calls or puts. ' : 'Options are fairly priced vs the stock’s real swings. ') : ''}${!C.est && pcr ? (pcr > 1.2 ? 'More puts than calls are open: traders are hedging or betting on a fall.' : pcr < 0.7 ? 'Far more calls than puts are open: traders lean bullish.' : '') : ''}</p>
    ${wantRow ? `<p class="callout sm"><b>My play:</b> ${esc(pl?.opt || '')} Closest contract here: <b>${E.d} ${wantK} ${want === 'C' ? 'call' : 'put'}</b> at about ${num(wantRow[2] || wantRow[3], 2)} per share (${usd((wantRow[2] || wantRow[3]) * 100)} per contract). Max loss is what you pay. <button class="buy optbtn" data-opt="${esc(d.t)}|${want}|${wantK}|${E.d}|${wantRow[2] || wantRow[3]}|${wantRow[4] || (d.vol || 30) / 100}" style="min-height:36px">Practice this trade</button></p>` : '<p class="callout sm">Rated Hold: no strong directional options play. If you own it, selling a covered call above resistance earns income.</p>'}
    <div class="seg" id="oexp" style="margin:6px 0">${C.exp.map((e, i) => `<button data-i="${i}" aria-pressed="${e.d === E.d}">${esc(e.d.slice(5))}</button>`).join('')}</div>
-   <div class="scroll">${C.est ? table : `<table class="chain"><thead><tr><th colspan="4" class="up" style="text-align:center">Calls</th><th></th><th colspan="4" class="dn" style="text-align:center">Puts</th></tr>
+   <div class="scroll">${C.est || closed || !hasOI ? table : `<table class="chain"><thead><tr><th colspan="4" class="up" style="text-align:center">Calls</th><th></th><th colspan="4" class="dn" style="text-align:center">Puts</th></tr>
     <tr><th class="n">Bid</th><th class="n">Ask</th><th class="n hs">IV</th><th class="n hs">Open int.</th><th class="n">Strike</th><th class="n">Bid</th><th class="n">Ask</th><th class="n hs">IV</th><th class="n hs">Open int.</th></tr></thead>
     <tbody>${Ks.map(K => `<tr class="${K === atm ? 'hl' : ''}">${cell(by(E.calls, K), 'C').replace(/<td class="n/g, `<td class="n${K < S ? ' itm' : ''}`)}<td class="n strike"><b>${num(K, 2)}</b></td>${cell(by(E.puts, K), 'P').replace(/<td class="n/g, `<td class="n${K > S ? ' itm' : ''}`)}</tr>`).join('')}</tbody></table>`}</div>
-   <p class="xs mut" style="margin:6px 0 0">${C.est ? 'This stock isn’t in our live options feed, so prices are Black-Scholes estimates from its own volatility. Real quotes will differ. ' : 'Quotes from Yahoo Finance at the last update, not live. '}Tap an ask price to practice buying that contract with your simulator cash. One contract = 100 shares. Shaded cells are in the money.</p>`;
+   <p class="xs mut" style="margin:6px 0 0">${C.est ? 'This stock isn’t in our live options feed, so prices are Black-Scholes estimates from its own volatility. Real quotes will differ. ' : (closed ? 'US market was closed when quotes were taken, so prices are the last trades and some may be stale. ' : 'Quotes from Yahoo Finance at the last update, not live. ')}Tap an ask price to practice buying that contract with your simulator cash. One contract = 100 shares. Shaded cells are in the money.</p>`;
 }
 function optTicket(t, type, K, exp, ask, iv) {
   const r = BY[t]; if (!r) return; ask = +ask; K = +K; iv = +iv;

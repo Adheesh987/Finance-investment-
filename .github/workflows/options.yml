@@ -1,0 +1,49 @@
+name: Refresh option quotes
+
+# Mid-session in New York, when bids, asks and open interest are live, refresh the US option chains
+# on the published site without re-running the whole build.
+on:
+  schedule:
+    - cron: "35 15 * * 1-5"   # 11:35 New York (winter) / 23:35 Singapore
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: invest-desk-site
+  cancel-in-progress: false
+
+jobs:
+  options:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q yfinance pandas numpy requests lxml
+      - name: Bring in the published site data
+        run: |
+          git fetch --depth=1 origin gh-pages
+          mkdir -p /tmp/live && git archive origin/gh-pages data | tar -x -C /tmp/live
+          rm -rf site/data && cp -r /tmp/live/data site/data
+      - name: Fetch live option chains into the stock files
+        env:
+          SCREENER: site/data/screener.json
+          PATCH_DIR: site/data/s
+          CACHE_DIR: /tmp/oc
+        run: python scripts/options_job.py
+      - name: Cache-bust scripts
+        run: |
+          V=$(git rev-parse --short HEAD)-$(date +%s)
+          sed -i -E "s/(app\.js|app\.css|charts\.js|account\.js|config\.js)\"/\1?v=$V\"/g" site/index.html
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site
+          force_orphan: true
+          enable_jekyll: false
+          user_name: invest-desk-bot
+          user_email: invest-desk-bot@users.noreply.github.com
+          commit_message: "site: option quotes refresh"
