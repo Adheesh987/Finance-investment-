@@ -183,13 +183,6 @@
         if (error) return msg(/rate|many/i.test(error.message) ? 'Too many attempts. Wait a minute.' : 'That code didn\u2019t match. Try the current one.', 1);
         evaluate(); };
     }
-    if (false) {
-      gateEl.querySelector('#gf').onsubmit = async e => { e.preventDefault(); busy(e.target, 1);
-        const {data: L} = await sb.auth.mfa.listFactors(); const f = (L?.totp || [])[0];
-        const {error} = f ? await sb.auth.mfa.challengeAndVerify({factorId: f.id, code: val('code')}) : {error: {message: 'no factor'}}; busy(e.target, 0);
-        if (error) return msg(/rate|many/i.test(error.message) ? 'Too many attempts. Wait a minute.' : 'That code didn’t match. Try the current one.', 1);
-        evaluate(); };
-    }
   }
 
   // ---- my account

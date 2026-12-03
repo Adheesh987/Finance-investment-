@@ -9,3 +9,4 @@ feedparser>=6.0
 lxml>=5.0
 html5lib>=1.1
 transformers>=4.44
+openpyxl>=3.1

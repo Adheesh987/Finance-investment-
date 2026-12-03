@@ -290,6 +290,17 @@ def full_listings():
         log("US listed:", sum(1 for t in out if "." not in t))
     except Exception as e:
         log("WARN US listing failed", e)
+    if sum(1 for t in out if "." not in t) < 3000:   # backup: Nasdaq's stock screener files (mirrored daily on GitHub)
+        try:
+            for ex in ("nasdaq", "nyse", "amex"):
+                for r in requests.get(f"https://raw.githubusercontent.com/rreichel3/US-Stock-Symbols/main/{ex}/{ex}_full_tickers.json", headers=UA, timeout=40).json():
+                    sym, name = str(r.get("symbol", "")).strip(), str(r.get("name", ""))
+                    if not re.fullmatch(r"[A-Z]{1,5}", sym) or JUNK.search(name):
+                        continue
+                    out.setdefault(sym, re.sub(r"\s+(Common Stock|Class [A-C] Common Stock|Ordinary Shares?|American Depositary Shares?).*$", "", name).strip())
+            log("US listed (backup):", sum(1 for t in out if "." not in t))
+        except Exception as e:
+            log("WARN US backup listing failed", e)
     try:   # Hong Kong: HKEX list of securities
         import io
         x = requests.get("https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx", headers=UA, timeout=60).content
@@ -313,8 +324,14 @@ def full_listings():
         log("WARN JP listing failed", e)
     try:   # China A-shares (Shanghai + Shenzhen), ranked by today's turnover
         n0 = len(out)
-        for page in range(1, 70):
-            j = requests.get("https://push2.eastmoney.com/api/qt/clist/get", headers=UA, timeout=30, params={
+        host = None
+        for h in ("https://push2.eastmoney.com", "https://82.push2.eastmoney.com", "http://push2.eastmoney.com", "http://80.push2.eastmoney.com"):
+            try:
+                requests.get(h + "/api/qt/clist/get", headers=UA, timeout=20, params={"pn": 1, "pz": 1, "fs": "m:1+t:2", "fields": "f12"}).json(); host = h; break
+            except Exception:
+                continue
+        for page in range(1, 70 if host else 1):
+            j = requests.get(host + "/api/qt/clist/get", headers=UA, timeout=30, params={
                 "pn": page, "pz": 100, "po": 1, "np": 1, "fltt": 2, "invt": 2, "fid": "f6",
                 "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23", "fields": "f12,f14,f6"}).json()
             rows = ((j or {}).get("data") or {}).get("diff") or []
@@ -329,6 +346,24 @@ def full_listings():
         log("CN listed:", len(out) - n0)
     except Exception as e:
         log("WARN CN listing failed", e)
+    if sum(1 for t in out if t.endswith((".SS", ".SZ"))) < 1000:   # backup: Sina's A-share list, by turnover
+        try:
+            n0 = len(out)
+            for page in range(1, 60):
+                rows = requests.get("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/Market_Center.getHQNodeData",
+                                    headers={**UA, "Referer": "https://finance.sina.com.cn"}, timeout=30,
+                                    params={"page": page, "num": 100, "sort": "amount", "asc": 0, "node": "hs_a"}).json()
+                if not rows:
+                    break
+                for r in rows:
+                    c = str(r.get("code", ""))
+                    sfx = ".SS" if c.startswith(("60", "68")) else ".SZ" if c.startswith(("00", "30")) else None
+                    if sfx:
+                        out.setdefault(c + sfx, r.get("name") or c)
+                time.sleep(0.3)
+            log("CN listed (backup):", len(out) - n0)
+        except Exception as e:
+            log("WARN CN backup listing failed", e)
     try:   # Singapore: SGX securities feed
         P = requests.get("https://api.sgx.com/securities/v1.1?excludetypes=bonds", headers=UA, timeout=30).json()["data"]["prices"]
         for p in P:
