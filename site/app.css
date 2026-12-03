@@ -224,3 +224,10 @@ table th{color:var(--hd);text-transform:uppercase;font-size:12px;letter-spacing:
 .note .stance{background:var(--brs);border-left:3px solid var(--br);border-radius:2px}
 .note .regime{background:var(--br);color:#000}
 .toast{background:#1b1b1e!important;color:var(--ink)!important;border:1px solid var(--br)!important;border-radius:3px!important}
+
+table.chain td,table.chain th{padding:6px 8px}
+table.chain td.itm{background:color-mix(in srgb,var(--br) 9%,transparent)}
+table.chain td.strike{background:var(--soft);text-align:center}
+table.chain tr.hl td{border-top:1px solid var(--br);border-bottom:1px solid var(--br)}
+.optbtn{min-height:30px;padding:0 8px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;background:var(--soft2);border-color:var(--ln)}
+.optbtn:hover{border-color:var(--br);color:var(--br)}

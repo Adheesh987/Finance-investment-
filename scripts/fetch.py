@@ -480,6 +480,9 @@ def fetch_fundamentals(tickers, workers=5, etfs=()):
 
 
 # ---------------------------------------------------------------- intraday bars and option chains
+TZ = {".SI": "Asia/Singapore", ".T": "Asia/Tokyo", ".HK": "Asia/Hong_Kong", ".SS": "Asia/Shanghai", ".SZ": "Asia/Shanghai"}
+
+
 def download_intraday(tickers):
     """5-minute bars for the last 5 sessions and hourly bars for the last month.
     Returns {ticker: {"m5": [[label, o, h, l, c, v]...], "h1": [...]}} with labels in the exchange's local time."""
@@ -508,6 +511,9 @@ def download_intraday(tickers):
                 x = df[t].dropna(subset=["Close"])
                 if x.empty:
                     continue
+                tz = next((z for suf, z in TZ.items() if t.endswith(suf)), "America/New_York")
+                ix = x.index.tz_localize("UTC") if x.index.tz is None else x.index
+                x = x.set_axis(ix.tz_convert(tz))     # batch downloads share one clock; show each market's own time
                 rows = []
                 for ts, r in x.iterrows():
                     rows.append([ts.strftime("%m-%d %H:%M"), *(round(float(r[c]), 4) for c in ("Open", "High", "Low", "Close")),
@@ -544,6 +550,7 @@ def option_chains(tickers, px, max_exp=4, width=0.25):
                 ch = tk.option_chain(e)
                 def rows(df):
                     df = df[(df["strike"] >= p * (1 - width)) & (df["strike"] <= p * (1 + width))]
+                    df = df.assign(_d=(df["strike"] - p).abs()).nsmallest(24, "_d").sort_values("strike")
                     return [[float(r.strike), _f(r.bid), _f(r.ask), _f(r.lastPrice), _f(r.impliedVolatility, 4),
                              int(r.openInterest) if pd.notna(r.openInterest) else 0, int(r.volume) if pd.notna(r.volume) else 0]
                             for r in df.itertuples()]

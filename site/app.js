@@ -68,7 +68,7 @@ if (!SIM.v) { SIM.auto.on = true; SIM.auto.markets = ['US', 'SG', 'JP']; SIM.v =
 const saveSim = () => store.set('id_sim', SIM);
 const fx = c => (D.mk?.fx || {})[c] || 1;
 const usdPx = t => { const r = BY[t]; return r ? r.px / fx(r.ccy) : null; };
-function simValue() { let v = SIM.cash; for (const [t, p] of Object.entries(SIM.pos)) v += p.sh * (usdPx(t) || 0); return v; }
+function simValue() { let v = SIM.cash; for (const [t, p] of Object.entries(SIM.pos)) v += p.sh * (usdPx(t) || 0); for (const o of Object.values(SIM.opts || {})) v += optMark(o) * 100 * o.qty; return v; }
 function trade(t, side, amtUsd, note = '') {
   const p = usdPx(t); if (!p) return toast('No price available');
   const fee = Math.max(1, amtUsd * 0.0005);
@@ -86,7 +86,7 @@ function trade(t, side, amtUsd, note = '') {
   SIM.orders = SIM.orders.slice(0, 400); saveSim(); return true;
 }
 function snapshot() {
-  if (!D.meta) return; const v = simValue();
+  if (!D.meta) return; settleOpts(); const v = simValue();
   if (!SIM.start) SIM.start = {d: D.meta.asof, v, spx: D.mk.board.find(b => b.t === '^GSPC')?.px};
   const h = SIM.hist; if (!h.length || h[h.length - 1].d !== D.meta.asof) h.push({d: D.meta.asof, v: Math.round(v)}); else h[h.length - 1].v = Math.round(v);
   saveSim();
@@ -629,12 +629,13 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <h1 style="margin-bottom:4px">${esc(d.n)}</h1>
   <div class="row" style="margin-bottom:10px"><span class="big">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut">close ${esc(D.meta.asof)}</span>${d.idx.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${[['c', 'Chart'], ['a', 'About'], ['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['t', 'Trade plan'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a role="button" tabindex="0" data-j="j-${k}">${l}</a>`).join('')}</nav>
+  <nav class="jump" aria-label="Sections">${[['c', 'Chart'], ['a', 'About'], ['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['t', 'Trade plan'], ['o', 'Options'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a role="button" tabindex="0" data-j="j-${k}">${l}</a>`).join('')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
-    <div class="row between"><div class="seg" id="rng">${[[21, '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange === n}">${l}</button>`).join('')}</div>
+    <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
      <div class="seg" id="ctype"><button data-c="candle" aria-pressed="${chartType === 'candle'}">Candles</button><button data-c="line" aria-pressed="${chartType === 'line'}">Line</button></div></div>
     <div class="fig" id="chart" style="margin-top:8px"></div>
+    <div class="xs mut" id="intranote" style="margin-top:4px"></div>
     <div class="row xs" style="margin-top:6px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">${n}-day avg</span></label>`).join('')}<span class="mut">▲▼ candlestick patterns</span></div>
    </section>
   <section class="card" id="j-a" style="margin-top:12px">${aboutHTML(d, info)}</section>
@@ -643,7 +644,7 @@ ROUTES.s = async t => {
     <div>${Charts.gauge(d.sc, VC[d.rt])}</div>
     <div><div class="row">${pill(d.rt, true)}<span class="tag" style="font-size:13px">Risk: <b class="${rc}">${risk}</b></span><span class="tag" style="font-size:13px">${fit ? 'Fits your profile' : 'Outside your profile'}</span></div>
      <p style="margin:8px 0 0;font-size:15px">${C.head}</p></div>
-    <div class="act row" style="justify-content:flex-end"><button class="buy" data-ticket="${esc(t)}" data-side="BUY">Buy (sim)</button>${SIM.pos[t] ? `<button class="sell" data-ticket="${esc(t)}" data-side="SELL">Sell</button>` : ''}<a href="#compare=${encodeURIComponent([t, bestPeer?.t].filter(Boolean).join(','))}"><button class="ghost">Compare</button></a><button class="ghost" id="watch">${inW ? '★ Watching' : '☆ Watch'}</button></div>
+    <div class="act row" style="justify-content:flex-end"><button class="buy" data-ticket="${esc(t)}" data-side="BUY" title="Practice trade with your US$1M simulator">Practice buy</button>${SIM.pos[t] ? `<button class="sell" data-ticket="${esc(t)}" data-side="SELL">Practice sell</button>` : ''}<a href="#compare=${encodeURIComponent([t, bestPeer?.t].filter(Boolean).join(','))}"><button class="ghost">Compare</button></a><button class="ghost" id="watch">${inW ? '★ Watching' : '☆ Watch'}</button></div>
    </div>
    ${(() => { const agree = d.rt.includes('Sell') ? votes.length - bullish : bullish; const conf = agree >= 9 ? 'High' : agree >= 6 ? 'Medium' : 'Low';
      const exp = C.exp;
@@ -652,6 +653,7 @@ ROUTES.s = async t => {
   <section class="card call" style="margin-top:12px" id="j-call">${callHTML(C, d)}</section>
   <section class="card" style="margin-top:12px" id="j-b">${scoreHTML(d)}</section>
   <section class="card" style="margin-top:12px" id="j-t">${planHTML(r) || '<p class="mut">Trade plan not available.</p>'}<p class="xs mut" style="margin:6px 0 0">Levels come from recent support, resistance and daily volatility (ATR). Check live option prices in Moomoo before trading.</p></section>
+  <section class="card" style="margin-top:12px" id="j-o">${optionsHTML(d, r)}</section>
   <div class="grid g2" style="margin-top:12px"><div class="col">
    <section class="card" id="j-w"><h2>Why ${esc(d.rt)}</h2>
     <div class="grid g2e"><div><h3 class="up">Working for it</h3><ul class="reasons">${[...(d.f_reasons || []).filter(x => x.effect === 'up').map(x => `<li><span class="ic up">↑</span><span>${esc(x.text)}</span></li>`), ...(d.ml_reasons || []).filter(x => x.effect === 'up').map(x => `<li><span class="ic up">↑</span><span><b>${esc(x.factor)}</b> ${esc(x.value || '')}<div class="xs mut">${esc(x.why)}</div></span></li>`)].join('') || '<li class="mut">Nothing stands out.</li>'}</ul></div>
@@ -720,8 +722,26 @@ ROUTES.s = async t => {
   </div></div>`;
   $$('.jump a').forEach(a => a.onclick = () => document.getElementById(a.dataset.j)?.scrollIntoView({behavior: 'smooth', block: 'start'}));
   sideNav($('.jump'));
-  const chart = Charts.candles($('#chart'), rows, {range: chartRange, type: chartType, lines: {...smaOn}, marks: (d.patterns || []).map(p => ({date: p.date, dir: p.dir}))});
-  $('#rng').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; chartRange = +b.dataset.n; $$('#rng button').forEach(x => x.setAttribute('aria-pressed', x === b)); chart.redraw({range: chartRange}); };
+  // daily candles, or intraday bars (5-minute for 1D, 15-minute for 5D, hourly for 1M) captured at the last update
+  const I = d.intra || {};
+  const agg = (R, k) => { const out = []; R.forEach(x => { const L = out[out.length - 1], day = x[0].slice(0, 5);
+    if (L && L._n < k && L[0].slice(0, 5) === day) { L[2] = Math.max(L[2], x[2]); L[3] = Math.min(L[3], x[3]); L[4] = x[4]; L[5] += x[5]; L._n++; } else { const y = [...x]; y._n = 1; out.push(y); } }); return out; };
+  const intraRows = k => { const m = I.m5 || [];
+    if (k === 'i1d') { if (!m.length) return null; const day = m[m.length - 1][0].slice(0, 5); return m.filter(x => x[0].startsWith(day)); }
+    if (k === 'i5d') return m.length ? agg(m, 3) : null;
+    if (k === 'i1m') return (I.h1 || []).length ? I.h1 : null; return null; };
+  let chart;
+  const drawChart = () => {
+    const ir = typeof chartRange === 'string' ? intraRows(chartRange) : null;
+    if (typeof chartRange === 'string' && !ir) { chartRange = 252; $$('#rng button').forEach(x => x.setAttribute('aria-pressed', x.dataset.n == 252)); toast('Intraday bars for this stock arrive with the next update'); }
+    chart = Charts.candles($('#chart'), ir || rows, {range: ir ? ir.length : chartRange, type: chartType, intra: !!ir, lines: ir ? {} : {...smaOn}, marks: ir ? [] : (d.patterns || []).map(p => ({date: p.date, dir: p.dir}))});
+    $('#smas').style.display = ir ? 'none' : '';
+    $('#intranote').textContent = ir ? `${chartRange === 'i1d' ? '5-minute' : chartRange === 'i5d' ? '15-minute' : '1-hour'} candles, exchange local time, as of the last update (${ago(D.meta.updated)}). Prices are not live.` : '';
+  };
+  drawChart();
+  const wireOpt = () => { const ox = $('#oexp'); if (ox) ox.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; optExp = +b.dataset.i; $('#j-o').innerHTML = optionsHTML(d, r); wireOpt(); }; };
+  optExp = 0; wireOpt();
+  $('#rng').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; chartRange = /^i/.test(b.dataset.n) ? b.dataset.n : +b.dataset.n; $$('#rng button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); };
   $('#ctype').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; chartType = b.dataset.c; $$('#ctype button').forEach(x => x.setAttribute('aria-pressed', x === b)); chart.redraw({type: chartType}); };
   $('#smas').onchange = e => { const n = e.target.dataset.s; if (!n) return; smaOn[n] = e.target.checked; chart.redraw({lines: {...smaOn}}); };
   $('#watch').onclick = () => { let W = store.get('id_watch', []); W = W.includes(t) ? W.filter(x => x !== t) : [...W, t]; store.set('id_watch', W); $('#watch').textContent = W.includes(t) ? '★ Watching' : '☆ Watch'; };
@@ -734,6 +754,81 @@ ROUTES.s = async t => {
 };
 
 
+// ------------------------------------------------------------ OPTIONS: pricing, chain view, practice trading (long calls and puts)
+const ncdf = x => { const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2), p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; };
+function bs(S, K, T, iv, type, r = 0.04) {      // Black-Scholes price per share
+  if (!(S > 0 && K > 0)) return 0; if (T <= 0 || !(iv > 0)) return Math.max(0, type === 'C' ? S - K : K - S);
+  const d1 = (Math.log(S / K) + (r + iv * iv / 2) * T) / (iv * Math.sqrt(T)), d2 = d1 - iv * Math.sqrt(T);
+  return type === 'C' ? S * ncdf(d1) - K * Math.exp(-r * T) * ncdf(d2) : K * Math.exp(-r * T) * ncdf(-d2) - S * ncdf(-d1);
+}
+const yrs = exp => Math.max(0, (new Date(exp + 'T21:00:00Z') - new Date(D.meta.asof + 'T21:00:00Z')) / 3.156e10);
+const optMark = o => bs(usdPx(o.t) || 0, o.K, yrs(o.exp), o.iv, o.type);   // marked to model each day with the implied volatility paid
+function settleOpts() {
+  for (const [id, o] of Object.entries(SIM.opts || {})) if (D.meta.asof >= o.exp) {
+    const S = usdPx(o.t) || 0, val = Math.max(0, o.type === 'C' ? S - o.K : o.K - S) * 100 * o.qty;
+    SIM.cash += val; delete SIM.opts[id];
+    SIM.orders.unshift({d: D.meta.asof, ts: Date.now(), t: o.t, side: 'EXPIRED', usd: Math.round(val), px: BY[o.t]?.px, ccy: BY[o.t]?.ccy, rt: BY[o.t]?.rt, note: `${o.qty}× ${o.K} ${o.type === 'C' ? 'call' : 'put'} ${o.exp} ${val > 0 ? 'expired in the money' : 'expired worthless'}`});
+  }
+}
+function thirdFridays(n) { const out = []; let d = new Date(D.meta.asof + 'T00:00:00Z'); d.setUTCDate(1);
+  while (out.length < n) { const f = new Date(d); const off = (5 - f.getUTCDay() + 7) % 7; f.setUTCDate(1 + off + 14); const s = f.toISOString().slice(0, 10); if (s > D.meta.asof) out.push(s); d.setUTCMonth(d.getUTCMonth() + 1); } return out; }
+function estChain(d) {             // no listed chain in our data: theoretical prices from the stock's own volatility
+  const S = d.px, iv = Math.max(0.12, (d.vol || 30) / 100), step = S > 500 ? 10 : S > 200 ? 5 : S > 50 ? 2.5 : S > 20 ? 1 : 0.5;
+  return {est: true, exp: thirdFridays(3).map(e => { const T = yrs(e), Ks = []; for (let k = -6; k <= 6; k++) Ks.push(+(Math.round(S / step) * step + k * step).toFixed(2));
+    const row = (K, ty) => { const p = bs(S, K, T, iv, ty); return [K, null, +p.toFixed(2), +p.toFixed(2), iv, null, null]; };
+    return {d: e, calls: Ks.map(K => row(K, 'C')), puts: Ks.map(K => row(K, 'P'))}; })};
+}
+let optExp = 0;
+function optionsHTML(d, r) {
+  if (d.r !== 'US') return `<h2>Options</h2><p class="sm" style="margin:0">Listed options for ${esc(REG[d.r])} stocks are thin and there is no free data feed for them, so I only cover options on US stocks and ETFs. Most Asian names trade options rarely; HK has some on Moomoo but spreads are wide.</p>`;
+  const C = d.opts || estChain(d), E = C.exp[Math.min(optExp, C.exp.length - 1)]; if (!E) return '';
+  const S = d.px, Ks = [...new Set([...E.calls.map(x => x[0]), ...E.puts.map(x => x[0])])].sort((a, b) => a - b);
+  const atm = Ks.reduce((b, k) => Math.abs(k - S) < Math.abs(b - S) ? k : b, Ks[0]);
+  const by = (L, K) => L.find(x => x[0] === K);
+  const mid = x => x ? (x[1] && x[2] ? (x[1] + x[2]) / 2 : x[3] || x[2]) : null;
+  const cA = by(E.calls, atm), pA = by(E.puts, atm), straddle = (mid(cA) || 0) + (mid(pA) || 0);
+  const move = straddle && S ? straddle / S * 100 : null;
+  const oiC = E.calls.reduce((s, x) => s + (x[5] || 0), 0), oiP = E.puts.reduce((s, x) => s + (x[5] || 0), 0), pcr = oiC ? oiP / oiC : null;
+  const ivA = cA?.[4] ? cA[4] * 100 : null, hv = d.vol;
+  const pl = plan(r), bull = r.rt.includes('Buy'), bear = r.rt.includes('Sell');
+  const want = bull ? 'C' : bear ? 'P' : null, wantK = want === 'C' ? Ks.find(k => k >= S * 1.03) ?? Ks[Ks.length - 1] : want === 'P' ? [...Ks].reverse().find(k => k <= S * 0.97) ?? Ks[0] : null;
+  const wantRow = want ? by(want === 'C' ? E.calls : E.puts, wantK) : null;
+  const cell = (x, ty) => { if (!x) return '<td class="n mut">–</td><td class="n mut">–</td><td class="n hs mut">–</td><td class="n hs mut">–</td>';
+    const ask = x[2] || x[3]; return `<td class="n">${num(x[1], 2)}</td><td class="n"><button class="optbtn" data-opt="${esc(d.t)}|${ty}|${x[0]}|${E.d}|${ask}|${x[4] || (d.vol || 30) / 100}" ${ask ? '' : 'disabled'}>${num(ask, 2)}</button></td><td class="n hs">${x[4] ? (x[4] * 100).toFixed(0) + '%' : '–'}</td><td class="n hs">${x[5] != null ? big(x[5]) : '–'}</td>`; };
+  return `<h2>Options ${C.est ? '<span class="tag">estimated prices</span>' : `<span class="tag">listed chain · ${esc(ago(C.asof))}</span>`}</h2>
+   <div class="kv" style="margin-bottom:10px">
+    <div><div class="k">Expected move by ${esc(E.d)}</div><div class="val">${move ? '±' + move.toFixed(1) + '%' : '–'}</div></div>
+    <div><div class="k">Implied vs actual volatility</div><div class="val">${ivA ? ivA.toFixed(0) + '%' : '–'} vs ${hv ?? '–'}%</div></div>
+    ${!C.est ? `<div><div class="k">Put / call ratio (open interest)</div><div class="val ${pcr > 1.2 ? 'dn' : pcr < 0.7 ? 'up' : ''}">${pcr ? num(pcr, 2) : '–'}</div></div>` : ''}</div>
+   <p class="sm" style="margin:0 0 8px">${move ? `Option prices imply ${esc(d.n)} will move about ±${move.toFixed(1)}% (to roughly ${px(S * (1 - move / 100), d.ccy)}–${px(S * (1 + move / 100), d.ccy)}) by ${esc(E.d)}. ` : ''}${ivA && hv ? (ivA > hv * 1.2 ? 'Options are pricey vs how much the stock really moves, which favours selling premium (e.g. covered calls) over buying it. ' : ivA < hv * 0.85 ? 'Options are cheap vs how much the stock really moves, which favours buying calls or puts. ' : 'Options are fairly priced vs the stock’s real swings. ') : ''}${!C.est && pcr ? (pcr > 1.2 ? 'More puts than calls are open: traders are hedging or betting on a fall.' : pcr < 0.7 ? 'Far more calls than puts are open: traders lean bullish.' : '') : ''}</p>
+   ${wantRow ? `<p class="callout sm"><b>My play:</b> ${esc(pl?.opt || '')} Closest contract here: <b>${E.d} ${wantK} ${want === 'C' ? 'call' : 'put'}</b> at about ${num(wantRow[2] || wantRow[3], 2)} per share (${usd((wantRow[2] || wantRow[3]) * 100)} per contract). Max loss is what you pay. <button class="buy optbtn" data-opt="${esc(d.t)}|${want}|${wantK}|${E.d}|${wantRow[2] || wantRow[3]}|${wantRow[4] || (d.vol || 30) / 100}" style="min-height:36px">Practice this trade</button></p>` : '<p class="callout sm">Rated Hold: no strong directional options play. If you own it, selling a covered call above resistance earns income.</p>'}
+   <div class="seg" id="oexp" style="margin:6px 0">${C.exp.map((e, i) => `<button data-i="${i}" aria-pressed="${e.d === E.d}">${esc(e.d.slice(5))}</button>`).join('')}</div>
+   <div class="scroll"><table class="chain"><thead><tr><th colspan="4" class="up" style="text-align:center">Calls</th><th></th><th colspan="4" class="dn" style="text-align:center">Puts</th></tr>
+    <tr><th class="n">Bid</th><th class="n">Ask</th><th class="n hs">IV</th><th class="n hs">Open int.</th><th class="n">Strike</th><th class="n">Bid</th><th class="n">Ask</th><th class="n hs">IV</th><th class="n hs">Open int.</th></tr></thead>
+    <tbody>${Ks.map(K => `<tr class="${K === atm ? 'hl' : ''}">${cell(by(E.calls, K), 'C').replace(/<td class="n/g, `<td class="n${K < S ? ' itm' : ''}`)}<td class="n strike"><b>${num(K, 2)}</b></td>${cell(by(E.puts, K), 'P').replace(/<td class="n/g, `<td class="n${K > S ? ' itm' : ''}`)}</tr>`).join('')}</tbody></table></div>
+   <p class="xs mut" style="margin:6px 0 0">${C.est ? 'This stock isn’t in our live options feed, so prices are Black-Scholes estimates from its own volatility. Real quotes will differ. ' : 'Quotes from Yahoo Finance at the last update, not live. '}Tap an ask price to practice buying that contract with your simulator cash. One contract = 100 shares. Shaded cells are in the money.</p>`;
+}
+function optTicket(t, type, K, exp, ask, iv) {
+  const r = BY[t]; if (!r) return; ask = +ask; K = +K; iv = +iv;
+  const sheet = $('#sheet'), S = usdPx(t), be = type === 'C' ? K + ask : K - ask;
+  const render = () => { const q = Math.max(1, +$('#oq').value || 1), cost = ask * 100 * q;
+    $('#oinfo').innerHTML = `Cost ${usd(cost)} + fee ${usd(0.65 * q)} · <b>max loss ${usd(cost)}</b> · breakeven at expiry ${px(be, r.ccy)} (${pc((be / S - 1) * 100, 1)} from today)`; };
+  sheet.innerHTML = `<div class="row between"><h2 style="margin:0">Buy ${esc(r.n)} ${K} ${type === 'C' ? 'call' : 'put'}</h2><button class="ghost" id="tclose" aria-label="Close">✕</button></div>
+   <p class="sm">Expires ${esc(exp)} · stock at ${px(r.px, r.ccy)} · premium ${num(ask, 2)} per share. A ${type === 'C' ? 'call gains if the price rises above' : 'put gains if the price falls below'} ${px(be, r.ccy)} by expiry.</p>
+   <label class="xs mut" for="oq">Contracts (cash available ${usd(SIM.cash)})</label><input id="oq" class="m" type="number" min="1" step="1" value="1" style="width:100%">
+   <p class="xs mut" id="oinfo"></p>
+   <button id="ogo" class="buy" style="width:100%">Place practice order (paper money)</button>`;
+  $('#modal').hidden = false; render(); $('#oq').oninput = render; $('#tclose').onclick = () => $('#modal').hidden = true;
+  $('#ogo').onclick = () => { const q = Math.max(1, Math.floor(+$('#oq').value || 1)), cost = ask * 100 * q + 0.65 * q;
+    if (cost > SIM.cash) return toast('Not enough cash');
+    SIM.opts = SIM.opts || {}; const id = `${t}|${type}|${K}|${exp}`, cur = SIM.opts[id];
+    SIM.opts[id] = cur ? {...cur, qty: cur.qty + q, cost: cur.cost + cost, iv} : {t, type, K, exp, qty: q, cost, iv, d: D.meta.asof};
+    SIM.cash -= cost; SIM.orders.unshift({d: D.meta.asof, ts: Date.now(), t, side: 'BUY', usd: Math.round(cost), px: r.px, ccy: r.ccy, rt: r.rt, note: `${q}× ${K} ${type === 'C' ? 'call' : 'put'} exp ${exp} @ ${ask}`});
+    saveSim(); snapshot(); $('#modal').hidden = true; toast(`Bought ${q} ${t} ${K} ${type === 'C' ? 'call' : 'put'}${q > 1 ? 's' : ''}`); };
+}
+function closeOpt(id) { const o = SIM.opts?.[id]; if (!o) return; const v = optMark(o) * 100 * o.qty - 0.65 * o.qty;
+  SIM.cash += v; delete SIM.opts[id]; SIM.orders.unshift({d: D.meta.asof, ts: Date.now(), t: o.t, side: 'SELL', usd: Math.round(v), px: BY[o.t]?.px, ccy: BY[o.t]?.ccy, rt: BY[o.t]?.rt, note: `Closed ${o.qty}× ${o.K} ${o.type === 'C' ? 'call' : 'put'} ${o.exp}`}); saveSim(); snapshot(); toast(`Closed for ${usd(v)}`); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-opt]'); if (b) { e.preventDefault(); optTicket(...b.dataset.opt.split('|')); } const c = e.target.closest('[data-closeopt]'); if (c) { closeOpt(c.dataset.closeopt); ROUTES.sim(); } });
 // ------------------------------------------------------------ TRADE PLAN (trading + options style)
 function plan(r) {
   if (!r || !r.px || !r.atr) return null;
@@ -981,6 +1076,8 @@ ROUTES.sim = () => {
   </div><div class="col">
    <section class="card"><h2>Positions and what I'd do</h2>${pos.length ? `<div class="scroll"><table><thead><tr><th>Stock</th><th class="n">Value</th><th class="n">P&amp;L</th><th class="n hs">Weight</th><th>Verdict</th><th></th></tr></thead><tbody>${pos.map(p => { const w = p.val / V * 100, act = !p.r ? 'Sell' : ['Sell', 'Strong Sell'].includes(p.r.rt) ? 'Sell' : w > P.cap * 1.5 ? 'Trim' : p.r.rt.includes('Buy') ? 'Add / hold' : 'Hold';
      return `<tr><td><a href="#s-${esc(p.t)}"><b>${esc(p.r?.n || p.t)}</b></a><div class="xs mut">${esc(p.t)} · ${pc(p.r?.d1, 2)} today</div></td><td class="n">${usd(p.val)}</td><td class="n ${cls(p.pnl)}">${usd(p.pnl)}<div class="xs">${pc(p.pnlp)}</div></td><td class="n hs">${w.toFixed(1)}%</td><td>${pill(p.r?.rt)}<div class="xs ${act === 'Sell' || act === 'Trim' ? 'dn' : 'mut'}">${act}</div></td><td><button class="ghost" data-ticket="${esc(p.t)}" data-side="SELL" style="min-height:36px">Sell</button></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">No positions yet. Use “Get ideas” to fill your first orders.</div>'}</section>
+   ${Object.keys(SIM.opts || {}).length ? `<section class="card"><h2>Options positions</h2><div class="scroll"><table><thead><tr><th>Contract</th><th class="n">Qty</th><th class="n">Value</th><th class="n">P&amp;L</th><th class="n hs">Days left</th><th></th></tr></thead><tbody>${Object.entries(SIM.opts).map(([id, o]) => { const v = optMark(o) * 100 * o.qty, pl = v - o.cost, dl = Math.round(yrs(o.exp) * 365);
+      return `<tr><td><a href="#s-${esc(o.t)}"><b>${esc(o.t)} ${o.K} ${o.type === 'C' ? 'call' : 'put'}</b></a><div class="xs mut">exp ${esc(o.exp)} · stock ${px(BY[o.t]?.px, BY[o.t]?.ccy)}</div></td><td class="n">${o.qty}</td><td class="n">${usd(v)}</td><td class="n ${cls(pl)}">${usd(pl)}<div class="xs">${pc((v / o.cost - 1) * 100)}</div></td><td class="n hs">${dl}</td><td><button class="ghost" data-closeopt="${esc(id)}" style="min-height:36px">Close</button></td></tr>`; }).join('')}</tbody></table></div><p class="xs mut">Valued daily with Black-Scholes at the implied volatility you paid. Contracts settle automatically at expiry.</p></section>` : ''}
    <section class="card"><h2>Order history</h2>${SIM.orders.slice(0, 40).map(o => `<div class="li"><span><div class="nm"><span class="${o.side === 'BUY' ? 'up' : 'dn'}">${o.side}</span> ${esc(BY[o.t]?.n || o.t)}</div><div class="sub">${esc(o.d)} · ${px(o.px, o.ccy)} · rated ${esc(o.rt)} · ${esc(o.note || '')}</div></span><span class="m r">${usd(o.usd)}</span></div>`).join('') || '<div class="empty">No orders yet.</div>'}
     <button class="ghost" id="reset" style="margin-top:8px">Reset account to US$1M</button></section>
    ${trackCard()}

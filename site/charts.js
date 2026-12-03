@@ -41,7 +41,7 @@ window.Charts = (() => {
       g.font = '11px "IBM Plex Mono", monospace'; g.fillStyle = mut; g.strokeStyle = ln; g.lineWidth = 1;
       for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4, y = Y(v); g.beginPath(); g.moveTo(0, y); g.lineTo(W - padR, y); g.stroke(); g.fillText(fmt(v), W - padR + 4, y + 4); }
       const nl = W < 520 ? 3 : 6; g.textAlign = 'center';
-      for (let k = 0; k < nl; k++) { const i = Math.round(k * (n - 1) / (nl - 1 || 1)); g.fillText(R[i][0].slice(2), Math.min(Math.max(X(i), 24), W - padR - 24), H - 6); }
+      for (let k = 0; k < nl; k++) { const i = Math.round(k * (n - 1) / (nl - 1 || 1)); g.fillText(opts.intra ? R[i][0] : R[i][0].slice(2), Math.min(Math.max(X(i), 24), W - padR - 24), H - 6); }
       g.textAlign = 'left';
       const vmax = Math.max(...R.map(r => r[5] || 0)) || 1, vy = H - padB;
       R.forEach((r, i) => {
