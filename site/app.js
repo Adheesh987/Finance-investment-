@@ -61,11 +61,20 @@ function myPicks(regions, n = 10, exclude = []) {
     .sort((a, b) => b.adj - a.adj).filter((r, i, arr) => arr.slice(0, i).filter(x => x.sec === r.sec && x.r === r.r).length < 2).slice(0, n);
 }
 
+// the engine's own choice for its autopilot account: best scores, max 2 per sector, liquid names only
+function enginePicks(markets, n) {
+  return D.scr.filter(r => markets.includes(r.r) && r.cls !== 'Fund' && ['Strong Buy', 'Buy'].includes(r.rt) && (r.dv || 0) > 2e6)
+    .sort((a, b) => b.sc - a.sc).filter((r, i, arr) => arr.slice(0, i).filter(x => x.sec === r.sec).length < 2).slice(0, n);
+}
 // ------------------------------------------------------------ simulator state
-const SIM0 = () => ({cash: 1e6, pos: {}, orders: [], hist: [], start: null, auto: {on: true, markets: ['US', 'SG', 'JP'], n: 12, freq: 7}, lastAuto: null, v: 2});
-let SIM = store.get('id_sim', null) || SIM0();
-if (!SIM.v) { SIM.auto.on = true; SIM.auto.markets = ['US', 'SG', 'JP']; SIM.v = 2; store.set('id_sim', SIM); }
-const saveSim = () => store.set('id_sim', SIM);
+// Two separate US$1M accounts: "me" (only you trade) and "auto" (the engine trades on autopilot)
+const SIM0 = auto => ({cash: 1e6, pos: {}, orders: [], hist: [], start: null, opts: {}, auto: {on: !!auto, markets: ['US', 'SG', 'JP'], n: 12, freq: 7}, lastAuto: null, v: 3});
+const SIMS = {auto: store.get('id_sim', null) || SIM0(true), me: store.get('id_sim_me', null) || SIM0(false)};
+if (SIMS.auto.v !== 3) { SIMS.auto.auto.on = true; SIMS.auto.v = 3; store.set('id_sim', SIMS.auto); }   // the old single account was autopilot-driven: it becomes the engine's
+SIMS.me.auto.on = false;
+let SIM = SIMS.me, SIMK = 'me';
+const useSim = k => { SIM = SIMS[k]; SIMK = k; };
+const saveSim = () => store.set(SIMK === 'auto' ? 'id_sim' : 'id_sim_me', SIM);
 const fx = c => (D.mk?.fx || {})[c] || 1;
 const usdPx = t => { const r = BY[t]; return r ? r.px / fx(r.ccy) : null; };
 function simValue() { let v = SIM.cash; for (const [t, p] of Object.entries(SIM.pos)) v += p.sh * (usdPx(t) || 0); for (const o of Object.values(SIM.opts || {})) v += optMark(o) * 100 * o.qty; return v; }
@@ -85,17 +94,19 @@ function trade(t, side, amtUsd, note = '') {
   SIM.orders.unshift({d: D.meta.asof, ts: Date.now(), t, side, usd: Math.round(amtUsd), px: BY[t].px, ccy: BY[t].ccy, rt: BY[t].rt, note});
   SIM.orders = SIM.orders.slice(0, 400); saveSim(); return true;
 }
-function snapshot() {
+function snapshot() { const k0 = SIMK; ['me', 'auto'].forEach(k => { useSim(k); snap1(); }); useSim(k0); }
+function snap1() {
   if (!D.meta) return; settleOpts(); const v = simValue();
   if (!SIM.start) SIM.start = {d: D.meta.asof, v, spx: D.mk.board.find(b => b.t === '^GSPC')?.px};
   const h = SIM.hist; if (!h.length || h[h.length - 1].d !== D.meta.asof) h.push({d: D.meta.asof, v: Math.round(v)}); else h[h.length - 1].v = Math.round(v);
   saveSim();
 }
-function autopilot(force) {
+function autopilot(force) { const k0 = SIMK; useSim('auto'); try { return autopilot1(force); } finally { useSim(k0); } }
+function autopilot1(force) {
   const A = SIM.auto; if (!A.on && !force) return null;
   const last = SIM.lastAuto ? new Date(SIM.lastAuto) : null, now = new Date(D.meta.asof);
   if (!force && last && (now - last) / 864e5 < A.freq) return null;
-  const picks = myPicks(A.markets, A.n).map(r => r.t), log = [];
+  const picks = enginePicks(A.markets, A.n).map(r => r.t), log = [];
   for (const t of Object.keys(SIM.pos)) {
     const r = BY[t];
     if (!r || ['Sell', 'Strong Sell'].includes(r.rt) || (!picks.includes(t) && !['Strong Buy', 'Buy'].includes(r.rt))) { const v = SIM.pos[t].sh * (usdPx(t) || 0); if (trade(t, 'SELL', v + 1, 'Autopilot: rating dropped')) log.push(`Sold ${t}`); }
@@ -156,7 +167,7 @@ function route() {
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
   $$('.tabs a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list'].includes(v) && m === 'explore') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-  window.scrollTo(0, 0); Promise.resolve(fn(arg)).then(() => hideEmpty(main)).catch(() => {});
+  useSim('me'); window.scrollTo(0, 0); Promise.resolve(fn(arg)).then(() => hideEmpty(main)).catch(() => {});
 }
 
 // ------------------------------------------------------------ search
@@ -655,7 +666,7 @@ ROUTES.s = async t => {
     <div>${Charts.gauge(d.sc, VC[d.rt])}</div>
     <div><div class="row">${pill(d.rt, true)}<span class="tag" style="font-size:13px">Risk: <b class="${rc}">${risk}</b></span><span class="tag" style="font-size:13px">${fit ? 'Fits your profile' : 'Outside your profile'}</span></div>
      <p style="margin:8px 0 0;font-size:15px">${C.head}</p></div>
-    <div class="act row" style="justify-content:flex-end"><button class="buy" data-ticket="${esc(t)}" data-side="BUY" title="Practice trade with your US$1M simulator">Practice buy</button>${SIM.pos[t] ? `<button class="sell" data-ticket="${esc(t)}" data-side="SELL">Practice sell</button>` : ''}<a href="#compare=${encodeURIComponent([t, bestPeer?.t].filter(Boolean).join(','))}"><button class="ghost">Compare</button></a><button class="ghost" id="watch">${inW ? '★ Watching' : '☆ Watch'}</button></div>
+    <div class="act row" style="justify-content:flex-end"><button class="buy" data-ticket="${esc(t)}" data-side="BUY" title="Practice trade in My portfolio (US$1M paper money)">Practice buy</button>${SIM.pos[t] ? `<button class="sell" data-ticket="${esc(t)}" data-side="SELL">Practice sell</button>` : ''}<a href="#compare=${encodeURIComponent([t, bestPeer?.t].filter(Boolean).join(','))}"><button class="ghost">Compare</button></a><button class="ghost" id="watch">${inW ? '★ Watching' : '☆ Watch'}</button></div>
    </div>
    ${(() => { const agree = d.rt.includes('Sell') ? votes.length - bullish : bullish; const conf = agree >= 9 ? 'High' : agree >= 6 ? 'Medium' : 'Low';
      const exp = C.exp;
@@ -1078,57 +1089,138 @@ function ticket(t, side = 'BUY', amt) {
 }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal').hidden = true; });
 
-// ------------------------------------------------------------ SIMULATOR
-ROUTES.sim = () => {
-  snapshot();
-  const V = simValue(), P = ptype(), st = SIM.start || {v: 1e6}, ret = (V / st.v - 1) * 100;
+// ------------------------------------------------------------ BEST IDEAS: where I'd put money now, with the evidence
+function rowWhy(r) {
+  const L = [], add = (d, w, t) => L.push({d, w, t});
+  if (r.fv != null) { if (r.fv >= 70) add(1, r.fv, `Cheaper than ${r.fv}% of its sector${r.pe ? ` (P/E ${num(r.pe, 1)})` : ''}`); else if (r.fv <= 20) add(-1, 100 - r.fv, `Pricier than ${100 - r.fv}% of its sector${r.pe ? ` (P/E ${num(r.pe, 1)})` : ''}`); }
+  if (r.fq != null && r.fq >= 70) add(1, r.fq, `More profitable and solid than ${r.fq}% of its sector`);
+  if (r.fg != null && r.fg >= 70) add(1, r.fg, `Growing faster than ${r.fg}% of its sector`);
+  if (r.ml != null) { if (r.ml >= 80) add(1, r.ml, `Price models rank its setup in the top ${Math.max(1, 100 - r.ml)}%`); else if (r.ml <= 20) add(-1, 100 - r.ml, 'Price models rank its setup near the bottom'); }
+  if (r.up != null) { if (r.up >= 15 && (r.na || 0) >= 3) add(1, 60 + Math.min(r.up, 40), `${r.na} analysts see ${r.up.toFixed(0)}% upside`); else if (r.up < -5) add(-1, 60, `Already ${(-r.up).toFixed(0)}% above analysts' target`); }
+  if (r.em != null && r.em >= 75) add(1, r.em, 'Last earnings beat forecasts');
+  if (r.m3 != null && r.s200 && r.px > r.s200 && r.m3 > 8) add(1, 55 + Math.min(r.m3, 40), `Up ${r.m3.toFixed(0)}% in 3 months, above its 200-day average`);
+  if (r.m3 != null && r.s200 && r.px < r.s200 && r.m3 < -10) add(-1, 70, `Down ${(-r.m3).toFixed(0)}% in 3 months, below its 200-day average`);
+  if (r.dy != null && r.dy >= 3.5 && r.dy < 15) add(1, 50 + r.dy * 4, `Pays ${num(r.dy, 1)}% a year in dividends`);
+  if (r.vol != null && r.vol <= 20) add(1, 60, `Calm stock: swings about ${r.vol}% a year`);
+  if (r.rsi > 72) add(-1, 65, `RSI ${r.rsi}: has run hot, a pullback is likely`);
+  if (r.vol != null && r.vol >= 50) add(-1, 60, `Very volatile: swings about ${r.vol}% a year`);
+  return {pros: L.filter(x => x.d > 0).sort((a, b) => b.w - a.w), cons: L.filter(x => x.d < 0).sort((a, b) => b.w - a.w)};
+}
+const expEx = r => { let e = (r.sc - 50) * 0.12; const cal = (D.model?.calibration || [])[Math.min(9, Math.floor((r.ml ?? 50) / 10))]; if (cal) e = e * 0.5 + cal.avg_excess * 100 * 0.5; return r.rt.includes('Buy') ? Math.max(e, 0.5) : r.rt.includes('Sell') ? Math.min(e, -0.5) : e; };
+function ideaCard(r, why) {
+  const W = rowWhy(r), e = expEx(r);
+  return `<div class="idea"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><a href="#s-${esc(r.t)}" style="min-width:0"><div class="nm">${esc(r.n)}</div><div class="xs mut">${esc(r.t)} · ${esc(REG[r.r])} · ${esc(isFund(r) ? (r.cat || r.cls) : r.sec || '')}</div></a><div class="r">${pill(r.rt)}<div class="xs mut">score ${r.sc}</div></div></div>
+   <div class="row" style="gap:14px;margin:6px 0"><span class="m">${px(r.px, r.ccy)}</span><span class="xs">Expected vs market, 3M: <b class="${cls(e)}">${pc(e, 1)}</b></span>${r.dy && r.dy < 15 ? `<span class="xs">Yield <b>${num(r.dy, 1)}%</b></span>` : ''}</div>
+   ${why ? `<p class="sm" style="margin:0 0 4px"><b>${esc(why)}</b></p>` : ''}
+   <ul class="ilist">${W.pros.slice(0, 3).map(x => `<li><span class="up">✓</span> ${esc(x.t)}</li>`).join('')}${W.cons.slice(0, 1).map(x => `<li><span class="dn">!</span> ${esc(x.t)}</li>`).join('')}</ul>
+   <div class="row" style="gap:6px"><a href="#s-${esc(r.t)}"><button class="ghost" style="min-height:32px">Full analysis</button></a><button class="buy" data-ticket="${esc(r.t)}" data-side="BUY" style="min-height:32px">Practice buy</button></div></div>`;
+}
+ROUTES.ideas = () => {
+  const S = D.scr.filter(r => r.px && (r.dv || 0) > 1e6), buy = r => ['Strong Buy', 'Buy'].includes(r.rt);
+  const div = (L, n, perSec = 2, perMk = 99) => L.filter((r, i, arr) => arr.slice(0, i).filter(x => x.sec === r.sec).length < perSec && arr.slice(0, i).filter(x => x.r === r.r).length < perMk).slice(0, n);
+  const top = div(S.filter(r => buy(r) && r.cls !== 'Fund').sort((a, b) => b.sc - a.sc || (b.ml || 0) - (a.ml || 0)), 10, 2, 4);
+  const Y = D.model?.yearly || [], beat = Y.filter(y => y.top > y.all).length, cal = D.model?.calibration || [], c10 = cal[cal.length - 1], c1 = cal[0];
+  const groups = [
+    ['Income: dependable dividends', 'Yield of 3.5%+ from businesses with solid finances, rated Buy.', div(S.filter(r => buy(r) && r.dy >= 3.5 && r.dy < 15 && (r.fq ?? 50) >= 55).sort((a, b) => b.sc + b.dy * 2 - a.sc - a.dy * 2), 6), 'Dividend payers with strong balance sheets have historically fallen less in downturns.'],
+    ['Value: cheap and solid', 'Cheaper than most of their sector, yet more profitable than most.', div(S.filter(r => buy(r) && (r.fv ?? 0) >= 70 && (r.fq ?? 0) >= 60).sort((a, b) => b.fv + b.fq - a.fv - a.fq), 6), 'The value + quality combination (Fama-French, Asness) has outperformed over long periods.'],
+    ['Momentum: winners still rated Buy', 'Strong 3-month trend, above the 200-day average, not overheated.', div(S.filter(r => buy(r) && r.m3 > 10 && r.px > (r.s200 || Infinity) * 0 && r.px > (r.s200 || 0) && (r.rsi || 50) < 72).sort((a, b) => b.m3 - a.m3), 6), 'Momentum (Jegadeesh & Titman) is one of the most persistent effects in markets, over 3-12 months.'],
+    ['Safest: calm quality', 'Lowest swings among Buy-rated stocks with solid finances.', div(S.filter(r => buy(r) && r.vol != null && r.vol <= 22 && (r.fq ?? 50) >= 55).sort((a, b) => a.vol - b.vol), 6), 'Low-volatility stocks have delivered better returns for the risk taken (the low-vol anomaly).'],
+    ['ETFs to build around', 'Highest-scoring ETFs: trend, timing, income and low fees.', S.filter(r => r.cls === 'ETF' && buy(r)).sort((a, b) => b.sc - a.sc).slice(0, 6), 'Low-cost index funds are the most reliable core holding for most investors.']];
+  const avoid = S.filter(r => r.rt === 'Strong Sell' && r.cls === 'Stock' && (r.dv || 0) > 2e7).sort((a, b) => a.sc - b.sc).slice(0, 6);
+  main.innerHTML = `<h1>Best ideas right now</h1>
+  <p class="mut" style="margin-top:-4px">Where I'd put money today across every market I cover, each with the evidence behind it. Practice them in your simulator before using real money.</p>
+  <section class="card"><h2>Why trust these picks</h2>
+   <div class="kv"><div><div class="k">Top-ranked stocks beat the market</div><div class="val">${Y.length ? `${beat} of ${Y.length} years` : '–'}</div></div>
+    ${c10 && c1 ? `<div><div class="k">Best 10% vs worst 10%: beat the median</div><div class="val">${(c10.beat_median * 100).toFixed(0)}% vs ${(c1.beat_median * 100).toFixed(0)}%</div></div>` : ''}
+    <div><div class="k">History tested</div><div class="val">${esc((D.model?.period || []).map(x => x.slice(0, 4)).join('–'))}</div></div>
+    <div><div class="k">Methods combined</div><div class="val">6 families</div></div></div>
+   <p class="sm" style="margin:8px 0 0">Each score blends company fundamentals (value, profitability, growth, Piotroski F-score), 11 forecasting models tested walk-forward on 20 years of survivorship-free data, analyst revisions, earnings surprises, price stability and FinBERT news tone. No method is right every time: in testing the top-ranked group beat the market in most years, not all. Spread your money across several ideas. <a href="#evidence">See all the evidence →</a></p></section>
+  <section class="card" style="margin-top:12px"><h2>Top 10 across all markets</h2><p class="sm mut" style="margin-top:-6px">Highest overall scores, max 2 per sector and 4 per market, liquid names only.</p><div class="ideas">${top.map((r, i) => ideaCard(r, `#${i + 1} overall`)).join('')}</div></section>
+  ${Object.keys(REG).map(k => { const L = div(S.filter(r => r.r === k && buy(r) && r.cls !== 'Fund').sort((a, b) => b.sc - a.sc), 3); return L.length ? `<section class="card" style="margin-top:12px"><h2>Best in ${esc(REG[k])}</h2><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div><p class="xs" style="margin:6px 0 0"><a href="#mk=${k}">Everything in ${esc(REG[k])} →</a></p></section>` : ''; }).join('')}
+  ${groups.filter(g => g[2].length).map(([h, sub, L, ev]) => `<section class="card" style="margin-top:12px"><h2>${esc(h)}</h2><p class="sm mut" style="margin-top:-6px">${esc(sub)} <i>${esc(ev)}</i></p><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div></section>`).join('')}
+  ${avoid.length ? `<section class="card" style="margin-top:12px"><h2>Avoid or take profit</h2><p class="sm mut" style="margin-top:-6px">Lowest-ranked liquid stocks. If you own one, this is where I'd trim first.</p><div class="ideas">${avoid.map(r => ideaCard(r)).join('')}</div></section>` : ''}`;
+};
+// ------------------------------------------------------------ SIMULATOR: two accounts
+function posRows(S) {
+  return Object.entries(S.pos).map(([t, p]) => { const r = BY[t], up = usdPx(t) || 0, val = p.sh * up, f = r ? fx(r.ccy) : 1;
+    return {t, r, sh: p.sh, avg: p.cost / p.sh * f, val, cost: p.cost, pnl: val - p.cost, pnlp: (val / p.cost - 1) * 100, day: r ? val * (r.d1 || 0) / 100 : 0, since: (S.orders.slice().reverse().find(o => o.t === t && o.side === 'BUY') || {}).d}; })
+    .sort((a, b) => b.val - a.val);
+}
+function holdingsHTML(S, V, manual) {
+  const pos = posRows(S), P = ptype();
+  if (!pos.length) return `<div class="empty">${manual ? 'No holdings yet. Open any stock and tap <b>Practice buy</b>, or use <b>Get ideas</b> below.' : 'The engine hasn’t bought anything yet. It invests on its next rebalance.'}</div>`;
+  const cashW = S.cash / V * 100;
+  const cards = `<div class="hcards">${pos.map(p => { const w = p.val / V * 100, r = p.r || {}, act = !p.r ? 'Sell' : ['Sell', 'Strong Sell'].includes(r.rt) ? 'Sell' : w > P.cap * 1.5 ? 'Trim' : (r.rt || '').includes('Buy') ? 'Hold / add' : 'Hold';
+    return `<div class="hcard"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><a href="#s-${esc(p.t)}" style="min-width:0"><div class="nm">${esc(r.n || p.t)}</div><div class="xs mut">${esc(p.t)} · ${esc(REG[r.r] || '')}</div></a><div class="r"><b class="m">${usd(p.val)}</b><div class="xs m ${cls(p.pnl)}">${p.pnl >= 0 ? '+' : ''}${usd(p.pnl)} (${pc(p.pnlp)})</div></div></div>
+     <div class="xs mut" style="margin:4px 0">${num(p.sh, p.sh < 10 ? 3 : 0)} shares · bought at ${px(p.avg, r.ccy)} · now ${px(r.px, r.ccy)} · today <span class="${cls(r.d1)}">${pc(r.d1, 2)}</span></div>
+     <div class="row between" style="flex-wrap:nowrap;gap:8px"><div style="flex:1"><div class="wbar"><i style="width:${Math.min(100, w * 3)}%"></i></div><div class="xs">${w.toFixed(1)}% of account</div></div>${pill(r.rt)}<span class="xs ${act === 'Sell' || act === 'Trim' ? 'dn' : 'mut'}">${act}</span>${manual ? `<button class="ghost" data-ticket="${esc(p.t)}" data-side="SELL" style="min-height:32px">Sell</button>` : ''}</div></div>`; }).join('')}
+    <div class="hcard"><div class="row between"><b>Cash</b><b class="m">${usd(S.cash)}</b></div><div class="xs mut">${cashW.toFixed(1)}% of account, ready to invest</div></div></div>`;
+  return cards + `<div class="scroll htable"><table class="hold"><thead><tr><th>Holding</th><th class="n">Shares</th><th class="n hs">Avg cost</th><th class="n">Price</th><th class="n">Value</th><th>Weight</th><th class="n">Gain / loss</th><th class="n hs">Today</th><th>Verdict now</th>${manual ? '<th></th>' : ''}</tr></thead><tbody>
+   ${pos.map(p => { const w = p.val / V * 100, r = p.r || {}, act = !p.r ? 'Sell' : ['Sell', 'Strong Sell'].includes(r.rt) ? 'Sell' : w > P.cap * 1.5 ? 'Trim' : (r.rt || '').includes('Buy') ? 'Hold / add' : 'Hold';
+     return `<tr><td><a href="#s-${esc(p.t)}"><b>${esc(r.n || p.t)}</b></a><div class="xs mut">${esc(p.t)} · ${esc(REG[r.r] || '')} · ${esc(isFund(r) ? (r.cat || r.cls) : (r.sec || ''))}${p.since ? ` · since ${esc(p.since)}` : ''}</div></td>
+      <td class="n">${num(p.sh, p.sh < 10 ? 3 : 0)}</td><td class="n hs">${px(p.avg, r.ccy)}</td><td class="n">${px(r.px, r.ccy)}</td><td class="n"><b>${usd(p.val)}</b></td>
+      <td><div class="wbar"><i style="width:${Math.min(100, w * 3)}%"></i></div><div class="xs">${w.toFixed(1)}%</div></td>
+      <td class="n ${cls(p.pnl)}"><b>${p.pnl >= 0 ? '+' : ''}${usd(p.pnl)}</b><div class="xs">${pc(p.pnlp)}</div></td><td class="n hs ${cls(r.d1)}">${pc(r.d1, 2)}</td>
+      <td>${pill(r.rt)}<div class="xs ${act === 'Sell' || act === 'Trim' ? 'dn' : 'mut'}">${act}</div></td>${manual ? `<td><button class="ghost" data-ticket="${esc(p.t)}" data-side="SELL" style="min-height:34px">Sell</button></td>` : ''}</tr>`; }).join('')}
+   <tr class="cashrow"><td><b>Cash</b><div class="xs mut">Ready to invest</div></td><td></td><td class="hs"></td><td></td><td class="n"><b>${usd(S.cash)}</b></td><td><div class="wbar"><i style="width:${Math.min(100, cashW * 3)}%;background:var(--mut)"></i></div><div class="xs">${cashW.toFixed(1)}%</div></td><td></td><td class="hs"></td><td></td>${manual ? '<td></td>' : ''}</tr>
+   </tbody></table></div>`;
+}
+function mixHTML(S, V) {
+  const pos = posRows(S); if (!pos.length) return '';
+  const by = f => { const m = {}; pos.forEach(p => { const k = f(p) || 'Other'; m[k] = (m[k] || 0) + p.val; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const bars = L => L.map(([k, v]) => `<div class="mixrow"><span>${esc(k)}</span><div class="wbar"><i style="width:${v / V * 100}%"></i></div><span class="m xs">${(v / V * 100).toFixed(1)}%</span></div>`).join('');
+  return `<div class="grid g2" style="gap:14px"><div><h3>By market</h3>${bars(by(p => REG[p.r?.r]))}</div><div><h3>By sector</h3>${bars(by(p => isFund(p.r || {}) ? 'Funds & ETFs' : p.r?.sec).slice(0, 8))}</div></div>`;
+}
+ROUTES.sim = arg => {
+  const k = arg === 'auto' ? 'auto' : 'me'; snapshot(); useSim(k);
+  const S = SIM, V = simValue(), st = S.start || {v: 1e6}, ret = (V / st.v - 1) * 100, A = S.auto, P = ptype();
   const spx = D.mk.board.find(b => b.t === '^GSPC'), sret = st.spx && spx ? (spx.px / st.spx - 1) * 100 : null;
-  const pos = Object.entries(SIM.pos).map(([t, p]) => { const r = BY[t], val = p.sh * (usdPx(t) || 0); return {t, r, val, pnl: val - p.cost, pnlp: (val / p.cost - 1) * 100, day: r ? val * (r.d1 || 0) / 100 : 0}; }).sort((a, b) => b.val - a.val);
-  const day = pos.reduce((a, x) => a + x.day, 0), inv = pos.reduce((a, x) => a + x.val, 0);
-  const A = SIM.auto;
-  main.innerHTML = `<h1>Paper trading simulator</h1><p class="mut" style="margin-top:-4px">US$1,000,000 of practice money. Prices update with each daily close; orders fill at the latest close with a 0.05% fee (min US$1).</p>
-  <div class="grid g2"><div class="col">
-   <section class="card"><div class="row between"><div><div class="xs mut">Account value</div><div class="big">${usd(V)}</div><div class="m ${cls(ret)}">${pc(ret, 2)} since ${esc(st.d || 'start')} · today ${day >= 0 ? '+' : ''}${usd(day)}</div></div>
-     <div class="kv" style="min-width:260px;grid-template-columns:repeat(2,minmax(0,1fr))"><div><div class="k">Cash</div><div class="val">${usd(SIM.cash)}</div></div><div><div class="k">Invested</div><div class="val">${usd(inv)}</div></div><div><div class="k">S&amp;P 500 same period</div><div class="val ${cls(sret)}">${pc(sret, 2)}</div></div><div><div class="k">Positions</div><div class="val">${pos.length}</div></div></div></div>
-    ${SIM.hist.length > 1 ? '<div class="fig sm" id="eq" style="height:160px;margin-top:10px"></div>' : '<p class="xs mut">Your equity curve appears after the next daily update.</p>'}</section>
-   <section class="card"><h2>Get ideas</h2><p class="sm mut" style="margin-top:-4px">Tell me where and how much; I fill the orders with my best-scoring picks for your ${esc(P.n.toLowerCase())} profile.</p>
-    <div class="chips" id="imk">${Object.keys(REG).map(k => `<button data-k="${k}" aria-pressed="${P.markets.includes(k)}">${esc(REG[k])}</button>`).join('')}</div>
+  const pos = posRows(S), day = pos.reduce((s, x) => s + x.day, 0), inv = pos.reduce((s, x) => s + x.val, 0);
+  const other = SIMS[k === 'me' ? 'auto' : 'me'], oV = (() => { const k0 = SIMK; useSim(k === 'me' ? 'auto' : 'me'); const v = simValue(); useSim(k0); return v; })();
+  const lastRun = S.orders.filter(o => o.d === S.lastAuto);
+  main.innerHTML = `<h1>Simulator</h1>
+  <div class="seg" style="margin:0 0 12px"><a href="#sim"><button aria-pressed="${k === 'me'}">My portfolio · ${usd(k === 'me' ? V : oV)}</button></a><a href="#sim=auto"><button aria-pressed="${k === 'auto'}">Autopilot (engine) · ${usd(k === 'auto' ? V : oV)}</button></a></div>
+  <p class="sm mut" style="margin-top:-4px">${k === 'me' ? 'Your own US$1,000,000 practice account. Nothing happens here unless you place the trade.' : 'A separate US$1,000,000 account the engine runs by itself, so you can see how its picks perform against yours.'} Prices update with each close; orders fill at the latest close with a 0.05% fee.</p>
+  <section class="card"><div class="row between" style="align-items:flex-start"><div><div class="xs mut">Account value</div><div class="big">${usd(V)}</div><div class="m ${cls(ret)}">${pc(ret, 2)} since ${esc(st.d || 'start')} · today ${day >= 0 ? '+' : ''}${usd(day)}</div></div>
+    <div class="kv" style="min-width:min(100%,420px);grid-template-columns:repeat(4,minmax(0,1fr))"><div><div class="k">Invested</div><div class="val">${usd(inv)}</div></div><div><div class="k">Cash</div><div class="val">${usd(S.cash)}</div></div><div><div class="k">Holdings</div><div class="val">${pos.length}</div></div>${sret != null ? `<div><div class="k">S&amp;P 500 same period</div><div class="val ${cls(sret)}">${pc(sret, 2)}</div></div>` : ''}</div></div>
+   <div class="fig sm" id="eq" style="height:170px;margin-top:10px"></div></section>
+  <section class="card" style="margin-top:12px"><h2>${k === 'me' ? 'What I hold' : 'What the engine holds'} (${pos.length})</h2>${holdingsHTML(S, V, k === 'me')}${mixHTML(S, V)}</section>
+  ${Object.keys(S.opts || {}).length ? `<section class="card" style="margin-top:12px"><h2>Options positions</h2><div class="scroll"><table><thead><tr><th>Contract</th><th class="n">Qty</th><th class="n">Value</th><th class="n">Gain / loss</th><th class="n hs">Days left</th><th></th></tr></thead><tbody>${Object.entries(S.opts).map(([id, o]) => { const v = optMark(o) * 100 * o.qty, pl = v - o.cost, dl = Math.round(yrs(o.exp) * 365);
+    return `<tr><td><a href="#s-${esc(o.t)}"><b>${esc(o.t)} ${o.K} ${o.type === 'C' ? 'call' : 'put'}</b></a><div class="xs mut">exp ${esc(o.exp)} · stock ${px(BY[o.t]?.px, BY[o.t]?.ccy)}</div></td><td class="n">${o.qty}</td><td class="n">${usd(v)}</td><td class="n ${cls(pl)}">${usd(pl)}<div class="xs">${pc((v / o.cost - 1) * 100)}</div></td><td class="n hs">${dl}</td><td><button class="ghost" data-closeopt="${esc(id)}" style="min-height:36px">Close</button></td></tr>`; }).join('')}</tbody></table></div><p class="xs mut">Valued daily with Black-Scholes at the implied volatility you paid. Contracts settle automatically at expiry.</p></section>` : ''}
+  <div class="grid g2" style="margin-top:12px"><div class="col">
+  ${k === 'me' ? `<section class="card"><h2>Get ideas</h2><p class="sm mut" style="margin-top:-4px">Pick markets and an amount; tick what you want and place the orders yourself.</p>
+    <div class="chips" id="imk">${Object.keys(REG).map(m => `<button data-k="${m}" aria-pressed="${P.markets.includes(m)}">${esc(REG[m])}</button>`).join('')}</div>
     <div class="row" style="margin-top:8px"><label class="xs mut">Ideas <select id="icount">${[3, 5, 8, 10, 15].map(n => `<option ${n === 5 ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
      <label class="xs mut">US$ each <input id="ieach" class="m" type="number" step="5000" value="${Math.round(V * P.cap / 100 / 5000) * 5000}" style="width:9em"></label></div>
-    <div id="ilist" style="margin-top:8px"></div><button class="buy" id="iplace" style="width:100%;margin-top:8px">Place selected orders</button></section>
-   <section class="card"><h2>Autopilot</h2>
-    <label class="switch"><input type="checkbox" id="aon" ${A.on ? 'checked' : ''}><b>Let the engine trade for me</b></label>
-    <p class="sm mut">When on, the engine buys and sells for you. On every rebalance it sells anything that drops to Sell or Strong Sell, trims positions that grew too big, and buys the top-scoring stocks for your profile in equal amounts (max 2 per sector). It runs when new closing prices arrive and you open the app; if you were away it catches up in one go.</p>
-    <div class="chips" id="amk">${Object.keys(REG).map(k => `<button data-k="${k}" aria-pressed="${A.markets.includes(k)}">${esc(REG[k])}</button>`).join('')}</div>
-    <div class="row" style="margin-top:8px"><label class="xs mut">Holdings <select id="an">${[5, 10, 15, 20, 30].map(n => `<option ${A.n === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div id="ilist" style="margin-top:8px"></div><button class="buy" id="iplace" style="width:100%;margin-top:8px">Place ticked orders</button></section>`
+  : `<section class="card"><h2>How the engine trades</h2>
+    <p class="sm">Every ${A.freq === 1 ? 'day' : A.freq === 7 ? 'week' : 'month'} it sells anything that falls to Sell or Strong Sell, trims positions that grew too big, and buys the ${A.n} highest-scoring liquid stocks in the markets below in equal amounts (max 2 per sector). It runs by itself whenever new closing prices arrive.</p>
+    <div class="chips" id="amk">${Object.keys(REG).map(m => `<button data-k="${m}" aria-pressed="${A.markets.includes(m)}">${esc(REG[m])}</button>`).join('')}</div>
+    <div class="row" style="margin-top:8px"><label class="xs mut">Holdings <select id="an">${[5, 10, 12, 15, 20, 30].map(n => `<option ${A.n === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
      <label class="xs mut">Rebalance <select id="af">${[[1, 'Daily'], [7, 'Weekly'], [30, 'Monthly']].map(([v, l]) => `<option value="${v}" ${A.freq === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
      <button id="arun">Rebalance now</button></div>
-    <p class="xs mut">Last autopilot run: ${esc(SIM.lastAuto || 'never')}</p></section>
+    <p class="xs mut">Last rebalance: ${esc(S.lastAuto || 'not yet')}${lastRun.length ? ` · ${lastRun.length} orders` : ''}</p></section>`}
   </div><div class="col">
-   <section class="card"><h2>Positions and what I'd do</h2>${pos.length ? `<div class="scroll"><table><thead><tr><th>Stock</th><th class="n">Value</th><th class="n">P&amp;L</th><th class="n hs">Weight</th><th>Verdict</th><th></th></tr></thead><tbody>${pos.map(p => { const w = p.val / V * 100, act = !p.r ? 'Sell' : ['Sell', 'Strong Sell'].includes(p.r.rt) ? 'Sell' : w > P.cap * 1.5 ? 'Trim' : p.r.rt.includes('Buy') ? 'Add / hold' : 'Hold';
-     return `<tr><td><a href="#s-${esc(p.t)}"><b>${esc(p.r?.n || p.t)}</b></a><div class="xs mut">${esc(p.t)} · ${pc(p.r?.d1, 2)} today</div></td><td class="n">${usd(p.val)}</td><td class="n ${cls(p.pnl)}">${usd(p.pnl)}<div class="xs">${pc(p.pnlp)}</div></td><td class="n hs">${w.toFixed(1)}%</td><td>${pill(p.r?.rt)}<div class="xs ${act === 'Sell' || act === 'Trim' ? 'dn' : 'mut'}">${act}</div></td><td><button class="ghost" data-ticket="${esc(p.t)}" data-side="SELL" style="min-height:36px">Sell</button></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">No positions yet. Use “Get ideas” to fill your first orders.</div>'}</section>
-   ${Object.keys(SIM.opts || {}).length ? `<section class="card"><h2>Options positions</h2><div class="scroll"><table><thead><tr><th>Contract</th><th class="n">Qty</th><th class="n">Value</th><th class="n">P&amp;L</th><th class="n hs">Days left</th><th></th></tr></thead><tbody>${Object.entries(SIM.opts).map(([id, o]) => { const v = optMark(o) * 100 * o.qty, pl = v - o.cost, dl = Math.round(yrs(o.exp) * 365);
-      return `<tr><td><a href="#s-${esc(o.t)}"><b>${esc(o.t)} ${o.K} ${o.type === 'C' ? 'call' : 'put'}</b></a><div class="xs mut">exp ${esc(o.exp)} · stock ${px(BY[o.t]?.px, BY[o.t]?.ccy)}</div></td><td class="n">${o.qty}</td><td class="n">${usd(v)}</td><td class="n ${cls(pl)}">${usd(pl)}<div class="xs">${pc((v / o.cost - 1) * 100)}</div></td><td class="n hs">${dl}</td><td><button class="ghost" data-closeopt="${esc(id)}" style="min-height:36px">Close</button></td></tr>`; }).join('')}</tbody></table></div><p class="xs mut">Valued daily with Black-Scholes at the implied volatility you paid. Contracts settle automatically at expiry.</p></section>` : ''}
-   <section class="card"><h2>Order history</h2>${SIM.orders.slice(0, 40).map(o => `<div class="li"><span><div class="nm"><span class="${o.side === 'BUY' ? 'up' : 'dn'}">${o.side}</span> ${esc(BY[o.t]?.n || o.t)}</div><div class="sub">${esc(o.d)} · ${px(o.px, o.ccy)} · rated ${esc(o.rt)} · ${esc(o.note || '')}</div></span><span class="m r">${usd(o.usd)}</span></div>`).join('') || '<div class="empty">No orders yet.</div>'}
-    <button class="ghost" id="reset" style="margin-top:8px">Reset account to US$1M</button></section>
-   ${trackCard()}
+   <section class="card"><h2>${k === 'me' ? 'My orders' : 'Engine’s orders'}</h2>${S.orders.slice(0, 40).map(o => `<div class="li"><span><div class="nm"><span class="${o.side === 'BUY' ? 'up' : 'dn'}">${o.side}</span> ${esc(BY[o.t]?.n || o.t)}</div><div class="sub">${esc(o.d)} · ${px(o.px, o.ccy)} · rated ${esc(o.rt)}${o.note ? ' · ' + esc(o.note) : ''}</div></span><span class="m r">${usd(o.usd)}</span></div>`).join('') || '<div class="empty">No orders yet.</div>'}
+    <button class="ghost" id="reset" style="margin-top:8px">Reset this account to US$1M</button></section>
   </div></div>`;
-  if (SIM.hist.length > 1) Charts.compare($('#eq'), [{name: 'You', color: 'var(--br)', bold: true, pts: SIM.hist.map(h => [h.d, h.v])}]);
-  drawTrack();
-  const ideaMk = () => $$('#imk button').filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.k);
-  const ideas = () => {
-    const L = myPicks(ideaMk(), +$('#icount').value, Object.keys(SIM.pos)), each = +$('#ieach').value;
-    $('#ilist').innerHTML = L.map(r => `<label class="li" style="cursor:pointer"><span class="row" style="flex-wrap:nowrap"><input type="checkbox" checked data-t="${esc(r.t)}" style="min-height:0;width:20px;height:20px"><span><div class="nm">${esc(r.n)}</div><div class="sub">${esc(REG[r.r])} · score ${r.sc} · ${esc(r.tags.slice(0, 2).join(', '))}</div></span></span><span class="r">${pill(r.rt)}<div class="xs m">${usd(each)}</div></span></label>`).join('') || '<div class="empty">No Buy-rated stocks match your profile in these markets.</div>';
-  };
-  ideas();
-  $('#imk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); ideas(); };
-  $('#icount').onchange = ideas; $('#ieach').oninput = () => $$('#ilist .xs.m').forEach(x => x.textContent = usd(+$('#ieach').value));
-  $('#iplace').onclick = () => { const each = +$('#ieach').value, ts = $$('#ilist input:checked').map(x => x.dataset.t); let n = 0; ts.forEach(t => { if (trade(t, 'BUY', each, 'Idea')) n++; }); snapshot(); toast(`Placed ${n} buy orders`); ROUTES.sim(); };
-  $('#aon').onchange = e => { SIM.auto.on = e.target.checked; saveSim(); if (SIM.auto.on) { const log = autopilot(true); toast(log?.length ? `Autopilot placed ${log.length} orders` : 'Autopilot on'); ROUTES.sim(); } };
-  $('#amk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); SIM.auto.markets = $$('#amk button').filter(x => x.getAttribute('aria-pressed') === 'true').map(x => x.dataset.k); saveSim(); };
-  $('#an').onchange = e => { SIM.auto.n = +e.target.value; saveSim(); }; $('#af').onchange = e => { SIM.auto.freq = +e.target.value; saveSim(); };
-  $('#arun').onclick = () => { const log = autopilot(true); snapshot(); toast(log?.length ? `Rebalanced: ${log.length} orders` : 'Already on target'); ROUTES.sim(); };
-  $('#reset').onclick = () => { if ($('#reset').dataset.c) { SIM = SIM0(); saveSim(); snapshot(); ROUTES.sim(); } else { $('#reset').dataset.c = 1; $('#reset').textContent = 'Tap again to confirm reset'; } };
+  const series = [{name: k === 'me' ? 'My portfolio' : 'Autopilot', color: 'var(--br)', bold: true, pts: S.hist.map(h => [h.d, h.v])}, {name: k === 'me' ? 'Autopilot' : 'My portfolio', color: '#61a8ff', pts: other.hist.map(h => [h.d, h.v])}];
+  if (S.hist.length > 1 || other.hist.length > 1) Charts.compare($('#eq'), series, {label: 'Account value'}); else $('#eq').outerHTML = '<p class="xs mut">The value chart starts after the next daily update.</p>';
+  if (k === 'me') {
+    const ideaMk = () => $$('#imk button').filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.k);
+    const ideas = () => { const L = myPicks(ideaMk(), +$('#icount').value, Object.keys(SIM.pos)), each = +$('#ieach').value;
+      $('#ilist').innerHTML = L.map(r => `<label class="li" style="cursor:pointer"><span class="row" style="flex-wrap:nowrap"><input type="checkbox" checked data-t="${esc(r.t)}" style="min-height:0;width:20px;height:20px"><span><div class="nm">${esc(r.n)}</div><div class="sub">${esc(REG[r.r])} · score ${r.sc} · ${esc(r.tags.slice(0, 2).join(', '))}</div></span></span><span class="r">${pill(r.rt)}<div class="xs m">${usd(each)}</div></span></label>`).join('') || '<div class="empty">No Buy-rated stocks match your profile in these markets.</div>'; };
+    ideas();
+    $('#imk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); ideas(); };
+    $('#icount').onchange = ideas; $('#ieach').oninput = () => $$('#ilist .xs.m').forEach(x => x.textContent = usd(+$('#ieach').value));
+    $('#iplace').onclick = () => { useSim('me'); const each = +$('#ieach').value, ts = $$('#ilist input:checked').map(x => x.dataset.t); let n = 0; ts.forEach(t => { if (trade(t, 'BUY', each, 'From ideas')) n++; }); snapshot(); toast(`Placed ${n} buy orders`); ROUTES.sim(); };
+  } else {
+    $('#amk').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true'); useSim('auto'); SIM.auto.markets = $$('#amk button').filter(x => x.getAttribute('aria-pressed') === 'true').map(x => x.dataset.k); saveSim(); useSim('me'); };
+    $('#an').onchange = e => { useSim('auto'); SIM.auto.n = +e.target.value; saveSim(); useSim('me'); }; $('#af').onchange = e => { useSim('auto'); SIM.auto.freq = +e.target.value; saveSim(); useSim('me'); };
+    $('#arun').onclick = () => { const log = autopilot(true); snapshot(); toast(log?.length ? `Rebalanced: ${log.length} orders` : 'Already on target'); ROUTES.sim('auto'); };
+  }
+  $('#reset').onclick = () => { if ($('#reset').dataset.c) { SIMS[k] = SIM0(k === 'auto'); useSim(k); saveSim(); snapshot(); if (k === 'auto') autopilot(true); useSim('me'); ROUTES.sim(k); } else { $('#reset').dataset.c = 1; $('#reset').textContent = 'Tap again to confirm reset'; } };
+  useSim('me');
 };
 
 // ------------------------------------------------------------ ENGINE LAB

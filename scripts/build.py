@@ -673,7 +673,7 @@ def main():
         item = {"t": t, "n": name, "r": reg, "idx": u.get("idx", []), "sec": sectors[t], "ind": info.get("industry") or u.get("industry"),
                 "ccy": info.get("currency") or REGIONS[reg][1], "px": r2(s.iloc[-1], 4), "d1": chg(t, 1), "w1": chg(t, 5), "m1": chg(t, 21),
                 "m3": chg(t, 63), "y1": chg(t, 252), "ytd": ytd(t), "mc": info.get("marketCap"), "pe": r2(info.get("trailingPE"), 1),
-                "fpe": r2(info.get("forwardPE"), 1), "dy": r2(m.get("dy") * 100, 2) if m.get("dy") else None,
+                "fpe": r2(info.get("forwardPE"), 1), "dy": r2(m.get("dy") * 100, 2) if m.get("dy") and m.get("dy") < 0.15 else None,   # >15% is almost always a one-off special payout
                 "sc": r2(total.get(t), 0), "rt": rating.get(t, "Hold"), "ml": r2(ml.get(t), 0),
                 "fv": r2(sc.get("value"), 0), "fq": r2(sc.get("quality"), 0), "fg": r2(sc.get("growth"), 0),
                 "an": r2(sc.get("analyst"), 0), "st": r2(stab.get(t), 0), "fs": m.get("fscore"),

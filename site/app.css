@@ -232,3 +232,24 @@ table.chain tr.hl td{border-top:1px solid var(--br);border-bottom:1px solid var(
 .optbtn{min-height:30px;padding:0 8px;font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:13px;background:var(--soft2);border-color:var(--ln)}
 .optbtn:hover{border-color:var(--br);color:var(--br)}
 .qstrip{background:var(--card);gap:0}.qstrip>div{box-shadow:inset -1px -1px 0 var(--ln)}
+
+/* simulator holdings */
+table.hold td{vertical-align:middle}
+.wbar{height:6px;background:var(--soft2);border-radius:2px;overflow:hidden;min-width:60px}.wbar i{display:block;height:100%;background:var(--br)}
+tr.cashrow td{border-top:1px solid var(--br)}
+.mixrow{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.mixrow span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.ideas{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.idea{background:var(--soft);border:1px solid var(--ln);border-radius:var(--rad);padding:12px;display:flex;flex-direction:column;gap:4px}
+.idea .nm{font-weight:700;white-space:normal}
+.ilist{list-style:none;margin:2px 0 8px;padding:0;font-size:13px;line-height:1.45}.ilist li{margin:2px 0}
+/* never cut names: wrap to two lines instead of "…" */
+.li .nm,.quote .nm,.tile .n,.quote .sub{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.quote .sub{-webkit-line-clamp:2}
+.qstrip .v{white-space:normal;overflow:visible}
+.mixrow span:first-child{white-space:normal}
+
+.hcards{display:none}.hcard{border-bottom:1px solid var(--ln);padding:10px 0}.hcard .nm{font-weight:700}
+@media(max-width:700px){.hcards{display:block}.htable{display:none}}
+@media(max-width:600px){.kv[style*="repeat(4"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}

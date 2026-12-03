@@ -3,7 +3,8 @@
 (() => {
   const {store, ROUTES, esc, pill, toast} = window.IDK, route = window.IDK.route;
   const CFG = window.ID_CONFIG || {}, ON = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
-  const KEYS = {id_watch: 'watch', id_sim: 'sim', id_profile: 'profile', id_cmp: 'compare'};
+  const KEYS = {id_watch: 'watch', id_profile: 'profile', id_cmp: 'compare'};
+  const SIMK = ['id_sim', 'id_sim_me'];   // both simulator accounts travel together in the 'sim' column
   const btn = document.getElementById('acct');
   const sb = ON ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce'}}) : null;
   const A = window.ACCT = {on: ON, user: null, username: null, needName: false};
@@ -20,8 +21,8 @@
 
   // ---- sync: every change to a synced key is pushed (debounced) to the person's own row
   const _set = store.set.bind(store); let timer = null;
-  store.set = (k, v) => { _set(k, v); if (A.user && KEYS[k] && A.username) { clearTimeout(timer); timer = setTimeout(push, 1500); } };
-  function localRow() { const o = {}; for (const [k, c] of Object.entries(KEYS)) o[c] = store.get(k, c === 'watch' ? [] : null); return o; }
+  store.set = (k, v) => { _set(k, v); if (A.user && (KEYS[k] || SIMK.includes(k)) && A.username) { clearTimeout(timer); timer = setTimeout(push, 1500); } };
+  function localRow() { const o = {}; for (const [k, c] of Object.entries(KEYS)) o[c] = store.get(k, c === 'watch' ? [] : null); o.sim = {v: 2, auto: store.get('id_sim', null), me: store.get('id_sim_me', null)}; return o; }
   async function push() {
     if (!A.user || !A.username) return;
     const {error} = await sb.from('portfolios').upsert({user_id: A.user.id, username: A.username, ...localRow(), updated_at: new Date().toISOString()}, {onConflict: 'user_id'});
@@ -40,6 +41,9 @@
     A.username = data.username;
     const mine = localRow(); let changed = false;
     for (const [k, c] of Object.entries(KEYS)) if (data[c] != null && JSON.stringify(data[c]) !== JSON.stringify(mine[c])) { _set(k, data[c]); changed = true; }
+    if (data.sim) { const srv = data.sim.v === 2 ? data.sim : {auto: data.sim, me: null};
+      if (srv.auto && JSON.stringify(srv.auto) !== JSON.stringify(mine.sim.auto)) { _set('id_sim', srv.auto); changed = true; }
+      if (srv.me && JSON.stringify(srv.me) !== JSON.stringify(mine.sim.me)) { _set('id_sim_me', srv.me); changed = true; } }
     const flag = 'id_pulled_' + A.user.id;
     if (changed && !sessionStorage.getItem(flag)) { sessionStorage.setItem(flag, '1'); location.reload(); }
     sessionStorage.setItem(flag, '1');
@@ -80,11 +84,11 @@
       return;
     }
     if (A.user) {
-      const W = store.get('id_watch', []), S = store.get('id_sim', null);
+      const W = store.get('id_watch', []), S = store.get('id_sim_me', null);
       const pos = S && S.pos ? Object.keys(S.pos).length : 0;
       main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolio and profile sync to any device you sign in on.</p>
        <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
-       <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} position${pos === 1 ? '' : 's'} in your US$1M simulator${S && S.auto?.on ? ', autopilot on' : ''}.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
+       <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
        <section class="card" style="margin-top:12px"><h2>Security</h2>
         <form id="fc" class="aform" style="max-width:440px"><label>New password<input id="p1" type="password" autocomplete="new-password"></label><label>Confirm<input id="p2" type="password" autocomplete="new-password"></label><button class="ghost">Change password</button><p id="amsg"></p></form>
         <div class="row" style="margin-top:10px"><button class="sell" id="so">Sign out</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
@@ -139,7 +143,7 @@
   async function signOut() {
     clearTimeout(timer); await push().catch(() => {});
     await sb.auth.signOut();
-    Object.keys(KEYS).forEach(k => localStorage.removeItem(k));
+    [...Object.keys(KEYS), ...SIMK].forEach(k => localStorage.removeItem(k));
     Object.keys(sessionStorage).filter(k => k.startsWith('id_pulled_')).forEach(k => sessionStorage.removeItem(k));
     location.hash = 'home'; location.reload();
   }
