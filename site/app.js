@@ -156,7 +156,7 @@ function route() {
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
   $$('.tabs a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list'].includes(v) && m === 'explore') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-  window.scrollTo(0, 0); fn(arg);
+  window.scrollTo(0, 0); Promise.resolve(fn(arg)).then(() => hideEmpty(main)).catch(() => {});
 }
 
 // ------------------------------------------------------------ search
@@ -442,6 +442,14 @@ function summaryLine(d) {
   const verb = {'Strong Buy': 'One of the best opportunities in its market right now', 'Buy': 'Worth buying', 'Hold': 'Fine to hold, not a priority to buy', 'Sell': 'Better opportunities elsewhere; consider selling', 'Strong Sell': 'Among the weakest in its market; avoid'}[d.rt];
   return `${verb}. ${up.length ? 'Working for it: ' + up.slice(0, 2).join('; ') + '.' : ''} ${dn.length ? 'Against it: ' + dn.slice(0, 2).join('; ') + '.' : ''}`.trim();
 }
+// ------------------------------------------------------------ never show a blank: drop tiles with no value, fill what can be derived
+const ibm3 = ib => { if (ib?.m3 != null) return ib.m3; const s = ib?.sp || []; return s.length > 63 ? (s[s.length - 1] / s[s.length - 64] - 1) * 100 : null; };
+function hideEmpty(root) {
+  const blank = v => !v || /^[\s–\-%x/]*$/.test(v) || /^[A-Z]{0,3}\$?–$/.test(v) || v === 'n/a' || /^– vs –%?$/.test(v);
+  root.querySelectorAll('.kv>div, .qstrip>div, .facts>div').forEach(dv => { const el = dv.querySelector('.val, .v') || dv.lastElementChild; if (el && blank(el.textContent.trim())) dv.remove(); });
+  root.querySelectorAll('.kv, .qstrip, .facts').forEach(g => { if (!g.children.length) g.remove(); });
+  root.querySelectorAll('section.card').forEach(s => { if (!s.querySelector('.fig, canvas, svg, input, select, button') && !s.textContent.replace(s.querySelector('h2')?.textContent || '', '').trim()) s.remove(); });
+}
 // ------------------------------------------------------------ stock page: quote strip, about, score breakdown
 const isFund = d => d.cls === 'ETF' || d.cls === 'Fund';
 function quoteStrip(d, info, rows) {
@@ -450,13 +458,14 @@ function quoteStrip(d, info, rows) {
   const rng = (lo, hi) => lo != null && hi != null ? `${num(lo, 2)}–${num(hi, 2)}` : '–';
   const F = [['Open', num(L[1], 2)], ['Day range', rng(L[3], L[2])], ['Prev close', num(P[4], 2)], ['52-week range', rng(info.fiftyTwoWeekLow, info.fiftyTwoWeekHigh)]];
   if (isFund(d)) F.push(['Fund size', big(info.totalAssets, d.ccy)], ['Yearly fee', info.netExpenseRatio != null ? num(info.netExpenseRatio, 2) + '%' : '–'], ['Yield', d.dy != null ? num(d.dy, 2) + '%' : '–'], ['Category', info.category || d.cat || '–']);
-  else F.push(['Market cap', big(d.mc, d.ccy)], ['P/E', num(d.pe, 1)], ['Forward P/E', num(d.fpe, 1)], ['Dividend yield', d.dy != null ? num(d.dy, 2) + '%' : '–'], ['Beta', num(d.beta, 2)], ['Next earnings', d.ed || '–']);
+  else F.push(['Market cap', big(d.mc, d.ccy)], ['P/E', num(d.pe, 1)], ['Forward P/E', num(d.fpe, 1)], ['Dividend yield', d.dy != null ? num(d.dy, 2) + '%' : 'None'], ['Beta', num(d.beta, 2)], ['Next earnings', d.ed || '–']);
   F.push(['Volume', big(L[5])], ['Avg volume (3M)', big(avgV)], ['1-year return', `<span class="${cls(d.y1)}">${pc(d.y1)}</span>`], ['YTD', `<span class="${cls(d.ytd)}">${pc(d.ytd)}</span>`]);
   return `<div class="qstrip">${F.map(([k, v]) => `<div><div class="k">${k}</div><div class="v${/range/.test(k) ? ' rg' : ''}">${v}</div></div>`).join('')}</div>`;
 }
 function aboutHTML(d, info) {
   const F = isFund(d);
   let s = d.summary || info.longBusinessSummary || '';
+  if (!s && !F) s = `${d.n} is a ${REG[d.r]}-listed company${d.sec ? ` in the ${d.sec.toLowerCase()} sector` : ''}${d.ind ? ` (${d.ind.toLowerCase()})` : ''}${d.mc ? `, worth about ${big(d.mc, d.ccy)} on the stock market` : ''}. ${(d.earns || [])[0] || ''}`.trim();
   if (!s && F) s = `${d.n} is ${d.cls === 'Fund' ? 'a mutual fund' : 'an exchange-traded fund (ETF)'}${info.fundFamily ? ` run by ${info.fundFamily}` : ''}. ${info.category || d.cat ? `It belongs to the ${info.category || d.cat} category. ` : ''}One unit gives you a slice of everything it holds, so it rises and falls with the market or theme it follows rather than with a single company.`;
   const cut = s.length > 480 ? s.slice(0, Math.max(s.lastIndexOf('. ', 480) + 1, 200)) : s;
   const site = info.website ? String(info.website).replace(/^https?:\/\//, '').replace(/\/$/, '') : null;
@@ -481,7 +490,7 @@ function scoreHTML(d) {
     'News': ['What is the news saying?', d.sent != null ? `Recent headlines read ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'neutral'}, judged by FinBERT, an AI model trained on financial text.` : 'Tone of the past 5 days of headlines.', 'Small weight while we test it live.'],
     'Trend': ['Is it in an uptrend?', '12-month momentum, and whether it trades above its 200-day average.', 'Jegadeesh & Titman (1993): trends tend to persist for months.'],
     'Timing': ['Is now a sensible entry?', `RSI is ${d.rsi ?? '–'}. Less overbought scores higher.`, 'Short-term reversal: sharp run-ups often cool off.'],
-    'Income': ['How much does it pay out?', `Distribution yield ${d.dy != null ? num(d.dy, 2) + '%' : 'not available'} vs other funds.`, ''],
+    'Income': ['How much does it pay out?', (d.dy != null ? `Distribution yield ${num(d.dy, 2)}% vs other funds.` : 'It pays no distribution, so it ranks low here.'), ''],
     'Cost': ['How cheap is it to hold?', `Yearly fee ${(d.info || {}).netExpenseRatio != null ? num(d.info.netExpenseRatio, 2) + '%' : 'not published'}. Lower scores higher.`, 'Morningstar: fees are the most reliable predictor of fund returns.']};
   const why = k => ({'Analysts': F ? "Analysts don't rate ETFs, so this part is skipped." : 'No analysts cover this stock, so this part is skipped.',
     'Earnings momentum': F ? "ETFs don't report earnings, so this part is skipped." : 'No recent earnings surprise on record, so this part is skipped.',
@@ -489,7 +498,8 @@ function scoreHTML(d) {
     'Fundamentals': 'Not enough financial data, so this part is skipped.', 'Cost': 'Fee not published, so this part is skipped.', 'Income': 'No payout data, so this part is skipped.'}[k] || 'No data, so this part is skipped.');
   const lab = v => v >= 80 ? ['Strong', 'up'] : v >= 60 ? ['Good', 'up'] : v >= 40 ? ['Average', 'mut'] : v >= 20 ? ['Weak', 'dn'] : ['Very weak', 'dn'];
   const rows = Object.keys(W).map(k => { const v = E[k], I = INFO[k] || [k, '', ''];
-    if (v == null) return `<div class="ev na"><div><div class="nm">${esc(k)}</div><div class="xs mut">${esc(I[0])}</div></div><div class="sc">n/a</div><div class="ex mut">${esc(why(k))}</div></div>`;
+    if (v == null) return '';
+    if (false) return `<div class="ev na"><div><div class="nm">${esc(k)}</div><div class="xs mut">${esc(I[0])}</div></div><div class="sc">n/a</div><div class="ex mut">${esc(why(k))}</div></div>`;
     const [l, c] = lab(v);
     return `<div class="ev"><div><div class="nm">${esc(k)} <span class="xs mut">· counts for ${Math.round(W[k] / wsum * 100)}%</span></div><div class="xs mut">${esc(I[0])}</div></div><div class="sc ${c}">${Math.round(v)}<span class="xs mut">/100</span></div>
       <div class="tr"><i style="width:${v}%;background:var(--${c === 'mut' ? 'h' : c})"></i></div>
@@ -498,6 +508,7 @@ function scoreHTML(d) {
   return `<h2>How the score of ${d.sc} is built</h2>
    <p class="sm" style="margin:0 0 4px">Each part is a <b>rank from 0 to 100</b>, not an accuracy figure. 50 is average. 91 means better than 91% of ${esc(grp)}. The overall score is a weighted average of the parts${skipped ? `; ${skipped} part${skipped > 1 ? 's have' : ' has'} no data, so ${skipped > 1 ? 'they are' : 'it is'} left out and the rest count for more` : ''}.</p>
    ${rows}
+   ${skipped ? `<p class="sm" style="margin:10px 0 0"><b>Not counted:</b> ${Object.keys(W).filter(k => E[k] == null).map(k => `${esc(k)} (${esc(why(k).replace(/, so this part is skipped\.|, so news isn.t counted\./, '').replace(/\.$/, ''))})`).join('; ')}.</p>` : ''}
    <p class="xs mut" style="margin:10px 0 0">Ratings go by rank within the market: top 10% Strong Buy, next 15% Buy, middle 50% Hold, next 15% Sell, bottom 10% Strong Sell. <a href="#evidence">See how each part is performing live →</a></p>`;
 }
 function marketNews(d) {
@@ -665,25 +676,25 @@ ROUTES.s = async t => {
     <div class="row xs" style="margin:6px 0 10px"><span style="color:var(--br);font-weight:700">━ ${esc(d.t)}</span><span class="mut">┅ ${esc(ib?.n || 'Index')}</span>${bestPeer ? `<span style="color:#f59e0b;font-weight:700">━ ${esc(bestPeer.n)}</span>` : ''}</div>
     <div class="scroll"><table><thead><tr><th></th><th class="n">1M</th><th class="n">3M</th><th class="n">1Y</th><th class="n">YTD</th></tr></thead><tbody>
      <tr class="hl"><td><b>${esc(d.t)}</b></td>${['m1', 'm3', 'y1', 'ytd'].map(k => `<td class="n ${cls(d[k])}">${pc(d[k])}</td>`).join('')}</tr>
-     ${ib ? `<tr><td>${esc(ib.n)}</td><td class="n ${cls(ib.m1)}">${pc(ib.m1)}</td><td class="n mut">–</td><td class="n ${cls(ib.y1)}">${pc(ib.y1)}</td><td class="n ${cls(ib.ytd)}">${pc(ib.ytd)}</td></tr>` : ''}
+     ${ib ? `<tr><td>${esc(ib.n)}</td><td class="n ${cls(ib.m1)}">${pc(ib.m1)}</td><td class="n ${cls(ibm3(ib))}">${pc(ibm3(ib))}</td><td class="n ${cls(ib.y1)}">${pc(ib.y1)}</td><td class="n ${cls(ib.ytd)}">${pc(ib.ytd)}</td></tr>` : ''}
      ${peers.length ? `<tr><td>Sector peers (median)</td>${['m1', 'm3', 'y1', 'ytd'].map(k => `<td class="n ${cls(pm(k))}">${pc(pm(k))}</td>`).join('')}</tr>` : ''}
     </tbody></table></div>
     ${peers.length ? `<h3 style="margin-top:12px">Peers in ${esc(d.sec)}, ${esc(REG[d.r])}</h3><div class="scroll"><table><thead><tr><th>Company</th><th>Verdict</th><th class="n">Score</th><th class="n hs">P/E</th><th class="n">1Y</th><th class="n hs">Risk</th></tr></thead><tbody>
-     <tr class="hl"><td><b>${esc(d.n)}</b></td><td>${pill(d.rt)}</td><td class="n">${d.sc}</td><td class="n hs">${num(d.pe, 1)}</td><td class="n ${cls(d.y1)}">${pc(d.y1)}</td><td class="n hs">${d.vol ?? '–'}%</td></tr>
-     ${peers.map(p => `<tr style="cursor:pointer" data-go="s-${esc(p.t)}"><td>${esc(p.n)}</td><td>${pill(p.rt)}</td><td class="n">${p.sc}</td><td class="n hs">${num(p.pe, 1)}</td><td class="n ${cls(p.y1)}">${pc(p.y1)}</td><td class="n hs">${p.vol ?? '–'}%</td></tr>`).join('')}</tbody></table></div>
+     <tr class="hl"><td><b>${esc(d.n)}</b></td><td>${pill(d.rt)}</td><td class="n">${d.sc}</td><td class="n hs">${d.pe != null ? num(d.pe, 1) : '<span class="mut" title="Loss-making or no earnings">n/m</span>'}</td><td class="n ${cls(d.y1)}">${pc(d.y1)}</td><td class="n hs">${d.vol ?? '–'}%</td></tr>
+     ${peers.map(p => `<tr style="cursor:pointer" data-go="s-${esc(p.t)}"><td>${esc(p.n)}</td><td>${pill(p.rt)}</td><td class="n">${p.sc}</td><td class="n hs">${p.pe != null ? num(p.pe, 1) : '<span class="mut" title="Loss-making or no earnings">n/m</span>'}</td><td class="n ${cls(p.y1)}">${pc(p.y1)}</td><td class="n hs">${p.vol ?? '–'}%</td></tr>`).join('')}</tbody></table></div>
      ${bestPeer ? `<p class="callout sm" style="margin-top:10px"><b>Why ${esc(d.n)} and not ${esc(bestPeer.n)}?</b> ${(() => { const w = whyNot(r, bestPeer); return d.sc >= bestPeer.sc ? `${esc(d.n)} scores higher (${d.sc} vs ${bestPeer.sc})${w.length ? ': ' + esc(w.join('; ')) : ''}.` : `${esc(bestPeer.n)} actually scores higher (${bestPeer.sc} vs ${d.sc}). ${esc(d.n)} is ${esc(w.join('; ') || 'similar on most measures')}. <a href="#s-${esc(bestPeer.t)}">See ${esc(bestPeer.n)}</a>.`; })()}</p>` : ''}` : ''}
    </section>
-   <section class="card" id="j-m"><h2>How ${esc(d.n)} makes money</h2>
-    ${(d.earns || []).map(x => `<p style="margin:0 0 8px">${esc(x)}</p>`).join('') || '<p class="mut">Financial details not available.</p>'}
+   ${isFund(d) || (!(d.earns || []).length && !(d.annual || []).length) ? '' : `<section class="card" id="j-m"><h2>How ${esc(d.n)} makes money</h2>
+    ${(d.earns || []).map(x => `<p style="margin:0 0 8px">${esc(x)}</p>`).join('') || ''}
     ${(d.annual || []).length ? `<div class="fig sm" id="fin"></div><div class="row xs"><span style="color:var(--br);font-weight:700">■ Revenue</span><span style="color:#f59e0b;font-weight:700">■ Net income</span><span class="mut">${esc(d.ccy)}, by fiscal year</span></div>` : ''}
-   </section>
+   </section>`}
    <section class="card" id="j-e"><h2>Earnings reports</h2>${(() => {
-     const E = (d.earnings || []).filter(e => e.act != null).slice(0, 8), next = (d.earnings || []).filter(e => e.act == null && e.date >= D.meta.asof).slice(-1)[0];
+     const E = (d.earnings || []).filter(e => e.act != null && e.est != null).slice(0, 8), next = (d.earnings || []).filter(e => e.act == null && e.date >= D.meta.asof).slice(-1)[0];
      const beats = E.filter(e => e.surprise != null && e.surprise > 0).length;
-     const Q = (d.quarterly || []).slice(-5);
+     const Q = (d.quarterly || []).filter(q => q.revenue != null && q.net != null).slice(-5);
      return `${next || d.ed ? `<p class="callout sm" style="margin-top:0"><b>Next report:</b> ${esc(next?.date || d.ed)}${next?.est != null ? ` · analysts expect EPS of ${num(next.est, 2)}` : ''}. Prices often move sharply on the day.</p>` : ''}
-     ${E.length ? `<p class="sm">Beat analyst estimates in <b>${beats} of the last ${E.length}</b> reports.</p><div class="scroll"><table><thead><tr><th>Reported</th><th class="n">EPS estimate</th><th class="n">Actual</th><th class="n">Surprise</th><th></th></tr></thead><tbody>${E.map(e => `<tr><td>${esc(e.date)}</td><td class="n">${num(e.est, 2)}</td><td class="n">${num(e.act, 2)}</td><td class="n ${cls(e.surprise)}">${e.surprise != null ? pc(e.surprise, 1) : '–'}</td><td>${e.surprise == null ? '' : e.surprise > 0 ? '<span class="tag" style="color:var(--up)">Beat</span>' : '<span class="tag" style="color:var(--dn)">Miss</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm mut">Earnings history not available.</p>'}
-     ${Q.length ? `<h3 style="margin-top:12px">Last ${Q.length} quarters</h3><div class="scroll"><table><thead><tr><th>Quarter end</th><th class="n">Revenue</th><th class="n">Net income</th><th class="n hs">Margin</th><th class="n">EPS</th></tr></thead><tbody>${Q.map(q => `<tr><td>${esc(q.period)}</td><td class="n">${big(q.revenue)}</td><td class="n ${cls(q.net)}">${big(q.net)}</td><td class="n hs">${q.revenue && q.net != null ? (q.net / q.revenue * 100).toFixed(1) + '%' : '–'}</td><td class="n">${num(q.eps, 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+     ${E.length ? `<p class="sm">Beat analyst estimates in <b>${beats} of the last ${E.length}</b> reports.</p><div class="scroll"><table><thead><tr><th>Reported</th><th class="n">EPS estimate</th><th class="n">Actual</th><th class="n">Surprise</th><th></th></tr></thead><tbody>${E.map(e => `<tr><td>${esc(e.date)}</td><td class="n">${num(e.est, 2)}</td><td class="n">${num(e.act, 2)}</td><td class="n ${cls(e.surprise ?? (e.act - e.est))}">${pc(e.surprise ?? ((e.act - e.est) / Math.abs(e.est || 1) * 100), 1)}</td><td>${e.surprise == null ? '' : e.surprise > 0 ? '<span class="tag" style="color:var(--up)">Beat</span>' : '<span class="tag" style="color:var(--dn)">Miss</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+     ${Q.length ? `<h3 style="margin-top:12px">Last ${Q.length} quarters</h3><div class="scroll"><table><thead><tr><th>Quarter end</th><th class="n">Revenue</th><th class="n">Net income</th><th class="n hs">Margin</th><th class="n">EPS</th></tr></thead><tbody>${Q.map(q => `<tr><td>${esc(q.period)}</td><td class="n">${big(q.revenue)}</td><td class="n ${cls(q.net)}">${big(q.net)}</td><td class="n hs">${(q.net / q.revenue * 100).toFixed(1)}%</td><td class="n">${q.eps != null ? num(q.eps, 2) : num(q.net / ((d.info || {}).sharesOutstanding || NaN), 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
     })()}</section>
    <section class="card" id="j-n"><h2>News</h2>${(d.news || []).map(n => `<div class="li"><span><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>
   </div><div class="col">
@@ -721,6 +732,8 @@ ROUTES.s = async t => {
    <section class="card"><h2>Candlestick patterns</h2>${(d.patterns || []).length ? d.patterns.map(p => { const T = p.test || {}; return `<div class="li" style="align-items:start"><span><div class="nm">${p.dir === 'bull' ? '▲' : p.dir === 'bear' ? '▼' : '•'} ${esc(p.pattern)} <span class="xs mut">${esc(p.date)}</span></div><div class="sub">${esc(mT[p.pattern]?.[2] || '')}</div>${T.n ? `<div class="xs" style="margin-top:4px">Tested on ${T.n.toLocaleString()} past S&amp;P 500 cases: next 10 days ${pc((T.ex10 || 0) * 100, 2)} vs market, right ${((T.win10 || 0) * 100).toFixed(0)}% of the time. <b>${esc(T.verdict)}</b>.</div>` : ''}</span></div>`; }).join('') : '<p class="sm mut">No textbook pattern in the last 5 sessions.</p>'}<p class="xs mut">Patterns are shown for learning. Most have little proven edge, so they carry no weight in the verdict. <a href="#lab">See the test</a>.</p></section>
   </div></div>`;
   $$('.jump a').forEach(a => a.onclick = () => document.getElementById(a.dataset.j)?.scrollIntoView({behavior: 'smooth', block: 'start'}));
+  hideEmpty(main);
+  $$('.jump a').forEach(l => { if (!document.getElementById(l.dataset.j)) l.remove(); });
   sideNav($('.jump'));
   // daily candles, or intraday bars (5-minute for 1D, 15-minute for 5D, hourly for 1M) captured at the last update
   const I = d.intra || {};
@@ -793,19 +806,23 @@ function optionsHTML(d, r) {
   const pl = plan(r), bull = r.rt.includes('Buy'), bear = r.rt.includes('Sell');
   const want = bull ? 'C' : bear ? 'P' : null, wantK = want === 'C' ? Ks.find(k => k >= S * 1.03) ?? Ks[Ks.length - 1] : want === 'P' ? [...Ks].reverse().find(k => k <= S * 0.97) ?? Ks[0] : null;
   const wantRow = want ? by(want === 'C' ? E.calls : E.puts, wantK) : null;
-  const cell = (x, ty) => { if (!x) return '<td class="n mut">–</td><td class="n mut">–</td><td class="n hs mut">–</td><td class="n hs mut">–</td>';
-    const ask = x[2] || x[3]; return `<td class="n">${num(x[1], 2)}</td><td class="n"><button class="optbtn" data-opt="${esc(d.t)}|${ty}|${x[0]}|${E.d}|${ask}|${x[4] || (d.vol || 30) / 100}" ${ask ? '' : 'disabled'}>${num(ask, 2)}</button></td><td class="n hs">${x[4] ? (x[4] * 100).toFixed(0) + '%' : '–'}</td><td class="n hs">${x[5] != null ? big(x[5]) : '–'}</td>`; };
+  if (C.est) {
+    const pcell = (x, ty) => x ? `<td class="n"><button class="optbtn" data-opt="${esc(d.t)}|${ty}|${x[0]}|${E.d}|${x[2]}|${x[4]}">${num(x[2], 2)}</button></td>` : '<td></td>';
+    var table = `<table class="chain"><thead><tr><th class="n up">Call price</th><th class="n">Strike</th><th class="n dn">Put price</th></tr></thead><tbody>${Ks.map(K => `<tr class="${K === atm ? 'hl' : ''}">${pcell(by(E.calls, K), 'C').replace('<td class="n', `<td class="n${K < S ? ' itm' : ''}`)}<td class="n strike"><b>${num(K, 2)}</b></td>${pcell(by(E.puts, K), 'P').replace('<td class="n', `<td class="n${K > S ? ' itm' : ''}`)}</tr>`).join('')}</tbody></table>`;
+  }
+  const cell = (x, ty) => { if (!x) return '<td></td><td></td><td class="hs"></td><td class="hs"></td>';
+    const ask = x[2] || x[3]; return `<td class="n">${x[1] != null ? num(x[1], 2) : ''}</td><td class="n"><button class="optbtn" data-opt="${esc(d.t)}|${ty}|${x[0]}|${E.d}|${ask}|${x[4] || (d.vol || 30) / 100}" ${ask ? '' : 'disabled'}>${num(ask, 2)}</button></td><td class="n hs">${x[4] ? (x[4] * 100).toFixed(0) + '%' : ''}</td><td class="n hs">${x[5] != null ? big(x[5]) : ''}</td>`; };
   return `<h2>Options ${C.est ? '<span class="tag">estimated prices</span>' : `<span class="tag">listed chain · ${esc(ago(C.asof))}</span>`}</h2>
    <div class="kv" style="margin-bottom:10px">
-    <div><div class="k">Expected move by ${esc(E.d)}</div><div class="val">${move ? '±' + move.toFixed(1) + '%' : '–'}</div></div>
+    ${move ? `<div><div class="k">Expected move by ${esc(E.d)}</div><div class="val">±${move.toFixed(1)}%</div></div>` : ''}
     <div><div class="k">Implied vs actual volatility</div><div class="val">${ivA ? ivA.toFixed(0) + '%' : '–'} vs ${hv ?? '–'}%</div></div>
     ${!C.est ? `<div><div class="k">Put / call ratio (open interest)</div><div class="val ${pcr > 1.2 ? 'dn' : pcr < 0.7 ? 'up' : ''}">${pcr ? num(pcr, 2) : '–'}</div></div>` : ''}</div>
    <p class="sm" style="margin:0 0 8px">${move ? `Option prices imply ${esc(d.n)} will move about ±${move.toFixed(1)}% (to roughly ${px(S * (1 - move / 100), d.ccy)}–${px(S * (1 + move / 100), d.ccy)}) by ${esc(E.d)}. ` : ''}${ivA && hv ? (ivA > hv * 1.2 ? 'Options are pricey vs how much the stock really moves, which favours selling premium (e.g. covered calls) over buying it. ' : ivA < hv * 0.85 ? 'Options are cheap vs how much the stock really moves, which favours buying calls or puts. ' : 'Options are fairly priced vs the stock’s real swings. ') : ''}${!C.est && pcr ? (pcr > 1.2 ? 'More puts than calls are open: traders are hedging or betting on a fall.' : pcr < 0.7 ? 'Far more calls than puts are open: traders lean bullish.' : '') : ''}</p>
    ${wantRow ? `<p class="callout sm"><b>My play:</b> ${esc(pl?.opt || '')} Closest contract here: <b>${E.d} ${wantK} ${want === 'C' ? 'call' : 'put'}</b> at about ${num(wantRow[2] || wantRow[3], 2)} per share (${usd((wantRow[2] || wantRow[3]) * 100)} per contract). Max loss is what you pay. <button class="buy optbtn" data-opt="${esc(d.t)}|${want}|${wantK}|${E.d}|${wantRow[2] || wantRow[3]}|${wantRow[4] || (d.vol || 30) / 100}" style="min-height:36px">Practice this trade</button></p>` : '<p class="callout sm">Rated Hold: no strong directional options play. If you own it, selling a covered call above resistance earns income.</p>'}
    <div class="seg" id="oexp" style="margin:6px 0">${C.exp.map((e, i) => `<button data-i="${i}" aria-pressed="${e.d === E.d}">${esc(e.d.slice(5))}</button>`).join('')}</div>
-   <div class="scroll"><table class="chain"><thead><tr><th colspan="4" class="up" style="text-align:center">Calls</th><th></th><th colspan="4" class="dn" style="text-align:center">Puts</th></tr>
+   <div class="scroll">${C.est ? table : `<table class="chain"><thead><tr><th colspan="4" class="up" style="text-align:center">Calls</th><th></th><th colspan="4" class="dn" style="text-align:center">Puts</th></tr>
     <tr><th class="n">Bid</th><th class="n">Ask</th><th class="n hs">IV</th><th class="n hs">Open int.</th><th class="n">Strike</th><th class="n">Bid</th><th class="n">Ask</th><th class="n hs">IV</th><th class="n hs">Open int.</th></tr></thead>
-    <tbody>${Ks.map(K => `<tr class="${K === atm ? 'hl' : ''}">${cell(by(E.calls, K), 'C').replace(/<td class="n/g, `<td class="n${K < S ? ' itm' : ''}`)}<td class="n strike"><b>${num(K, 2)}</b></td>${cell(by(E.puts, K), 'P').replace(/<td class="n/g, `<td class="n${K > S ? ' itm' : ''}`)}</tr>`).join('')}</tbody></table></div>
+    <tbody>${Ks.map(K => `<tr class="${K === atm ? 'hl' : ''}">${cell(by(E.calls, K), 'C').replace(/<td class="n/g, `<td class="n${K < S ? ' itm' : ''}`)}<td class="n strike"><b>${num(K, 2)}</b></td>${cell(by(E.puts, K), 'P').replace(/<td class="n/g, `<td class="n${K > S ? ' itm' : ''}`)}</tr>`).join('')}</tbody></table>`}</div>
    <p class="xs mut" style="margin:6px 0 0">${C.est ? 'This stock isn’t in our live options feed, so prices are Black-Scholes estimates from its own volatility. Real quotes will differ. ' : 'Quotes from Yahoo Finance at the last update, not live. '}Tap an ask price to practice buying that contract with your simulator cash. One contract = 100 shares. Shaded cells are in the money.</p>`;
 }
 function optTicket(t, type, K, exp, ask, iv) {
