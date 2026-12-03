@@ -26,16 +26,18 @@
   async function push() {
     if (!A.user || !A.username) return;
     const {error} = await sb.from('portfolios').upsert({user_id: A.user.id, username: A.username, ...localRow(), updated_at: new Date().toISOString()}, {onConflict: 'user_id'});
-    if (error) console.warn('sync failed', error.message);
+    A.sync = error ? {ok: false, msg: error.message, at: new Date()} : {ok: true, at: new Date()};
+    if (error) { console.warn('sync failed', error.message); toast('Couldn\u2019t save to your account: ' + error.message); }
   }
   async function pull() {
     const {data, error} = await sb.from('portfolios').select('*').eq('user_id', A.user.id).maybeSingle();
-    if (error) { console.warn(error.message); return; }
+    if (error) { A.sync = {ok: false, msg: error.message, at: new Date()}; toast('Couldn\u2019t load your saved data: ' + error.message); return; }
+    A.sync = {ok: true, at: new Date()};
     if (!data) {                                  // first sign-in: create the row from what's on this device
       const name = A.user.user_metadata?.username;
       if (!name || !USER_RE.test(name)) { A.needName = true; return; }
       const {error: e2} = await sb.from('portfolios').insert({user_id: A.user.id, username: name, ...localRow()});
-      if (e2) { A.needName = true; return; }
+      if (e2) { if (e2.code === '23505') A.needName = true; else { A.sync = {ok: false, msg: e2.message, at: new Date()}; toast('Couldn\u2019t create your saved space: ' + e2.message); } return; }
       A.username = name; return;
     }
     A.username = data.username;
@@ -87,6 +89,7 @@
       const W = store.get('id_watch', []), S = store.get('id_sim_me', null);
       const pos = S && S.pos ? Object.keys(S.pos).length : 0;
       main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolio and profile sync to any device you sign in on.</p>
+       <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
        <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
        <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
        <section class="card" style="margin-top:12px"><h2>Security</h2>
@@ -97,6 +100,7 @@
         if (!pwOk(p)) return msg('Use at least 10 characters with a letter and a number.', 1); if (p !== val('p2')) return msg("Passwords don't match.", 1);
         busy(e.target, 1); const {error} = await sb.auth.updateUser({password: p}); busy(e.target, 0); error ? msg(error.message, 1) : (msg('Password changed.'), e.target.reset()); };
       document.getElementById('so').onclick = signOut;
+      document.getElementById('syncnow').onclick = async () => { await push(); ROUTES.account(); };
       document.getElementById('del').onclick = async () => { if (!confirm('Delete your saved favourites, portfolio and profile from the server? This cannot be undone.')) return;
         await sb.from('portfolios').delete().eq('user_id', A.user.id); await signOut(); };
       return;

@@ -24,6 +24,9 @@ create policy "insert own" on public.portfolios for insert to authenticated with
 create policy "update own" on public.portfolios for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 create policy "delete own" on public.portfolios for delete to authenticated using (auth.uid() = user_id);
 revoke all on public.portfolios from anon;
+-- newer Supabase projects don't grant table access to signed-in users by default: grant exactly what the app needs
+grant select, insert, update, delete on table public.portfolios to authenticated;
+revoke truncate, references, trigger on table public.portfolios from authenticated;
 
 -- Lets the sign-up form check if a username is free, without exposing anyone's data.
 create or replace function public.username_available(name text)
