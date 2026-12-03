@@ -28,7 +28,7 @@
   let wantAuth = false;   // set when a guest chooses to sign in
 
   function lock(on) { document.body.classList.toggle('locked', on); if (gateEl) gateEl.hidden = !on; }
-  function setBtn() { if (!btn) return; btn.hidden = !ON || !['in', 'guest'].includes(A.stage); btn.textContent = A.stage === 'in' ? (A.username || 'Account') : 'Sign in'; btn.classList.toggle('in', A.stage === 'in'); }
+  function setBtn() { if (!btn) return; btn.hidden = !ON || !['in', 'guest'].includes(A.stage); btn.textContent = A.stage === 'in' ? (A.username || 'Account') : 'Sign in'; btn.classList.toggle('in', A.stage === 'in'); const so = document.getElementById('hso'); if (so) { so.hidden = A.stage !== 'in'; so.onclick = () => { if (confirm('Sign out of Invest Desk on this device?')) signOut(); }; } }
   if (!ON) lock(false);
 
   // ---- sync: every change to a synced key is pushed (debounced) to the person's own row
@@ -185,6 +185,8 @@
     }
   }
 
+  ROUTES.signout = () => { signOut(); };
+
   // ---- my account
   ROUTES.account = arg => {
     const main = document.getElementById('main');
@@ -206,15 +208,16 @@
     const pos = S && S.pos ? Object.keys(S.pos).length : 0;
     main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolios and profile sync to any device you sign in on.</p>
      <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
-     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Create a personal invite link for each person you want to let in, see who has joined, and remove access.</p><a href="#admin"><button class="buy">Manage invites and people</button></a></section>' : ''}
+     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Create share links, switch them off, and manage who has an account.</p><a href="#admin"><button class="buy">Share links and people</button></a></section>' : ''}
      <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
      <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
      <section class="card" style="margin-top:12px"><h2>Security</h2>
       <p class="sm"><span class="up">✓</span> Two-step sign-in is on. Every sign-in needs your password and a 6-digit code.</p>
-      <div id="factors" class="sm mut">Loading your authenticators…</div>
-      <div class="row" style="gap:6px;margin:8px 0 14px"><button class="ghost" id="addf">Add a backup authenticator</button><button class="ghost" id="soall">Sign out on all devices</button></div>
+      <details style="margin:4px 0 12px"><summary class="sm" style="cursor:pointer;color:var(--br)">Optional: backup authenticator (in case you lose your phone)</summary>
+        <div id="factors" class="sm mut" style="margin-top:8px">Loading your authenticators…</div>
+        <div class="row" style="gap:6px;margin:8px 0 0"><button class="ghost" id="addf">Add a backup authenticator</button></div></details>
       <form id="fc" class="aform" style="max-width:440px"><label>New password<input id="p1" type="password" autocomplete="new-password"></label><label>Confirm<input id="p2" type="password" autocomplete="new-password"></label><button class="ghost">Change password</button><p id="amsg"></p></form>
-      <div class="row" style="margin-top:10px"><button class="sell" id="so">Sign out</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
+      <div class="row" style="margin-top:10px;gap:6px"><button class="sell" id="so">Sign out</button><button class="ghost" id="soall">Sign out on all devices</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
     main.querySelectorAll('[data-unwatch]').forEach(b => b.onclick = () => { store.set('id_watch', store.get('id_watch', []).filter(x => x !== b.dataset.unwatch)); ROUTES.account(); });
     document.getElementById('fc').onsubmit = async e => { e.preventDefault(); const p = val('p1');
       if (!pwOk(p)) return msg('Use at least 10 characters with a letter and a number.', 1); if (p !== val('p2')) return msg("Passwords don't match.", 1);
