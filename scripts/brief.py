@@ -94,7 +94,8 @@ def make(scr, board, sectors, feed, rep):
     top_mv = big.reindex(big["d1"].abs().sort_values(ascending=False).index).head(1)
     hl = f"{regime} market"
     if sp:
-        hl = f"{'Stocks up' if (sp['d1'] or 0) > 0 else 'Stocks down'} {abs(sp['d1'] or 0):.1f}%"
+        d_ = sp['d1'] or 0
+        hl = "US stocks flat" if abs(d_) < 0.05 else f"{'Stocks up' if d_ > 0 else 'Stocks down'} {abs(d_):.1f}%"
         if len(top_mv):
             r0 = top_mv.iloc[0]
             hl += f"; {r0['n']} {'jumps' if r0['d1'] > 0 else 'drops'} {abs(r0['d1']):.1f}%"

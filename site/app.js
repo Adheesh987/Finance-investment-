@@ -3,6 +3,7 @@
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const main = $('#main');
+if (window.top !== window.self) { try { window.top.location = window.self.location.href; } catch { document.documentElement.innerHTML = ''; } }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const url = u => /^https?:\/\//.test(u || '') ? esc(u) : '#';
 const store = {get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
@@ -597,9 +598,9 @@ function callOf(d, r, x) {
   const sw = d.vol ? d.vol / 2 : null;              // ~1 typical 3-month swing, in %
   const mid = d.px * (1 + exp / 100), lo = sw ? d.px * (1 + (exp - sw) / 100) : null, hi = sw ? d.px * (1 + (exp + sw) / 100) : null;
   const action = {'Strong Buy': 'Buy', 'Buy': 'Buy', 'Hold': 'Hold', 'Sell': 'Sell', 'Strong Sell': 'Sell / avoid'}[d.rt];
-  const why = pros.slice(0, 2).map(f => f[1].replace(/\.$/, '').replace(/^It (is|trades|swings)/, m => m.toLowerCase())).map(s => s.charAt(0).toLowerCase() + s.slice(1));
+  const why = pros.slice(0, 2).map(f => esc(f[1]).replace(/\.$/, '').replace(/^It (is|trades|swings)/, m => m.toLowerCase())).map(s => s.charAt(0).toLowerCase() + s.slice(1));
   const outlook = Math.abs(exp) < 0.5 ? `move roughly in line with ${idxN}` : `${exp > 0 ? 'beat' : 'lag'} ${idxN} by about ${Math.abs(exp).toFixed(1)}%`;
-  const low = f => f[1].replace(/\.$/, '').replace(/^\w/, m => m.toLowerCase());
+  const low = f => esc(f[1]).replace(/\.$/, '').replace(/^\w/, m => m.toLowerCase());
   const head = dir || !cons.length || !pros.length ? `<b>${action}.</b> ${why.length ? `Because ${why.join(', and ')}, ` : ''}I expect it to ${outlook} over the next 3 months.`
     : `<b>Hold.</b> The good: ${low(pros[0])}. The bad: ${low(cons.find(f => f[0] < 0) || cons[0])}. These cancel out, so I expect it to ${outlook} over the next 3 months.`;
   const p = plan(r), todo = [];

@@ -253,3 +253,17 @@ tr.cashrow td{border-top:1px solid var(--br)}
 .hcards{display:none}.hcard{border-bottom:1px solid var(--ln);padding:10px 0}.hcard .nm{font-weight:700}
 @media(max-width:700px){.hcards{display:block}.htable{display:none}}
 @media(max-width:600px){.kv[style*="repeat(4"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+/* small phones (320-380px): bottom bar fits six tabs, rows wrap instead of spilling */
+.btab a{flex:1 1 0;min-width:0;padding:5px 2px}
+@media(max-width:380px){.btab a{font-size:10px}.btab svg{width:21px;height:21px}
+ .v{font-size:11.5px;padding:2px 7px}
+ .li{flex-wrap:wrap}.li>.r,.li>span:last-child{margin-left:auto}
+ .quote{grid-template-columns:minmax(0,1fr) auto!important}.quote .spk{display:none}
+ .big{font-size:26px}
+ .kv{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ .side a,.side button{font-size:10.5px;padding:6px 5px}
+ .withside{grid-template-columns:74px minmax(0,1fr)}}
+.li{min-width:0}.li>span:first-child{min-width:0}
+.li>*{min-width:0}.li .sub{white-space:normal}
+@media(max-width:600px){.tag{white-space:normal;max-width:100%}.row{flex-wrap:wrap}.li a.tag{white-space:normal}}
+@media(max-width:380px){.idea .row.between{flex-wrap:wrap!important}.idea .r{text-align:left}}
