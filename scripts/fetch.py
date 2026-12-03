@@ -248,6 +248,15 @@ def get_universe():
         if s.endswith(".SZ"):
             add(s, n, "China A leaders")
 
+    lst = full_listings()
+    if len(lst) > 3000:
+        for t, n in lst.items():
+            add(t, n, "Listed")
+    else:
+        for t, d in (jload(cache, {}) or {}).items():      # listing sources down: keep the previous full list
+            if "Listed" in d.get("idx", []) and t not in uni:
+                uni[t] = d
+
     prev = jload(cache, {})
     if not ok and prev:
         # keep previous memberships for indices we failed to refresh
@@ -258,12 +267,122 @@ def get_universe():
     return uni
 
 
+# ---------------------------------------------------------------- every listed stock, from the exchanges' own lists
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
+JUNK = re.compile(r"warrant|\bunits?\b|\bright(s)?\b|preferred|\bnotes?\b|debenture|subordinated|%|depositary shares? represent.*preferred|"
+                  r"trust preferred|\bbonds?\b|\betn\b|exchange.traded|acquisition corp|capital trust", re.I)
+
+
+def full_listings():
+    """Every common stock / REIT on NYSE+Nasdaq, SGX, HKEX main board, Tokyo (Prime/Standard/Growth) and Shanghai+Shenzhen."""
+    out = {}
+    try:   # US: Nasdaq Trader symbol directory covers Nasdaq, NYSE, NYSE American, Arca, Cboe
+        for url, sym_col in (("https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt", "Symbol"),
+                             ("https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt", "ACT Symbol")):
+            df = pd.read_csv(StringIO(requests.get(url, headers=UA, timeout=40).text), sep="|")
+            df = df[df[sym_col].notna() & ~df[sym_col].astype(str).str.contains("File Creation")]
+            df = df[(df.get("ETF", "N") == "N") & (df.get("Test Issue", "N") == "N")]
+            for _, r in df.iterrows():
+                sym, name = str(r[sym_col]).strip(), str(r["Security Name"])
+                if not re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", sym) or JUNK.search(name):
+                    continue
+                out[sym.replace(".", "-")] = re.sub(r"\s*-\s*(Common Stock|Class [A-C] Common Stock|Ordinary Shares?|American Depositary Shares?).*$", "", name).strip()
+        log("US listed:", sum(1 for t in out if "." not in t))
+    except Exception as e:
+        log("WARN US listing failed", e)
+    try:   # Hong Kong: HKEX list of securities
+        import io
+        x = requests.get("https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx", headers=UA, timeout=60).content
+        df = pd.read_excel(io.BytesIO(x), skiprows=2)
+        df = df[((df["Category"] == "Equity") & df["Sub-Category"].astype(str).str.contains("Main Board")) | (df["Category"] == "Real Estate Investment Trusts")]
+        for _, r in df.iterrows():
+            out[str(int(r["Stock Code"])).zfill(4) + ".HK"] = str(r["Name of Securities"]).title()
+        log("HK listed:", sum(1 for t in out if t.endswith(".HK")))
+    except Exception as e:
+        log("WARN HK listing failed", e)
+    try:   # Japan: JPX listed companies (English)
+        import io
+        x = requests.get("https://www.jpx.co.jp/english/markets/statistics-equities/misc/tvdivq0000001vg2-att/data_e.xlsx", headers=UA, timeout=60).content
+        df = pd.read_excel(io.BytesIO(x))
+        sec = df["Section/Products"].astype(str)
+        df = df[sec.str.contains("Prime|Standard|Growth|REIT") & ~sec.str.contains("Foreign|PRO")]
+        for _, r in df.iterrows():
+            out[str(r["Local Code"]).strip() + ".T"] = str(r["Name (English)"]).title()
+        log("JP listed:", sum(1 for t in out if t.endswith(".T")))
+    except Exception as e:
+        log("WARN JP listing failed", e)
+    try:   # China A-shares (Shanghai + Shenzhen), ranked by today's turnover
+        n0 = len(out)
+        for page in range(1, 70):
+            j = requests.get("https://push2.eastmoney.com/api/qt/clist/get", headers=UA, timeout=30, params={
+                "pn": page, "pz": 100, "po": 1, "np": 1, "fltt": 2, "invt": 2, "fid": "f6",
+                "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23", "fields": "f12,f14,f6"}).json()
+            rows = ((j or {}).get("data") or {}).get("diff") or []
+            if not rows:
+                break
+            for r in rows:
+                c = str(r.get("f12", ""))
+                sfx = ".SS" if c.startswith(("60", "68")) else ".SZ" if c.startswith(("00", "30")) else None
+                if sfx and (r.get("f6") or 0) not in ("-",):
+                    out[c + sfx] = r.get("f14") or c
+            time.sleep(0.2)
+        log("CN listed:", len(out) - n0)
+    except Exception as e:
+        log("WARN CN listing failed", e)
+    try:   # Singapore: SGX securities feed
+        P = requests.get("https://api.sgx.com/securities/v1.1?excludetypes=bonds", headers=UA, timeout=30).json()["data"]["prices"]
+        for p in P:
+            if p.get("nc") and p.get("type") in ("stocks", "reits", "businesstrusts"):
+                out[p["nc"] + ".SI"] = p.get("n")
+        log("SG listed:", sum(1 for t in out if t.endswith(".SI")))
+    except Exception as e:
+        log("WARN SG listing failed", e)
+    return out
+
+
 # ---------------------------------------------------------------- prices
 def download_prices(tickers, period="5y"):
-    """Adjusted close and volume panels (dates x tickers)."""
+    """Adjusted close and volume panels (dates x tickers). Tickers already cached only fetch the last month and are
+    merged in; new tickers get the full period. A full refresh happens weekly to pick up split/dividend adjustments."""
+    import yfinance as yf
+    path = os.path.join(CACHE, "ohlcv.pkl")
+    tickers = list(dict.fromkeys(tickers))
+    old = pd.read_pickle(path) if os.path.exists(path) else None
+    fresh_week = old is not None and time.time() - os.path.getmtime(path + ".full") < 6 * 86400 if os.path.exists(path + ".full") else False
+    if old is not None and fresh_week:
+        have = set(old["close"].columns[old["close"].iloc[-40:].notna().any()])
+        recent = [t for t in tickers if t in have]
+        new = [t for t in tickers if t not in have]
+        log(f"prices: {len(recent)} incremental, {len(new)} new")
+        a = _dl(recent, "1mo") if recent else {}
+        b = _dl(new, period) if new else {}
+        out = {}
+        for k in ("close", "volume", "open", "high", "low"):
+            parts = [x[k] for x in (a, b) if x and k in x and not x[k].empty]
+            upd = pd.concat(parts, axis=1) if parts else pd.DataFrame()
+            upd = upd.loc[:, ~upd.columns.duplicated()]
+            base = old[k].reindex(columns=sorted(set(old[k].columns) | set(upd.columns)))
+            base = base.reindex(base.index.union(upd.index))
+            base.update(upd)
+            out[k] = base.loc[:, [c for c in base.columns if c in set(tickers)]].sort_index()
+            cutoff = out[k].index.max() - pd.Timedelta(days=760)
+            out[k] = out[k].loc[out[k].index >= cutoff]
+        if len(out["close"].columns) > 10:
+            pd.to_pickle(out, path)
+        return out
+    out = _dl(tickers, period)
+    if len(out["close"].columns) > 10:
+        pd.to_pickle(out, path)
+        open(path + ".full", "w").write(str(time.time()))
+    elif os.path.exists(path):
+        log("WARN price download failed, using cached panel")
+        out = pd.read_pickle(path)
+    return out
+
+
+def _dl(tickers, period):
     import yfinance as yf
     closes, vols, opens, highs, lows = [], [], [], [], []
-    tickers = list(dict.fromkeys(tickers))
     for i in range(0, len(tickers), 80):
         chunk = tickers[i:i + 80]
         for attempt in range(3):
@@ -280,21 +399,15 @@ def download_prices(tickers, period="5y"):
             df.columns = pd.MultiIndex.from_product([[chunk[0]], df.columns])
         for lst, fld in ((closes, "Close"), (vols, "Volume"), (opens, "Open"), (highs, "High"), (lows, "Low")):
             lst.append(df.xs(fld, axis=1, level=1, drop_level=True))
-        log(f"prices {i + len(chunk)}/{len(tickers)}")
+        if (i // 80) % 10 == 0:
+            log(f"prices {i + len(chunk)}/{len(tickers)} ({period})")
     def cat(lst):
         if not lst:
             return pd.DataFrame()
         x = pd.concat(lst, axis=1)
         x.index = pd.to_datetime(x.index).tz_localize(None)
         return x.loc[:, ~x.columns.duplicated()].sort_index()
-    out = {k: cat(v) for k, v in (("close", closes), ("volume", vols), ("open", opens), ("high", highs), ("low", lows))}
-    path = os.path.join(CACHE, "ohlcv.pkl")
-    if len(out["close"].columns) > 10:
-        pd.to_pickle(out, path)
-    elif os.path.exists(path):
-        log("WARN price download failed, using cached panel")
-        out = pd.read_pickle(path)
-    return out
+    return {k: cat(v) for k, v in (("close", closes), ("volume", vols), ("open", opens), ("high", highs), ("low", lows))}
 
 
 # ---------------------------------------------------------------- fundamentals
@@ -392,7 +505,7 @@ def _news(tk):
     return out
 
 
-def fetch_one(t, need_fin):
+def fetch_one(t, need_fin, light=False):
     import yfinance as yf
     tk = yf.Ticker(t)
     rec = {"t": t}
@@ -421,6 +534,8 @@ def fetch_one(t, need_fin):
                 rec["divs"] = [{"year": int(y), "amt": float(v)} for y, v in yr.items()]
         except Exception:
             pass
+    if light:
+        return rec
     try:
         ed = tk.get_earnings_dates(limit=12)
         if ed is not None and len(ed):
@@ -446,18 +561,31 @@ def fetch_one(t, need_fin):
     return rec
 
 
-def fetch_fundamentals(tickers, workers=5, etfs=()):
-    """info every run, financial statements every few days (cached). ETFs have no statements."""
+def fetch_fundamentals(tickers, workers=5, etfs=(), light=False, ttl_days=0, cap=None, fin_cap=None):
+    """Deep tier (light=False): summary, news, earnings and analyst data every run, statements every few days.
+    Long tail (light=True): summary only, refreshed when older than ttl_days, at most `cap` per run (stalest first);
+    everything else is served from cache."""
     now = time.time()
     etfs = set(etfs)
     out = {}
     jobs = {}
+    olds = {t: jload(os.path.join(CACHE, "fund", t + ".json"), {}) for t in tickers}
+    todo = [t for t in tickers if not ttl_days or now - olds[t].get("info_ts", 0) > ttl_days * 86400]
+    if cap is not None:
+        todo = sorted(todo, key=lambda t: olds[t].get("info_ts", 0))[:cap]
+    for t in tickers:
+        if t not in todo:
+            out[t] = olds[t]
+    fin_left = [fin_cap if fin_cap is not None else 10 ** 9]
     with ThreadPoolExecutor(workers) as ex:
-        for t in tickers:
+        for t in todo:
             path = os.path.join(CACHE, "fund", t + ".json")
-            old = jload(path, {})
-            need_fin = t not in etfs and (now - old.get("fin_ts", 0) > 3 * 86400 or not old.get("annual"))
-            jobs[ex.submit(fetch_one, t, need_fin)] = (t, old, need_fin, path)
+            old = olds[t]
+            need_fin = not light and t not in etfs and (now - old.get("fin_ts", 0) > 3 * 86400 or not old.get("annual"))
+            if need_fin and not old.get("annual"):
+                need_fin = fin_left[0] > 0
+                fin_left[0] -= 1
+            jobs[ex.submit(fetch_one, t, need_fin, light)] = (t, old, need_fin, path)
         done = 0
         for f in as_completed(jobs):
             t, old, need_fin, path = jobs[f]
@@ -482,7 +610,7 @@ def fetch_fundamentals(tickers, workers=5, etfs=()):
             if done % 50 == 0:
                 log(f"fundamentals {done}/{len(tickers)}")
     # second, slower pass for tickers Yahoo refused (rate limits / "Invalid Crumb")
-    missing = [t for t in tickers if not (out.get(t) or {}).get("info", {}).get("marketCap") and t not in etfs]
+    missing = [t for t in todo if not (out.get(t) or {}).get("info", {}).get("marketCap") and t not in etfs][:400]
     stale = [t for t in missing if time.time() - (out.get(t) or {}).get("info_ts", 0) > 3600]
     log(f"retrying {len(missing)} tickers with missing summary data")
     import yfinance as yf

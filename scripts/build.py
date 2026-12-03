@@ -212,6 +212,48 @@ def how_it_earns(name, info, ann):
     return L
 
 
+# ------------------------------------------------------------------ 2b. which listed stocks to cover, and how deeply
+LIQ_MIN = {"US": 250_000, "JP": 150_000, "HK": 100_000, "CN": 400_000, "SG": 5_000}          # US$ traded per day (60-day average)
+CAP = {"US": 4000, "JP": 2600, "HK": 1500, "CN": 3200, "SG": 700}                              # most-traded names kept per market
+DEEP = {"US": 1300, "JP": 700, "HK": 450, "CN": 700, "SG": 300}                                # full analysis tier per market
+
+
+def tier_universe(uni, px):
+    """Keep every listed stock that actually trades (by 60-day average traded value in US$), up to a cap per market.
+    Index members, popular names, ETFs, funds and REIT lists are always kept and always get the full analysis.
+    Returns (universe, deep_set)."""
+    close, vol = px["close"], px["volume"]
+    fx = {"USD": 1.0}
+    for ccy, sym in FX.items():
+        if sym in close.columns and close[sym].dropna().size:
+            fx[ccy] = float(close[sym].dropna().iloc[-1])
+    dv = {}
+    for t in uni:
+        if t in close.columns and t in vol.columns:
+            v = (close[t] * vol[t]).iloc[-60:].mean()
+            if pd.notna(v):
+                dv[t] = float(v) / fx.get(REGIONS[region_of(t)][1], 1.0)
+    core = {t for t, u in uni.items() if set(u.get("idx", [])) - {"Listed"} or u.get("etf") or u.get("fund")}
+    keep, deep = set(), set()
+    for reg in REGIONS:
+        cands = [t for t in uni if region_of(t) == reg and t not in core and dv.get(t, 0) >= LIQ_MIN[reg]
+                 and t in close.columns and close[t].notna().sum() >= 60]
+        cands.sort(key=lambda t: -dv[t])
+        keep |= set(cands[:CAP[reg]])
+        deep |= set(cands[:max(0, DEEP[reg] - sum(1 for c in core if region_of(c) == reg))])
+    core = {t for t in core if t in close.columns and close[t].notna().sum() >= 20}
+    out = {t: uni[t] for t in uni if t in core or t in keep}
+    EXCH = {"US": "NYSE / Nasdaq", "SG": "SGX", "JP": "Tokyo SE", "HK": "HKEX", "CN": "Shanghai / Shenzhen"}
+    for t, u in out.items():
+        if "Listed" in u.get("idx", []):
+            u["idx"] = [EXCH[region_of(t)] if i == "Listed" else i for i in u["idx"]]
+    deep |= core
+    for reg in REGIONS:
+        log(f"universe {reg}: {sum(1 for t in out if region_of(t) == reg)} covered, {sum(1 for t in deep if region_of(t) == reg)} with full analysis")
+    jsave(os.path.join(CACHE, "deep.json"), sorted(deep))
+    return out, deep
+
+
 # ------------------------------------------------------------------ 3. main
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -224,6 +266,8 @@ def main():
     px = fetch.download_prices(list(uni) + macro_syms, period="2y") if not OFFLINE else pd.read_pickle(os.path.join(CACHE, "ohlcv.pkl"))
     close = px["close"]
     log("prices", close.shape)
+    uni, deep = tier_universe(uni, px)
+    close = px["close"] = px["close"].loc[:, [c for c in px["close"].columns if c in uni or c in macro_syms]]
 
     # final model fit on history, score today's cross-section in every region
     X, raw = live_features(px, uni)
@@ -240,8 +284,13 @@ def main():
     cal = rep.get("calibration", [])
 
     # fundamentals
-    funds = fetch.fetch_fundamentals(list(uni), etfs=[t for t, u in uni.items() if u.get("etf") or u.get("fund")]) if not OFFLINE else {
-        t: jload(os.path.join(CACHE, "fund", t + ".json"), {}) for t in uni}
+    if not OFFLINE:
+        etf_l = [t for t, u in uni.items() if u.get("etf") or u.get("fund")]
+        funds = fetch.fetch_fundamentals(sorted(deep), etfs=etf_l, fin_cap=900)
+        tail = [t for t in uni if t not in deep]
+        funds.update(fetch.fetch_fundamentals(tail, etfs=etf_l, light=True, ttl_days=7, cap=1600, workers=6))
+    else:
+        funds = {t: jload(os.path.join(CACHE, "fund", t + ".json"), {}) for t in uni}
     for t, rec in funds.items():
         if rec and rec.get("earnings"):
             rec["earnings"] = [{"date": e.get("date"), "est": fscore._num(e.get("est")), "act": fscore._num(e.get("act")),
@@ -296,7 +345,7 @@ def main():
             import backup
             is_fund = {t for t, u in uni.items() if u.get("etf") or u.get("fund")}
             def _info(t): return ((funds.get(t) or {}).get("info") or {})
-            gaps = [t for t in uni if t not in is_fund and (not _info(t).get("marketCap") or not _info(t).get("sector")
+            gaps = [t for t in uni if t not in is_fund and t in deep and (not _info(t).get("marketCap") or not _info(t).get("sector")
                                                             or not _info(t).get("longBusinessSummary")
                                                             or (_info(t).get("trailingPE") is None and _info(t).get("trailingEps", 1) > 0))]
             have = sorted(t for t in uni if t not in is_fund and t not in gaps)
@@ -352,7 +401,7 @@ def main():
                     except Exception:
                         return False
                 lst = rec.get("news") or []
-                if (len(lst) >= 3 and any(_recent(n) for n in lst)) or fresh >= 260 or t in is_fund:
+                if (len(lst) >= 3 and any(_recent(n) for n in lst)) or fresh >= 260 or t in is_fund or t not in deep:
                     continue
                 nm = (rec.get("info") or {}).get("longName") or u.get("name") or ""
                 items, new = backup.google_news(t, nm, region_of(t))
@@ -604,7 +653,7 @@ def main():
     intra, chains = {}, {}
     if not OFFLINE:
         try:
-            intra = fetch.download_intraday(list(uni))
+            intra = fetch.download_intraday(sorted(deep))
         except Exception as e:
             log("intraday failed", e)
         oc = fetch.jload(os.path.join(fetch.CACHE, "options.json"), {}) or {}
@@ -645,8 +694,9 @@ def main():
         # full detail
         o_, h_, l_, v_ = (px[k][t].reindex(s.index) if t in px[k] else None for k in ("open", "high", "low", "volume"))
         ohlc = []
-        for i, d in enumerate(s.index[-520:]):
-            j = len(s) - min(520, len(s)) + i
+        nbar = 520 if t in deep else 260          # long-tail pages keep one year of daily bars to stay light
+        for i, d in enumerate(s.index[-nbar:]):
+            j = len(s) - min(nbar, len(s)) + i
             ohlc.append([str(d.date()), r2(o_.iloc[j], 4) if o_ is not None else None, r2(h_.iloc[j], 4) if h_ is not None else None,
                          r2(l_.iloc[j], 4) if l_ is not None else None, r2(s.iloc[j], 4),
                          int(v_.iloc[j]) if v_ is not None and pd.notna(v_.iloc[j]) else 0])
