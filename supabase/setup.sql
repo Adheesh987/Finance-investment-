@@ -39,3 +39,11 @@ grant execute on function public.username_available(text) to anon, authenticated
 
 -- Case-insensitive uniqueness for usernames.
 create unique index if not exists portfolios_username_lower on public.portfolios (lower(username));
+
+
+-- ---------------------------------------------------------------------------------------------
+-- Invite-only access and mandatory two-step sign-in (applied 2026-12-03 via migration
+-- "invite_only_access_and_mfa"): see that migration in Supabase for the full definitions:
+--   public.invites (personal one-time links), public.members (who has access, owner/member),
+--   is_member(), is_owner(), mfa_ok(), check_invite(code), trigger invite_required on auth.users,
+--   and portfolio policies that require an active member with an aal2 (authenticator) session.

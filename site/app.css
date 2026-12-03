@@ -267,3 +267,10 @@ tr.cashrow td{border-top:1px solid var(--br)}
 .li>*{min-width:0}.li .sub{white-space:normal}
 @media(max-width:600px){.tag{white-space:normal;max-width:100%}.row{flex-wrap:wrap}.li a.tag{white-space:normal}}
 @media(max-width:380px){.idea .row.between{flex-wrap:wrap!important}.idea .r{text-align:left}}
+
+/* private site: everything stays hidden until the visitor has signed in with two-step verification */
+#gate{display:none}
+body.locked>*:not(#gate):not(#toast){display:none!important}
+body.locked #gate{display:flex;min-height:100vh;align-items:flex-start;justify-content:center;padding:8vh 16px 40px}
+.gatebox{width:100%;max-width:420px;background:var(--card);border:1px solid var(--ln);border-top:3px solid var(--br);border-radius:var(--rad);padding:22px}
+.gatebox h1{font-size:24px;margin:0 0 8px}.gatebox .logo{color:var(--br);font-weight:700;font-size:18px}

@@ -1,43 +1,50 @@
-/* Invest Desk accounts: sign up / sign in with email + password (Supabase Auth),
-   and sync each person's favourites, simulator portfolio and profile to their own private row. */
+/* Invest Desk accounts: private, invite-only access with two-step sign-in.
+   - The site stays locked until someone signs in with an account created from a personal invite link.
+   - Every account must use an authenticator app (TOTP) code at sign-in; the database refuses data without it.
+   - Each person's favourites, simulator portfolios and profile sync to their own private row. */
 (() => {
   const {store, ROUTES, esc, pill, toast} = window.IDK, route = window.IDK.route;
   const CFG = window.ID_CONFIG || {}, ON = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
   const KEYS = {id_watch: 'watch', id_profile: 'profile', id_cmp: 'compare'};
   const SIMK = ['id_sim', 'id_sim_me'];   // both simulator accounts travel together in the 'sim' column
-  const btn = document.getElementById('acct');
+  const btn = document.getElementById('acct'), gateEl = document.getElementById('gate');
   const sb = ON ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce'}}) : null;
-  const A = window.ACCT = {on: ON, user: null, username: null, needName: false};
+  const A = window.ACCT = {on: ON, user: null, username: null, owner: false, stage: 'loading'};
   const site = location.origin + location.pathname;
   const USER_RE = /^[A-Za-z0-9_]{3,20}$/;
   const pwOk = p => p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
+  const val = id => (document.getElementById(id)?.value || '').trim();
+  const msg = (t, bad) => { const m = document.getElementById('amsg'); if (m) { m.textContent = t; m.className = 'sm ' + (bad ? 'dn' : 'up'); } };
+  const busy = (f, on) => f.querySelectorAll('button,input').forEach(x => x.disabled = on);
 
-  function setBtn() {
-    if (!btn) return;
-    btn.hidden = !ON;
-    btn.textContent = A.user ? (A.username || 'Account') : 'Sign in';
-    btn.classList.toggle('in', !!A.user);
-  }
+  // a personal invite arrives as ?invite=CODE; keep it for this tab and clean the address bar
+  const qs = new URLSearchParams(location.search);
+  if (qs.get('invite')) { sessionStorage.setItem('id_invite', qs.get('invite')); history.replaceState(null, '', site + location.hash); }
+
+  function lock(on) { document.body.classList.toggle('locked', on); if (gateEl) gateEl.hidden = !on; }
+  function setBtn() { if (!btn) return; btn.hidden = !ON || !A.user || A.stage !== 'in'; btn.textContent = A.username || 'Account'; btn.classList.add('in'); }
+  if (!ON) lock(false);
 
   // ---- sync: every change to a synced key is pushed (debounced) to the person's own row
   const _set = store.set.bind(store); let timer = null;
-  store.set = (k, v) => { _set(k, v); if (A.user && (KEYS[k] || SIMK.includes(k)) && A.username) { clearTimeout(timer); timer = setTimeout(push, 1500); } };
+  store.set = (k, v) => { _set(k, v); if (A.stage === 'in' && (KEYS[k] || SIMK.includes(k)) && A.username) { clearTimeout(timer); timer = setTimeout(push, 1500); } };
   function localRow() { const o = {}; for (const [k, c] of Object.entries(KEYS)) o[c] = store.get(k, c === 'watch' ? [] : null); o.sim = {v: 2, auto: store.get('id_sim', null), me: store.get('id_sim_me', null)}; return o; }
   async function push() {
-    if (!A.user || !A.username) return;
+    if (A.stage !== 'in' || !A.username) return;
     const {error} = await sb.from('portfolios').upsert({user_id: A.user.id, username: A.username, ...localRow(), updated_at: new Date().toISOString()}, {onConflict: 'user_id'});
     A.sync = error ? {ok: false, msg: error.message, at: new Date()} : {ok: true, at: new Date()};
-    if (error) { console.warn('sync failed', error.message); toast('Couldn\u2019t save to your account: ' + error.message); }
+    if (error) toast('Couldn’t save to your account: ' + error.message);
   }
   async function pull() {
     const {data, error} = await sb.from('portfolios').select('*').eq('user_id', A.user.id).maybeSingle();
-    if (error) { A.sync = {ok: false, msg: error.message, at: new Date()}; toast('Couldn\u2019t load your saved data: ' + error.message); return; }
+    if (error) { A.sync = {ok: false, msg: error.message, at: new Date()}; toast('Couldn’t load your saved data: ' + error.message); return; }
     A.sync = {ok: true, at: new Date()};
     if (!data) {                                  // first sign-in: create the row from what's on this device
-      const name = A.user.user_metadata?.username;
-      if (!name || !USER_RE.test(name)) { A.needName = true; return; }
+      let name = A.user.user_metadata?.username;
+      if (!name || !USER_RE.test(name)) name = 'user_' + A.user.id.slice(0, 8);
       const {error: e2} = await sb.from('portfolios').insert({user_id: A.user.id, username: name, ...localRow()});
-      if (e2) { if (e2.code === '23505') A.needName = true; else { A.sync = {ok: false, msg: e2.message, at: new Date()}; toast('Couldn\u2019t create your saved space: ' + e2.message); } return; }
+      if (e2 && e2.code === '23505') { name = name.slice(0, 12) + '_' + A.user.id.slice(0, 6); await sb.from('portfolios').insert({user_id: A.user.id, username: name, ...localRow()}); }
+      else if (e2) { A.sync = {ok: false, msg: e2.message, at: new Date()}; toast('Couldn’t create your saved space: ' + e2.message); return; }
       A.username = name; return;
     }
     A.username = data.username;
@@ -51,23 +58,125 @@
     sessionStorage.setItem(flag, '1');
   }
 
-  if (ON) sb.auth.onAuthStateChange((ev, session) => {
-    const before = A.user?.id; A.user = session?.user || null;
-    if (ev === 'PASSWORD_RECOVERY') { location.hash = 'account=reset'; }
-    if (A.user && A.user.id !== before) setTimeout(async () => { await pull(); setBtn(); if (location.hash.startsWith('#account')) ROUTES.account(); }, 0);
-    if (!A.user) { A.username = null; }
-    setBtn();
-  });
-  setBtn();
+  // ---- who is this and what do they need to do next
+  let evalBusy = null;
+  function evaluate() { evalBusy = evalBusy || evaluate1().finally(() => { evalBusy = null; }); return evalBusy; }
+  async function evaluate1() {
+    const {data: {session}} = await sb.auth.getSession();
+    A.user = session?.user || null;
+    if (!A.user) {
+      const code = sessionStorage.getItem('id_invite');
+      if (code) { const {data: label} = await sb.rpc('check_invite', {c: code}); if (label) return gate('invite', {label, code}); sessionStorage.removeItem('id_invite'); return gate('signin', {bad: true}); }
+      return gate('signin');
+    }
+    const {data: aal} = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal?.nextLevel !== 'aal2') return gate('mfa_setup');          // no authenticator app yet
+    if (aal.currentLevel !== 'aal2') return gate('mfa_code');         // has one, needs today's code
+    const {data: member} = await sb.rpc('is_member');
+    if (!member) return gate('revoked');
+    A.owner = !!(await sb.rpc('is_owner')).data;
+    A.stage = 'in'; lock(false);
+    await pull(); setBtn();
+    if (sessionStorage.getItem('id_recovery')) { sessionStorage.removeItem('id_recovery'); location.hash = 'account=reset'; }
+    else if (location.hash.startsWith('#account') || location.hash.startsWith('#admin')) route();
+  }
+  if (ON) {
+    lock(true); gate('loading');
+    sb.auth.onAuthStateChange(ev => {
+      if (ev === 'PASSWORD_RECOVERY') sessionStorage.setItem('id_recovery', '1');
+      if (['SIGNED_IN', 'SIGNED_OUT', 'MFA_CHALLENGE_VERIFIED', 'PASSWORD_RECOVERY', 'INITIAL_SESSION'].includes(ev)) setTimeout(evaluate, 0);
+    });
+  }
 
-  const val = id => (document.getElementById(id)?.value || '').trim();
-  const msg = (t, bad) => { const m = document.getElementById('amsg'); if (m) { m.textContent = t; m.className = 'sm ' + (bad ? 'dn' : 'up'); } };
-  const busy = (f, on) => f.querySelectorAll('button,input').forEach(x => x.disabled = on);
+  // ---- the lock screen
+  function gate(stage, o = {}) {
+    A.stage = stage; lock(true); setBtn();
+    const shell = (title, body) => { gateEl.innerHTML = `<div class="gatebox"><div class="logo" style="margin-bottom:14px">Invest Desk</div><h1>${title}</h1>${body}</div>`; };
+    if (stage === 'loading') return shell('Loading…', '<p class="mut">Checking your sign-in.</p>');
+    if (stage === 'revoked') { shell('Access removed', '<p>Your access to this private site has been turned off by the owner.</p><button class="ghost" id="gso">Sign out</button>'); gateEl.querySelector('#gso').onclick = signOut; return; }
+    if (stage === 'signin' || stage === 'forgot') {
+      const f = stage === 'forgot';
+      shell(f ? 'Reset your password' : 'Sign in', `<p class="mut">This is a private site. ${o.bad ? '<span class="dn">That invite link is used, expired or revoked.</span> ' : ''}You need an account created from your personal invite link.</p>
+        <form id="gf" class="aform" novalidate><label>Email<input id="em" type="email" autocomplete="email" required></label>
+        ${f ? '' : '<label>Password<input id="pw" type="password" autocomplete="current-password" required></label>'}
+        <button class="buy">${f ? 'Send reset link' : 'Sign in'}</button><p id="amsg"></p></form>
+        <p class="sm"><a href="#" id="gsw">${f ? 'Back to sign in' : 'Forgot password?'}</a></p>`);
+      gateEl.querySelector('#gsw').onclick = e => { e.preventDefault(); gate(f ? 'signin' : 'forgot'); };
+      gateEl.querySelector('#gf').onsubmit = async e => {
+        e.preventDefault(); const em = val('em'); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.', 1);
+        busy(e.target, 1);
+        if (f) { await sb.auth.resetPasswordForEmail(em, {redirectTo: site}); busy(e.target, 0); return msg('If that email has an account, a reset link is on its way.'); }
+        const {error} = await sb.auth.signInWithPassword({email: em, password: document.getElementById('pw').value}); busy(e.target, 0);
+        if (error) return msg(/confirm/i.test(error.message) ? 'Please confirm your email first. Check your inbox.' : /rate|many/i.test(error.message) ? 'Too many attempts. Wait a few minutes.' : 'Email or password is wrong.', 1);
+        evaluate();
+      };
+      return;
+    }
+    if (stage === 'invite') {
+      shell(`Welcome, ${esc(o.label)}`, `<p class="mut">You've been given a personal invite to Invest Desk. It works once, for one account.</p>
+        <form id="gf" class="aform" novalidate>
+         <label>Username<input id="un" autocomplete="username" maxlength="20" required><span class="xs mut">3-20 letters, numbers or _</span></label>
+         <label>Email<input id="em" type="email" autocomplete="email" required></label>
+         <label>Password<input id="pw" type="password" autocomplete="new-password" required></label>
+         <label>Confirm password<input id="pw2" type="password" autocomplete="new-password" required><span class="xs mut">At least 10 characters with a letter and a number.</span></label>
+         <button class="buy">Create my account</button><p id="amsg"></p></form>
+        <p class="xs mut">Next you'll link an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password...) for two-step sign-in.</p>`);
+      gateEl.querySelector('#gf').onsubmit = async e => {
+        e.preventDefault(); const u = val('un'), em = val('em'), pw = document.getElementById('pw').value;
+        if (!USER_RE.test(u)) return msg('Username: 3-20 letters, numbers or _ only.', 1);
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.', 1);
+        if (!pwOk(pw)) return msg('Password: at least 10 characters with a letter and a number.', 1);
+        if (pw !== document.getElementById('pw2').value) return msg("Passwords don't match.", 1);
+        busy(e.target, 1);
+        const {data: free} = await sb.rpc('username_available', {name: u});
+        if (free === false) { busy(e.target, 0); return msg('That username is taken.', 1); }
+        const {data, error} = await sb.auth.signUp({email: em, password: pw, options: {data: {username: u, invite: o.code}, emailRedirectTo: site}});
+        busy(e.target, 0);
+        if (error) return msg(/invite/i.test(error.message) || /database error/i.test(error.message) ? 'This invite link is no longer valid. Ask for a new one.' : /rate|many/i.test(error.message) ? 'Too many attempts. Wait a few minutes.' : error.message, 1);
+        sessionStorage.removeItem('id_invite');
+        if (data.session) evaluate(); else msg('Account created. Check your email and tap the link to confirm, then sign in.');
+      };
+      return;
+    }
+    if (stage === 'mfa_setup') {
+      shell('Turn on two-step sign-in', `<p class="mut">Every account needs it. Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy), then type the 6-digit code it shows.</p>
+        <div id="qr" style="background:#fff;border-radius:6px;padding:10px;width:200px;height:200px;margin:8px 0"></div><p class="xs mut">Can't scan? Enter this key by hand: <code id="sec" style="user-select:all;word-break:break-all"></code></p>
+        <form id="gf" class="aform"><label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label><button class="buy">Turn on and continue</button><p id="amsg"></p></form>
+        <p class="sm"><a href="#" id="gso">Sign out</a></p>`);
+      gateEl.querySelector('#gso').onclick = e => { e.preventDefault(); signOut(); };
+      (async () => {
+        const {data: L} = await sb.auth.mfa.listFactors();
+        for (const f of (L?.all || []).filter(f => f.status !== 'verified')) await sb.auth.mfa.unenroll({factorId: f.id});   // clear half-finished set-ups
+        const {data, error} = await sb.auth.mfa.enroll({factorType: 'totp', friendlyName: 'Invest Desk ' + new Date().toISOString().slice(0, 10)});
+        if (error) return msg(error.message, 1);
+        const img = new Image(); img.src = data.totp.qr_code; img.alt = 'QR code for your authenticator app'; img.style.width = '100%';
+        gateEl.querySelector('#qr').appendChild(img); gateEl.querySelector('#sec').textContent = data.totp.secret;
+        gateEl.querySelector('#gf').onsubmit = async e => { e.preventDefault(); busy(e.target, 1);
+          const {error: e2} = await sb.auth.mfa.challengeAndVerify({factorId: data.id, code: val('code')}); busy(e.target, 0);
+          if (e2) return msg('That code didn’t match. Codes change every 30 seconds; try the current one.', 1);
+          toast('Two-step sign-in is on'); evaluate(); };
+      })();
+      return;
+    }
+    if (stage === 'mfa_code') {
+      shell('Enter your code', `<p class="mut">Open your authenticator app and type the 6-digit code for Invest Desk.</p>
+        <form id="gf" class="aform"><label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required autofocus></label><button class="buy">Verify</button><p id="amsg"></p></form>
+        <p class="sm"><a href="#" id="gso">Sign out</a></p>`);
+      gateEl.querySelector('#gso').onclick = e => { e.preventDefault(); signOut(); };
+      gateEl.querySelector('#gf').onsubmit = async e => { e.preventDefault(); busy(e.target, 1);
+        const {data: L} = await sb.auth.mfa.listFactors(); const f = (L?.totp || [])[0];
+        const {error} = f ? await sb.auth.mfa.challengeAndVerify({factorId: f.id, code: val('code')}) : {error: {message: 'no factor'}}; busy(e.target, 0);
+        if (error) return msg(/rate|many/i.test(error.message) ? 'Too many attempts. Wait a minute.' : 'That code didn’t match. Try the current one.', 1);
+        evaluate(); };
+    }
+  }
 
+  // ---- my account
   ROUTES.account = arg => {
     const main = document.getElementById('main');
-    if (!ON) { main.innerHTML = `<h1>Account</h1><section class="card"><p>Logins aren't switched on for this site yet. Your favourites, simulator and profile are saved on this device for now.</p></section>`; return; }
-    if (arg === 'reset' && A.user) {
+    if (!ON) { main.innerHTML = `<h1>Account</h1><section class="card"><p>Logins aren't switched on for this site yet.</p></section>`; return; }
+    if (A.stage !== 'in') return;
+    if (arg === 'reset') {
       main.innerHTML = `<h1>Set a new password</h1><section class="card" style="max-width:440px"><form id="fr" class="aform">
         <label>New password<input id="p1" type="password" autocomplete="new-password" required></label>
         <label>Confirm<input id="p2" type="password" autocomplete="new-password" required></label>
@@ -78,72 +187,60 @@
         if (error) return msg(error.message, 1); msg('Password updated.'); setTimeout(() => location.hash = 'account', 900); };
       return;
     }
-    if (A.user && A.needName) {
-      main.innerHTML = `<h1>Pick a username</h1><section class="card" style="max-width:440px"><form id="fn" class="aform"><label>Username<input id="un" autocomplete="username" maxlength="20" required></label><p class="xs mut">3-20 letters, numbers or _.</p><button class="buy">Continue</button><p id="amsg"></p></form></section>`;
-      document.getElementById('fn').onsubmit = async e => { e.preventDefault(); const u = val('un'); if (!USER_RE.test(u)) return msg('3-20 letters, numbers or _ only.', 1);
-        busy(e.target, 1); const {error} = await sb.from('portfolios').insert({user_id: A.user.id, username: u, ...localRow()}); busy(e.target, 0);
-        if (error) return msg(error.code === '23505' ? 'That username is taken.' : error.message, 1); A.username = u; A.needName = false; setBtn(); ROUTES.account(); };
-      return;
-    }
-    if (A.user) {
-      const W = store.get('id_watch', []), S = store.get('id_sim_me', null);
-      const pos = S && S.pos ? Object.keys(S.pos).length : 0;
-      main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolio and profile sync to any device you sign in on.</p>
-       <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
-       <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
-       <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
-       <section class="card" style="margin-top:12px"><h2>Security</h2>
-        <form id="fc" class="aform" style="max-width:440px"><label>New password<input id="p1" type="password" autocomplete="new-password"></label><label>Confirm<input id="p2" type="password" autocomplete="new-password"></label><button class="ghost">Change password</button><p id="amsg"></p></form>
-        <div class="row" style="margin-top:10px"><button class="sell" id="so">Sign out</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
-      main.querySelectorAll('[data-unwatch]').forEach(b => b.onclick = () => { store.set('id_watch', store.get('id_watch', []).filter(x => x !== b.dataset.unwatch)); ROUTES.account(); });
-      document.getElementById('fc').onsubmit = async e => { e.preventDefault(); const p = val('p1');
-        if (!pwOk(p)) return msg('Use at least 10 characters with a letter and a number.', 1); if (p !== val('p2')) return msg("Passwords don't match.", 1);
-        busy(e.target, 1); const {error} = await sb.auth.updateUser({password: p}); busy(e.target, 0); error ? msg(error.message, 1) : (msg('Password changed.'), e.target.reset()); };
-      document.getElementById('so').onclick = signOut;
-      document.getElementById('syncnow').onclick = async () => { await push(); ROUTES.account(); };
-      document.getElementById('del').onclick = async () => { if (!confirm('Delete your saved favourites, portfolio and profile from the server? This cannot be undone.')) return;
-        await sb.from('portfolios').delete().eq('user_id', A.user.id); await signOut(); };
-      return;
-    }
-    const tab = ['signin', 'signup', 'forgot'].includes(arg) ? arg : 'signin';
-    main.innerHTML = `<h1>${tab === 'signup' ? 'Create your account' : tab === 'forgot' ? 'Reset your password' : 'Sign in'}</h1>
-     <p class="mut" style="margin-top:-4px">Keep your own favourites and portfolio, synced across your devices.</p>
-     <section class="card" style="max-width:440px">
-      <div class="seg" style="margin-bottom:12px"><a href="#account=signin"><button aria-pressed="${tab === 'signin'}">Sign in</button></a><a href="#account=signup"><button aria-pressed="${tab === 'signup'}">Create account</button></a></div>
-      <form id="fa" class="aform" novalidate>
-       ${tab === 'signup' ? '<label>Username<input id="un" autocomplete="username" maxlength="20" required><span class="xs mut">3-20 letters, numbers or _</span></label>' : ''}
-       <label>Email<input id="em" type="email" autocomplete="email" required></label>
-       ${tab !== 'forgot' ? `<label>Password<input id="pw" type="password" autocomplete="${tab === 'signup' ? 'new-password' : 'current-password'}" required></label>` : ''}
-       ${tab === 'signup' ? '<label>Confirm password<input id="pw2" type="password" autocomplete="new-password" required><span class="xs mut">At least 10 characters with a letter and a number.</span></label>' : ''}
-       <button class="buy">${tab === 'signup' ? 'Create account' : tab === 'forgot' ? 'Send reset link' : 'Sign in'}</button>
-       <p id="amsg"></p>
-      </form>
-      ${tab === 'signin' ? '<p class="sm"><a href="#account=forgot">Forgot password?</a></p>' : ''}
-      <p class="xs mut">Passwords are encrypted and handled by Supabase Auth. Invest Desk never sees or stores them, and no one else can read your portfolio.</p>
-     </section>`;
-    document.getElementById('fa').onsubmit = async e => {
-      e.preventDefault(); const em = val('em');
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.', 1);
-      if (tab === 'forgot') { busy(e.target, 1); await sb.auth.resetPasswordForEmail(em, {redirectTo: site}); busy(e.target, 0); return msg('If that email has an account, a reset link is on its way.'); }
-      const pw = document.getElementById('pw').value;
-      if (tab === 'signin') {
-        busy(e.target, 1); const {error} = await sb.auth.signInWithPassword({email: em, password: pw}); busy(e.target, 0);
-        if (error) return msg(/confirm/i.test(error.message) ? 'Please confirm your email first. Check your inbox.' : /rate|many/i.test(error.message) ? 'Too many attempts. Wait a few minutes.' : 'Email or password is wrong.', 1);
-        toast('Signed in'); location.hash = 'account'; return;
-      }
-      const u = val('un');
-      if (!USER_RE.test(u)) return msg('Username: 3-20 letters, numbers or _ only.', 1);
-      if (!pwOk(pw)) return msg('Password: at least 10 characters with a letter and a number.', 1);
-      if (pw !== document.getElementById('pw2').value) return msg("Passwords don't match.", 1);
-      busy(e.target, 1);
-      const {data: free} = await sb.rpc('username_available', {name: u});
-      if (free === false) { busy(e.target, 0); return msg('That username is taken.', 1); }
-      const {error} = await sb.auth.signUp({email: em, password: pw, options: {data: {username: u}, emailRedirectTo: site}});
-      busy(e.target, 0);
-      if (error) return msg(/rate|many/i.test(error.message) ? 'Too many attempts. Wait a few minutes.' : error.message, 1);
-      msg('Almost done: check your email and tap the link to confirm, then sign in.');
+    const W = store.get('id_watch', []), S = store.get('id_sim_me', null);
+    const pos = S && S.pos ? Object.keys(S.pos).length : 0;
+    main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolios and profile sync to any device you sign in on.</p>
+     <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
+     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Create a personal invite link for each person you want to let in, see who has joined, and remove access.</p><a href="#admin"><button class="buy">Manage invites and people</button></a></section>' : ''}
+     <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
+     <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
+     <section class="card" style="margin-top:12px"><h2>Security</h2>
+      <p class="sm"><span class="up">✓</span> Two-step sign-in is on (authenticator app). It's required for every account.</p>
+      <form id="fc" class="aform" style="max-width:440px"><label>New password<input id="p1" type="password" autocomplete="new-password"></label><label>Confirm<input id="p2" type="password" autocomplete="new-password"></label><button class="ghost">Change password</button><p id="amsg"></p></form>
+      <div class="row" style="margin-top:10px"><button class="sell" id="so">Sign out</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
+    main.querySelectorAll('[data-unwatch]').forEach(b => b.onclick = () => { store.set('id_watch', store.get('id_watch', []).filter(x => x !== b.dataset.unwatch)); ROUTES.account(); });
+    document.getElementById('fc').onsubmit = async e => { e.preventDefault(); const p = val('p1');
+      if (!pwOk(p)) return msg('Use at least 10 characters with a letter and a number.', 1); if (p !== val('p2')) return msg("Passwords don't match.", 1);
+      busy(e.target, 1); const {error} = await sb.auth.updateUser({password: p}); busy(e.target, 0); error ? msg(error.message, 1) : (msg('Password changed.'), e.target.reset()); };
+    document.getElementById('so').onclick = signOut;
+    document.getElementById('syncnow').onclick = async () => { await push(); ROUTES.account(); };
+    document.getElementById('del').onclick = async () => { if (!confirm('Delete your saved favourites, portfolios and profile from the server? This cannot be undone.')) return;
+      await sb.from('portfolios').delete().eq('user_id', A.user.id); await signOut(); };
+  };
+
+  // ---- owner: personal invite links and who has access
+  ROUTES.admin = async () => {
+    const main = document.getElementById('main');
+    if (A.stage !== 'in' || !A.owner) { main.innerHTML = '<h1>Not available</h1>'; return; }
+    main.innerHTML = '<h1>Invites and people</h1><p class="mut">Loading…</p>';
+    const [{data: inv, error: e1}, {data: mem}] = await Promise.all([
+      sb.from('invites').select('*').order('created_at', {ascending: false}), sb.from('members').select('*').order('joined_at', {ascending: false})]);
+    if (e1) { main.innerHTML = `<h1>Invites and people</h1><p class="dn">${esc(e1.message)}</p>`; return; }
+    const who = id => (mem || []).find(m => m.user_id === id)?.label || 'someone';
+    const status = i => i.revoked ? ['Revoked', 'dn'] : i.used_by ? [`Used by ${who(i.used_by)}`, 'up'] : new Date(i.expires_at) < new Date() ? ['Expired', 'mut'] : ['Waiting to be used', 'am'];
+    const link = c => `${site}?invite=${c}`;
+    main.innerHTML = `<h1>Invites and people</h1><p class="mut" style="margin-top:-4px">Each person gets their own link. It works once and creates one account; after that they sign in with their email, password and authenticator code.</p>
+     <section class="card"><h2>New invite link</h2><form id="ni" class="aform" style="max-width:440px">
+      <label>Who is it for?<input id="nl" maxlength="60" placeholder="e.g. Brother, Kanav, Prof Tan" required></label>
+      <label>Link expires after<select id="nd"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
+      <button class="buy">Create link</button><p id="amsg"></p></form><div id="newlink"></div></section>
+     <section class="card" style="margin-top:12px"><h2>Invite links (${(inv || []).length})</h2>${(inv || []).map(i => { const [s, c] = status(i), open = !i.used_by && !i.revoked && new Date(i.expires_at) > new Date();
+       return `<div class="li"><span><div class="nm">${esc(i.label)}</div><div class="sub"><span class="${c}">${esc(s)}</span> · made ${esc(i.created_at.slice(0, 10))}${open ? ` · expires ${esc(i.expires_at.slice(0, 10))}` : ''}</div></span><span class="r row" style="gap:6px">${open ? `<button class="ghost" data-copy="${esc(link(i.code))}" style="min-height:32px">Copy link</button>` : ''}${!i.revoked ? `<button class="ghost" data-revoke="${esc(i.code)}" data-user="${esc(i.used_by || '')}" style="min-height:32px">${i.used_by ? 'Remove access' : 'Revoke'}</button>` : ''}</span></div>`; }).join('') || '<p class="mut sm">No invites yet.</p>'}</section>
+     <section class="card" style="margin-top:12px"><h2>People with access</h2>${(mem || []).map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')} ${m.role === 'owner' ? '<span class="tag">owner</span>' : ''}</div><div class="sub">joined ${esc(m.joined_at.slice(0, 10))} · <span class="${m.active ? 'up' : 'dn'}">${m.active ? 'active' : 'access removed'}</span></div></span>${m.role !== 'owner' ? `<button class="ghost" data-active="${esc(m.user_id)}" data-on="${m.active ? 0 : 1}" style="min-height:32px">${m.active ? 'Remove access' : 'Restore access'}</button>` : ''}</div>`).join('')}</section>`;
+    document.getElementById('ni').onsubmit = async e => { e.preventDefault(); const label = val('nl'); if (!label) return;
+      busy(e.target, 1); const days = +document.getElementById('nd').value;
+      const {data, error} = await sb.from('invites').insert({label, expires_at: new Date(Date.now() + days * 864e5).toISOString()}).select().single(); busy(e.target, 0);
+      if (error) return msg(error.message, 1);
+      const L = link(data.code); document.getElementById('newlink').innerHTML = `<p class="sm" style="margin-top:8px">Send this to <b>${esc(label)}</b> privately. It works once.</p><div class="row" style="gap:6px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="buy" data-copy="${esc(L)}">Copy</button></div>`;
+      e.target.reset(); };
+    main.onclick = async e => {
+      const c = e.target.closest('[data-copy]'); if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('Link copied'); } catch { const i = document.getElementById('nlv'); if (i) { i.select(); } toast('Select the link and copy it'); } return; }
+      const r = e.target.closest('[data-revoke]'); if (r) { if (!confirm(r.dataset.user ? 'Remove this person’s access?' : 'Revoke this invite link?')) return;
+        await sb.from('invites').update({revoked: true}).eq('code', r.dataset.revoke); if (r.dataset.user) await sb.from('members').update({active: false}).eq('user_id', r.dataset.user); ROUTES.admin(); return; }
+      const m = e.target.closest('[data-active]'); if (m) { await sb.from('members').update({active: m.dataset.on === '1'}).eq('user_id', m.dataset.active); ROUTES.admin(); }
     };
   };
+
   async function signOut() {
     clearTimeout(timer); await push().catch(() => {});
     await sb.auth.signOut();
@@ -151,5 +248,5 @@
     Object.keys(sessionStorage).filter(k => k.startsWith('id_pulled_')).forEach(k => sessionStorage.removeItem(k));
     location.hash = 'home'; location.reload();
   }
-  if (location.hash.startsWith('#account') && window.IDK.D?.meta) route();
+  if (ON) evaluate();
 })();
