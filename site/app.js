@@ -704,7 +704,7 @@ ROUTES.s = async t => {
   main.innerHTML = `
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>
-  <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${d.idx.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
+  <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
   <nav class="jump" aria-label="Sections">${[['c', 'Chart'], ['a', 'About'], ['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['t', 'Trade plan'], ['o', 'Options'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a role="button" tabindex="0" data-j="j-${k}">${l}</a>`).join('')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">

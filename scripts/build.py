@@ -671,7 +671,7 @@ def main():
         m = metrics[t]
         sc = S.loc[t].to_dict() if t in S.index else {}
         _web = re.sub(r"^https?://(www\.)?", "", str(info.get("website") or "")).split("/")[0] or None
-        item = {"t": t, "n": name, "r": reg, "web": _web, "idx": u.get("idx", []), "sec": sectors[t], "ind": info.get("industry") or u.get("industry"),
+        item = {"t": t, "n": name, "r": reg, "web": _web, "idx": list(dict.fromkeys(u.get("idx", []))), "sec": sectors[t], "ind": info.get("industry") or u.get("industry"),
                 "ccy": info.get("currency") or REGIONS[reg][1], "px": r2(s.iloc[-1], 4), "d1": chg(t, 1), "w1": chg(t, 5), "m1": chg(t, 21),
                 "m3": chg(t, 63), "y1": chg(t, 252), "ytd": ytd(t), "mc": info.get("marketCap"), "pe": r2(info.get("trailingPE"), 1),
                 "fpe": r2(info.get("forwardPE"), 1), "dy": r2(m.get("dy") * 100, 2) if m.get("dy") and m.get("dy") < 0.15 else None,   # >15% is almost always a one-off special payout
