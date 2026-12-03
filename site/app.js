@@ -269,7 +269,7 @@ ROUTES.home = () => {
    ${(B.lead || []).map(l => `<p class="lead">${esc(l)}</p>`).join('')}
    <div class="stance"><b>What I'd do:</b> ${esc(B.stance || '')}</div>
   </section>
-  <section class="card" style="margin-top:12px"><div class="row between"><h2 style="margin:0">Decision board</h2><span class="xs mut">${esc(P.markets.map(k => REG[k]).join(', '))} · <a href="#me">change</a></span></div>
+  <section class="card" style="margin-top:12px"><div class="row between"><h2 style="margin:0">Decision board</h2><span class="xs mut">${esc(P.markets.map(k => REG[k]).join(', '))}</span></div>
    <div class="seg" id="dtabs" style="margin:10px 0 6px">${[['buy', 'Buy now'], ['sell', 'Sell / avoid'], ['opt', 'Options plays'], ['win', 'Winners today'], ['lose', 'Losers today']].map(([k, l], i) => `<button data-k="${k}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div>
    <p class="xs mut" id="dnote" style="margin:0 0 4px"></p><div id="dlist"></div></section>
   <nav class="quick">${[['#explore', 'Explore', 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5'], ['#sectors', 'Sectors', 'M12 3v9h9M12 3a9 9 0 1 0 9 9'], ['#sim', 'Simulator', 'M3 6h18v13H3zM3 10h18'], ['#news', 'News', 'M4 5h13v14H6a2 2 0 0 1-2-2z'], ['#compare', 'Compare', 'M8 4v16M16 4v16M3 8h10M11 16h10']].map(([h, l, p]) => `<a href="${h}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg>${l}</a>`).join('')}</nav>
