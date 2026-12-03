@@ -66,8 +66,8 @@
     A.user = session?.user || null;
     if (!A.user) {
       const code = sessionStorage.getItem('id_invite');
-      if (code) { const {data: label} = await sb.rpc('check_invite', {c: code}); if (label) return gate('invite', {label, code}); sessionStorage.removeItem('id_invite'); return gate('signin', {bad: true}); }
-      return gate('signin');
+      if (code) { const {data: label} = await sb.rpc('check_invite', {c: code}); if (label) return gate('invite', {label, code}); sessionStorage.removeItem('id_invite'); A.badInvite = true; }
+      return gate('signin', {bad: A.badInvite});
     }
     const {data: aal} = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal?.nextLevel !== 'aal2') return gate('mfa_setup');          // no authenticator app yet
