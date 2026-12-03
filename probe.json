@@ -1,0 +1,82 @@
+{
+ "https://www.jpx.co.jp/markets/statistics-equities/misc/01.html": [
+  200,
+  [
+   "/markets/statistics-equities/misc/tvdivq0000001vg2-att/data_j.xlsx"
+  ]
+ ],
+ "jpx_df": [
+  "https://www.jpx.co.jp/english/markets/statistics-equities/misc/tvdivq0000001vg2-att/data_e.xlsx",
+  200,
+  [
+   "Effective Date",
+   "Local Code",
+   "Name (English)",
+   "Section/Products",
+   "33 Sector(Code)",
+   "33 Sector(name)",
+   "17 Sector(Code)",
+   "17 Sector(name)",
+   "Size Code (New Index Series)",
+   "Size (New Index Series)"
+  ],
+  4450,
+  [
+   [
+    "20261130",
+    "1301",
+    "KYOKUYO CO.,LTD.",
+    "Prime Market (Domestic)",
+    "50",
+    "Fishery, Agriculture and Forestry",
+    "1",
+    "FOODS",
+    "6",
+    "TOPIX Small 1"
+   ],
+   [
+    "20261130",
+    "1305",
+    "iFreeETF TOPIX (Yearly Dividend Type)",
+    "ETFs/ ETNs",
+    "-",
+    "-",
+    "-",
+    "-",
+    "-",
+    "-"
+   ],
+   [
+    "20261130",
+    "1306",
+    "NEXT FUNDS TOPIX Exchange Traded Fund",
+    "ETFs/ ETNs",
+    "-",
+    "-",
+    "-",
+    "-",
+    "-",
+    "-"
+   ]
+  ],
+  {
+   "Standard Market(Domestic)": 1552,
+   "Prime Market (Domestic)": 1551,
+   "Growth Market(Domestic)": 593,
+   "ETFs/ ETNs": 489,
+   "PRO Market": 195,
+   "REIT, Venture Funds, Country Funds and Infrastructure Funds": 63,
+   "Standard Market(Foreign)": 2,
+   "Growth Market (Foreign)": 2,
+   "Equity Contribution Securities": 2,
+   "Prime Market(Foreign)": 1
+  }
+ ],
+ "https://www.jpx.co.jp/english/markets/statistics-equities/misc/01.html": [
+  200,
+  [
+   "/english/markets/statistics-equities/misc/tvdivq0000001vg2-att/data_e.xlsx",
+   "/english/markets/statistics-equities/misc/tvdivq0000001vg2-att/jyoujyou(updated)_e.xlsx"
+  ]
+ ]
+}
