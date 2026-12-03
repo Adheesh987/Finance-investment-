@@ -88,7 +88,8 @@ function trade(t, side, amtUsd, note = '') {
   } else {
     const cur = SIM.pos[t]; if (!cur) return toast('You do not hold this');
     const sh = Math.min(cur.sh, amtUsd / p), val = sh * p, frac = sh / cur.sh;
-    cur.sh -= sh; cur.cost -= cur.cost * frac; SIM.cash += val - fee; if (cur.sh < 1e-6) delete SIM.pos[t];
+    const basis = cur.cost * frac; SIM.realised = (SIM.realised || 0) + (val - fee - basis);   // locked-in gain or loss on what was sold
+    cur.sh -= sh; cur.cost -= basis; SIM.cash += val - fee; if (cur.sh < 1e-6) delete SIM.pos[t];
     amtUsd = val;
   }
   SIM.orders.unshift({d: D.meta.asof, ts: Date.now(), t, side, usd: Math.round(amtUsd), px: BY[t].px, ccy: BY[t].ccy, rt: BY[t].rt, note});
@@ -1175,14 +1176,15 @@ ROUTES.sim = arg => {
   const k = arg === 'auto' ? 'auto' : 'me'; snapshot(); useSim(k);
   const S = SIM, V = simValue(), st = S.start || {v: 1e6}, ret = (V / st.v - 1) * 100, A = S.auto, P = ptype();
   const spx = D.mk.board.find(b => b.t === '^GSPC'), sret = st.spx && spx ? (spx.px / st.spx - 1) * 100 : null;
-  const pos = posRows(S), day = pos.reduce((s, x) => s + x.day, 0), inv = pos.reduce((s, x) => s + x.val, 0);
+  const pos = posRows(S), day = pos.reduce((s, x) => s + x.day, 0), inv = pos.reduce((s, x) => s + x.val, 0), upl = pos.reduce((s, x) => s + x.pnl, 0);
   const other = SIMS[k === 'me' ? 'auto' : 'me'], oV = (() => { const k0 = SIMK; useSim(k === 'me' ? 'auto' : 'me'); const v = simValue(); useSim(k0); return v; })();
   const lastRun = S.orders.filter(o => o.d === S.lastAuto);
   main.innerHTML = `<h1>Simulator</h1>
   <div class="seg" style="margin:0 0 12px"><a href="#sim"><button aria-pressed="${k === 'me'}">My portfolio · ${usd(k === 'me' ? V : oV)}</button></a><a href="#sim=auto"><button aria-pressed="${k === 'auto'}">Autopilot (engine) · ${usd(k === 'auto' ? V : oV)}</button></a></div>
   <p class="sm mut" style="margin-top:-4px">${k === 'me' ? 'Your own US$1,000,000 practice account. Nothing happens here unless you place the trade.' : 'A separate US$1,000,000 account the engine runs by itself, so you can see how its picks perform against yours.'} Prices update with each close; orders fill at the latest close with a 0.05% fee.</p>
   <section class="card"><div class="row between" style="align-items:flex-start"><div><div class="xs mut">Account value</div><div class="big">${usd(V)}</div><div class="m ${cls(ret)}">${pc(ret, 2)} since ${esc(st.d || 'start')} · today ${day >= 0 ? '+' : ''}${usd(day)}</div></div>
-    <div class="kv" style="min-width:min(100%,420px);grid-template-columns:repeat(4,minmax(0,1fr))"><div><div class="k">Invested</div><div class="val">${usd(inv)}</div></div><div><div class="k">Cash</div><div class="val">${usd(S.cash)}</div></div><div><div class="k">Holdings</div><div class="val">${pos.length}</div></div>${sret != null ? `<div><div class="k">S&amp;P 500 same period</div><div class="val ${cls(sret)}">${pc(sret, 2)}</div></div>` : ''}</div></div>
+    <div class="kv" style="min-width:min(100%,420px);grid-template-columns:repeat(4,minmax(0,1fr))"><div><div class="k">Unrealised gain</div><div class="val ${cls(upl)}">${upl >= 0 ? '+' : ''}${usd(upl)}</div></div><div><div class="k">Realised gain</div><div class="val ${cls(S.realised || 0)}">${(S.realised || 0) >= 0 ? '+' : ''}${usd(S.realised || 0)}</div></div><div><div class="k">Invested</div><div class="val">${usd(inv)}</div></div><div><div class="k">Cash</div><div class="val">${usd(S.cash)}</div></div><div><div class="k">Holdings</div><div class="val">${pos.length}</div></div>${sret != null ? `<div><div class="k">S&amp;P 500 same period</div><div class="val ${cls(sret)}">${pc(sret, 2)}</div></div>` : ''}</div></div>
+   <p class="xs mut" style="margin:8px 0 0"><b>Unrealised</b> is the paper gain on what's still held. <b>Realised</b> is profit or loss locked in by selling. Trading fees so far: ${usd(S.orders.reduce((s, o) => s + Math.max(1, (o.usd || 0) * 0.0005), 0))}.${S.start && S.start.d === D.meta.asof ? ' This account started today, so gains appear after the next close.' : ''}</p>
    <div class="fig sm" id="eq" style="height:170px;margin-top:10px"></div></section>
   <section class="card" style="margin-top:12px"><h2>${k === 'me' ? 'What I hold' : 'What the engine holds'} (${pos.length})</h2>${holdingsHTML(S, V, k === 'me')}${mixHTML(S, V)}</section>
   ${Object.keys(S.opts || {}).length ? `<section class="card" style="margin-top:12px"><h2>Options positions</h2><div class="scroll"><table><thead><tr><th>Contract</th><th class="n">Qty</th><th class="n">Value</th><th class="n">Gain / loss</th><th class="n hs">Days left</th><th></th></tr></thead><tbody>${Object.entries(S.opts).map(([id, o]) => { const v = optMark(o) * 100 * o.qty, pl = v - o.cost, dl = Math.round(yrs(o.exp) * 365);
