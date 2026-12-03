@@ -477,3 +477,92 @@ def fetch_fundamentals(tickers, workers=5, etfs=()):
                 time.sleep(20)
     log("retry done; still missing:", sum(1 for t in missing if not (out.get(t) or {}).get("info", {}).get("marketCap")))
     return out
+
+
+# ---------------------------------------------------------------- intraday bars and option chains
+def download_intraday(tickers):
+    """5-minute bars for the last 5 sessions and hourly bars for the last month.
+    Returns {ticker: {"m5": [[label, o, h, l, c, v]...], "h1": [...]}} with labels in the exchange's local time."""
+    import yfinance as yf
+    out = {}
+    tickers = list(dict.fromkeys(tickers))
+    for key, period, interval in (("m5", "5d", "5m"), ("h1", "1mo", "60m")):
+        for i in range(0, len(tickers), 80):
+            chunk = tickers[i:i + 80]
+            df = None
+            for attempt in range(3):
+                try:
+                    df = yf.download(chunk, period=period, interval=interval, auto_adjust=True, group_by="ticker",
+                                     threads=True, progress=False, prepost=False)
+                    break
+                except Exception as e:
+                    log("intraday retry", key, i, e)
+                    time.sleep(5 * (attempt + 1))
+            if df is None or df.empty:
+                continue
+            if not isinstance(df.columns, pd.MultiIndex):
+                df.columns = pd.MultiIndex.from_product([[chunk[0]], df.columns])
+            for t in chunk:
+                if t not in df.columns.get_level_values(0):
+                    continue
+                x = df[t].dropna(subset=["Close"])
+                if x.empty:
+                    continue
+                rows = []
+                for ts, r in x.iterrows():
+                    rows.append([ts.strftime("%m-%d %H:%M"), *(round(float(r[c]), 4) for c in ("Open", "High", "Low", "Close")),
+                                 int(r["Volume"]) if pd.notna(r["Volume"]) else 0])
+                out.setdefault(t, {})[key] = rows
+            log(f"intraday {key} {i + len(chunk)}/{len(tickers)}")
+    return out
+
+
+def option_chains(tickers, px, max_exp=4, width=0.25):
+    """Listed option chains (Yahoo) for the nearest expiries, strikes within +/-25% of the price.
+    Returns {ticker: {"asof": iso, "exp": [{"d": date, "calls": [[K, bid, ask, last, iv, oi, vol]...], "puts": [...]}]}}"""
+    import yfinance as yf
+    out = {}
+    for n, t in enumerate(tickers):
+        p = px.get(t)
+        if not p:
+            continue
+        try:
+            tk = yf.Ticker(t)
+            exps = list(tk.options or [])
+            if not exps:
+                continue
+            today = datetime.now(timezone.utc).date()
+            gaps = [(e, (datetime.strptime(e, "%Y-%m-%d").date() - today).days) for e in exps]
+            chosen = []
+            for target in (2, 25, 55, 110):              # this week, ~1 month, ~2 months, ~4 months
+                e = next((e for e, g in gaps if g >= target and e not in chosen), None)
+                if e:
+                    chosen.append(e)
+            chosen = chosen[:max_exp]
+            E = []
+            for e in chosen:
+                ch = tk.option_chain(e)
+                def rows(df):
+                    df = df[(df["strike"] >= p * (1 - width)) & (df["strike"] <= p * (1 + width))]
+                    return [[float(r.strike), _f(r.bid), _f(r.ask), _f(r.lastPrice), _f(r.impliedVolatility, 4),
+                             int(r.openInterest) if pd.notna(r.openInterest) else 0, int(r.volume) if pd.notna(r.volume) else 0]
+                            for r in df.itertuples()]
+                E.append({"d": e, "calls": rows(ch.calls), "puts": rows(ch.puts)})
+                time.sleep(0.15)
+            if E:
+                out[t] = {"asof": datetime.now(timezone.utc).isoformat(timespec="minutes"), "exp": E}
+        except Exception as ex:
+            if "rate" in str(ex).lower() or "429" in str(ex):
+                time.sleep(20)
+        if (n + 1) % 25 == 0:
+            log(f"options {n + 1}/{len(tickers)}")
+    log(f"option chains: {len(out)}/{len(tickers)}")
+    return out
+
+
+def _f(v, nd=2):
+    try:
+        v = float(v)
+        return round(v, nd) if math.isfinite(v) else None
+    except Exception:
+        return None

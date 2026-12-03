@@ -594,6 +594,21 @@ def main():
                     "er": ((funds.get(t, {}) or {}).get("info", {}) or {}).get("netExpenseRatio")}
         except Exception:
             return {}
+    # ---- intraday bars (for 1-day / 5-day / 1-month charts) and listed option chains for the most traded US names
+    intra, chains = {}, {}
+    if not OFFLINE:
+        try:
+            intra = fetch.download_intraday(list(uni))
+        except Exception as e:
+            log("intraday failed", e)
+        try:
+            us = [t for t in uni if regions.get(t) == "US" and t in close and close[t].dropna().size > 60]
+            V_ = px["volume"]
+            dv_ = {t: float((close[t] * V_[t]).dropna().iloc[-60:].mean()) for t in us if t in V_}
+            top = sorted(dv_, key=lambda t: -dv_[t])[:160]
+            chains = fetch.option_chains(top, {t: float(close[t].dropna().iloc[-1]) for t in top})
+        except Exception as e:
+            log("options failed", e)
     scr = []
     for t, u in uni.items():
         rec = funds.get(t, {}) or {}
@@ -638,7 +653,8 @@ def main():
         x = X.loc[t].to_dict() if t in X.index else None
         detail = dict(item)
         detail.update({
-            "ohlc": ohlc, "info": {k: clean(v) for k, v in info.items()}, "annual": rec.get("annual", []),
+            "ohlc": ohlc, "intra": intra.get(t), "opts": chains.get(t),
+            "info": {k: clean(v) for k, v in info.items()}, "annual": rec.get("annual", []),
             "quarterly": rec.get("quarterly", []), "divs": rec.get("divs", []), "earnings": rec.get("earnings", []),
             "metrics": {k: (r2(v, 4) if isinstance(v, float) else v) for k, v in m.items() if k != "fdet"},
             "fdet": m.get("fdet", []), "magic_rank": r2(sc.get("magic_rank"), 0),
