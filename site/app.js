@@ -136,6 +136,8 @@ function welcome() {
 // ------------------------------------------------------------ boot
 const setHH = () => { const h = $('.top').offsetHeight; document.documentElement.style.setProperty('--hh', h + 'px'); document.documentElement.style.scrollPaddingTop = (h + 56) + 'px'; };
 window.addEventListener('resize', setHH);
+function errBox(title, text) { return `<section class="card" style="max-width:520px;margin:30px auto;text-align:center"><h2 style="border:0">${title}</h2><p class="sm">${text}</p><div class="row" style="justify-content:center;gap:8px"><button class="buy" data-reload>Try again</button><a href="#home"><button class="ghost">Go to Today</button></a></div></section>`; }
+document.addEventListener('click', e => { if (e.target.closest('[data-reload]')) location.reload(); });
 async function boot() {
   setHH();
   try {
@@ -144,7 +146,8 @@ async function boot() {
     D.ai = await j('data/ai_brief.json').catch(() => null);
     D.ev = await j('data/evidence.json').catch(() => null);
     BY = Object.fromEntries(D.scr.map(r => [r.t, r]));
-  } catch (e) { main.innerHTML = `<div class="empty">Could not load data. ${esc(e.message)}</div>`; return; }
+  } catch (e) { main.innerHTML = errBox('Market data didn\u2019t load', 'Check your connection and try again. If it keeps happening, the site may be mid-update; give it a minute.'); return; }
+  if (!D.scr.length) { main.innerHTML = errBox('Market data is updating', 'The site is refreshing its prices right now. Try again in a minute.'); return; }
   $('#stamp').innerHTML = `Data as of market close <b>${esc(D.meta?.asof)}</b> · refreshed ${esc(ago(D.meta?.updated))} · ${D.scr.length} stocks across US, Singapore, Japan, Hong Kong and China · <a href="#me">${esc(ptype().n)} profile</a>${D.meta?.preview ? ' · <b>Preview build: US prices and models only. Fundamentals, Asian markets and live news switch on when it runs on GitHub.</b>' : ''}`;
   const age = (Date.now() - new Date(D.meta?.updated)) / 864e5;
   if (age > 4 && !D.meta?.preview) $('#stamp').innerHTML += ` · <b class="dn">Data is ${Math.floor(age)} days old: check the Actions tab on GitHub</b>`;
@@ -169,8 +172,26 @@ function route() {
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
   $$('.tabs a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list'].includes(v) && m === 'explore') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-  useSim('me'); window.scrollTo(0, 0); Promise.resolve(fn(arg)).then(() => hideEmpty(main)).catch(() => {});
+  const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'My profile', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Share links and people', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
+  document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
+  useSim('me'); window.scrollTo(0, 0);
+  Promise.resolve(fn(arg)).then(() => { hideEmpty(main); main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
 }
+
+// ------------------------------------------------------------ legal
+ROUTES.terms = () => { main.innerHTML = `<h1>Terms of use</h1><section class="card legal">
+  <p><b>For education and research only.</b> Invest Desk is a personal analysis tool. Nothing on it is financial, investment, tax or legal advice, or a recommendation to buy or sell any security. Ratings, scores, forecasts and trade plans are produced by models and can be wrong.</p>
+  <p><b>No guarantee.</b> Past performance, including backtests and the simulator, does not predict future results. Prices are end-of-day or delayed snapshots and may be incomplete or inaccurate. Check figures with your broker before acting.</p>
+  <p><b>Your decisions are yours.</b> You are responsible for any investment you make. Consider your circumstances and, where appropriate, speak to a licensed financial adviser.</p>
+  <p><b>Practice money only.</b> The simulator uses imaginary money. No real orders are ever placed.</p>
+  <p><b>Private access.</b> Access is by personal link from the owner and may be withdrawn at any time. Please don't forward your link.</p>
+  <p><b>Data sources.</b> Market data from Yahoo Finance, SGX, Google Finance, exchange listings and public news feeds, used for personal, non-commercial analysis.</p></section>`; };
+ROUTES.privacy = () => { main.innerHTML = `<h1>Privacy</h1><section class="card legal">
+  <p><b>Without an account</b>, nothing about you leaves your device. Favourites, your profile and both simulator portfolios are stored in your browser only.</p>
+  <p><b>With an account</b>, your email, username, favourites, profile and simulator portfolios are stored in a private database (Supabase, Tokyo region). Database rules allow only you to read or change your own data, and only after your two-step code. Passwords are stored as one-way hashes by Supabase; Invest Desk never sees them.</p>
+  <p><b>No tracking.</b> No analytics, ads, cookies for tracking, or third-party trackers. Links to news sites don't tell them which page you came from.</p>
+  <p><b>Delete anytime.</b> In My account, "Delete my saved data" removes your saved data from the server. The owner can remove an account on request.</p></section>`; };
+
 
 // ------------------------------------------------------------ search
 const qi = $('#q'), qs = $('#qs');
@@ -631,7 +652,7 @@ let chartRange = 252, chartType = 'candle', smaOn = {20: false, 50: true, 200: t
 ROUTES.s = async t => {
   const r = BY[t]; if (!r) { main.innerHTML = `<div class="empty">Unknown ticker ${esc(t)}</div>`; return; }
   main.innerHTML = `<div class="loading">Loading ${esc(r.n)}…</div>`;
-  let d; try { d = await detail(t); } catch (e) { main.innerHTML = `<div class="empty">Could not load ${esc(t)}</div>`; return; }
+  let d; try { d = await detail(t); } catch (e) { main.innerHTML = errBox(`${esc(BY[t]?.n || t)} didn\u2019t load`, BY[t] ? 'Check your connection and try again.' : 'This stock isn\u2019t in the coverage list. Try searching for it by name.'); return; }
   const P = ptype(), info = d.info || {}, rows = d.ohlc || [];
   const [risk, rc] = riskOf(d.vol);
   const idxSym = REG_IDX[d.r], ib = D.mk.board.find(b => b.t === idxSym);

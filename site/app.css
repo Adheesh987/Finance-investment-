@@ -274,3 +274,9 @@ body.locked>*:not(#gate):not(#toast){display:none!important}
 body.locked #gate{display:flex;min-height:100vh;align-items:flex-start;justify-content:center;padding:8vh 16px 40px}
 .gatebox{width:100%;max-width:420px;background:var(--card);border:1px solid var(--ln);border-top:3px solid var(--br);border-radius:var(--rad);padding:22px}
 .gatebox h1{font-size:24px;margin:0 0 8px}.gatebox .logo{color:var(--br);font-weight:700;font-size:18px}
+
+footer#foot{max-width:1280px;margin:30px auto 0;padding:18px 16px 90px;border-top:1px solid var(--ln);font-size:12.5px;color:var(--mut);display:grid;gap:4px}
+footer#foot a{color:var(--mut);text-decoration:underline}
+@media(min-width:861px){footer#foot{padding-bottom:30px}}
+.legal p{line-height:1.6;margin:0 0 12px}
+main:focus{outline:none}

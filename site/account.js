@@ -116,8 +116,8 @@
       gateEl.querySelector('#gf').onsubmit = async e => {
         e.preventDefault(); const em = val('em'); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.', 1);
         busy(e.target, 1);
-        if (f) { await sb.auth.resetPasswordForEmail(em, {redirectTo: site}); busy(e.target, 0); return msg('If that email has an account, a reset link is on its way.'); }
-        const {error} = await sb.auth.signInWithPassword({email: em, password: document.getElementById('pw').value}); busy(e.target, 0);
+        if (f) { await sb.auth.resetPasswordForEmail(em.toLowerCase(), {redirectTo: site}); busy(e.target, 0); return msg('If that email has an account, a reset link is on its way. Open it on this same device and browser.'); }
+        const {error} = await sb.auth.signInWithPassword({email: em.toLowerCase(), password: document.getElementById('pw').value}); busy(e.target, 0);
         if (error) return msg(/confirm/i.test(error.message) ? 'Please confirm your email first. Check your inbox.' : /rate|many/i.test(error.message) ? 'Too many attempts. Wait a few minutes.' : 'Email or password is wrong.', 1);
         evaluate();
       };
@@ -172,8 +172,18 @@
     if (stage === 'mfa_code') {
       shell('Enter your code', `<p class="mut">Open your authenticator app and type the 6-digit code for Invest Desk.</p>
         <form id="gf" class="aform"><label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required autofocus></label><button class="buy">Verify</button><p id="amsg"></p></form>
+        <details class="sm" style="margin-top:10px"><summary style="cursor:pointer;color:var(--br)">Lost your phone or authenticator?</summary><p class="mut">Use a backup authenticator if you added one. Otherwise the site owner can reset your two-step sign-in (owner: Supabase dashboard → Authentication → Users → your account → remove the MFA factor), and you'll set it up again on your next sign-in.</p></details>
         <p class="sm"><a href="#" id="gso">Sign out</a></p>`);
       gateEl.querySelector('#gso').onclick = e => { e.preventDefault(); signOut(); };
+      gateEl.querySelector('#gf').onsubmit = async e => { e.preventDefault(); busy(e.target, 1);
+        const {data: L} = await sb.auth.mfa.listFactors(); const code = val('code');
+        let error = {message: 'no factor'};
+        for (const f of (L?.totp || []).filter(f => f.status === 'verified')) { ({error} = await sb.auth.mfa.challengeAndVerify({factorId: f.id, code})); if (!error) break; }   // any of your authenticators works
+        busy(e.target, 0);
+        if (error) return msg(/rate|many/i.test(error.message) ? 'Too many attempts. Wait a minute.' : 'That code didn\u2019t match. Try the current one.', 1);
+        evaluate(); };
+    }
+    if (false) {
       gateEl.querySelector('#gf').onsubmit = async e => { e.preventDefault(); busy(e.target, 1);
         const {data: L} = await sb.auth.mfa.listFactors(); const f = (L?.totp || [])[0];
         const {error} = f ? await sb.auth.mfa.challengeAndVerify({factorId: f.id, code: val('code')}) : {error: {message: 'no factor'}}; busy(e.target, 0);
@@ -207,7 +217,9 @@
      <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
      <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
      <section class="card" style="margin-top:12px"><h2>Security</h2>
-      <p class="sm"><span class="up">✓</span> Two-step sign-in is on (authenticator app). It's required for every account.</p>
+      <p class="sm"><span class="up">✓</span> Two-step sign-in is on. Every sign-in needs your password and a 6-digit code.</p>
+      <div id="factors" class="sm mut">Loading your authenticators…</div>
+      <div class="row" style="gap:6px;margin:8px 0 14px"><button class="ghost" id="addf">Add a backup authenticator</button><button class="ghost" id="soall">Sign out on all devices</button></div>
       <form id="fc" class="aform" style="max-width:440px"><label>New password<input id="p1" type="password" autocomplete="new-password"></label><label>Confirm<input id="p2" type="password" autocomplete="new-password"></label><button class="ghost">Change password</button><p id="amsg"></p></form>
       <div class="row" style="margin-top:10px"><button class="sell" id="so">Sign out</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
     main.querySelectorAll('[data-unwatch]').forEach(b => b.onclick = () => { store.set('id_watch', store.get('id_watch', []).filter(x => x !== b.dataset.unwatch)); ROUTES.account(); });
@@ -215,6 +227,18 @@
       if (!pwOk(p)) return msg('Use at least 10 characters with a letter and a number.', 1); if (p !== val('p2')) return msg("Passwords don't match.", 1);
       busy(e.target, 1); const {error} = await sb.auth.updateUser({password: p}); busy(e.target, 0); error ? msg(error.message, 1) : (msg('Password changed.'), e.target.reset()); };
     document.getElementById('so').onclick = signOut;
+    document.getElementById('soall').onclick = async () => { if (!confirm('Sign out on every phone and computer, including this one?')) return; await sb.auth.signOut({scope: 'global'}); signOut(); };
+    (async () => { const {data} = await sb.auth.mfa.listFactors(); const F = (data?.totp || []).filter(f => f.status === 'verified'), el = document.getElementById('factors'); if (!el) return;
+      el.innerHTML = F.map(f => `<div class="li"><span><div class="nm">${esc(f.friendly_name || 'Authenticator')}</div><div class="sub">added ${esc((f.created_at || '').slice(0, 10))}</div></span>${F.length > 1 ? `<button class="ghost" data-rmf="${esc(f.id)}" style="min-height:30px">Remove</button>` : '<span class="xs mut">your only one: add a backup before removing</span>'}</div>`).join('') + (F.length < 2 ? '<p class="xs dn" style="margin:6px 0 0">Tip: add a backup authenticator on a second phone or a password manager, so losing your phone doesn\u2019t lock you out.</p>' : '');
+      el.querySelectorAll('[data-rmf]').forEach(b => b.onclick = async () => { if (!confirm('Remove this authenticator?')) return; const {error} = await sb.auth.mfa.unenroll({factorId: b.dataset.rmf}); error ? toast(error.message) : ROUTES.account(); }); })();
+    document.getElementById('addf').onclick = async () => {
+      const {data, error} = await sb.auth.mfa.enroll({factorType: 'totp', friendlyName: 'Backup ' + new Date().toISOString().slice(0, 16).replace('T', ' ')});
+      if (error) return toast(error.message);
+      const box = document.getElementById('factors'); const img = new Image(); img.src = data.totp.qr_code; img.alt = 'QR code'; img.style.cssText = 'width:180px;background:#fff;border-radius:6px;padding:8px';
+      box.innerHTML = `<p class="sm">Scan with your backup device, then enter its code.</p>`; box.appendChild(img);
+      box.insertAdjacentHTML('beforeend', `<p class="xs mut">Key: <code style="user-select:all;word-break:break-all">${esc(data.totp.secret)}</code></p><form id="bf" class="row" style="gap:6px"><input id="bcode" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="width:9em"><button class="buy">Add</button></form>`);
+      document.getElementById('bf').onsubmit = async e => { e.preventDefault(); const {error: e2} = await sb.auth.mfa.challengeAndVerify({factorId: data.id, code: (document.getElementById('bcode').value || '').trim()});
+        if (e2) return toast('That code didn\u2019t match. Try the current one.'); toast('Backup authenticator added'); ROUTES.account(); }; };
     document.getElementById('syncnow').onclick = async () => { await push(); ROUTES.account(); };
     document.getElementById('del').onclick = async () => { if (!confirm('Delete your saved favourites, portfolios and profile from the server? This cannot be undone.')) return;
       await sb.from('portfolios').delete().eq('user_id', A.user.id); await signOut(); };
