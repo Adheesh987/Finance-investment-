@@ -24,6 +24,26 @@ def _clean(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _img(e):
+    """Picture for a headline: media:content / media:thumbnail / an image enclosure / the first <img> in the summary."""
+    cands = []
+    for k in ("media_content", "media_thumbnail"):
+        for m in e.get(k) or []:
+            if m.get("url") and (m.get("medium") in (None, "image") or str(m.get("type", "")).startswith("image")):
+                cands.append(m["url"])
+    for l in e.get("links") or []:
+        if str(l.get("type", "")).startswith("image") and l.get("href"):
+            cands.append(l["href"])
+    m = re.search(r'<img[^>]+src="(https://[^"]+)"', (e.get("summary") or "") + " ".join(c.get("value", "") for c in e.get("content") or []))
+    if m:
+        cands.append(m.group(1))
+    for u in cands:
+        u = html.unescape(u)
+        if u.startswith("https://") and not re.search(r"(pixel|spacer|1x1|feedburner|blank)\.", u, re.I):
+            return u
+    return None
+
+
 def _get(feed):
     src, url, region = feed
     try:
@@ -37,7 +57,7 @@ def _get(feed):
                     ts = datetime(*e[k][:6], tzinfo=timezone.utc)
                     break
             out.append({"title": _clean(e.get("title")), "url": e.get("link"), "src": src, "region": region,
-                        "ts": ts.isoformat() if ts else None, "summary": _clean(e.get("summary"))[:300]})
+                        "ts": ts.isoformat() if ts else None, "summary": _clean(e.get("summary"))[:300], "img": _img(e)})
         return out
     except Exception as e:
         print("WARN feed", src, e)
@@ -115,7 +135,7 @@ def collect(universe, stock_news):
     for t, lst in stock_news.items():
         for n in lst[:3]:
             items.append({"title": n["title"], "url": n.get("url"), "src": n.get("src") or "Yahoo Finance",
-                          "region": "US" if "." not in t else "Asia", "ts": n.get("ts"), "summary": n.get("summary", ""),
+                          "region": "US" if "." not in t else "Asia", "ts": n.get("ts"), "summary": n.get("summary", ""), "img": n.get("img"),
                           "seed": t})
     keys = name_keys(universe)
     tickers = set(universe)

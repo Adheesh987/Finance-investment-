@@ -10,6 +10,7 @@
   const btn = document.getElementById('acct'), gateEl = document.getElementById('gate');
   const sb = ON ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce'}}) : null;
   const A = window.ACCT = {on: ON, user: null, username: null, owner: false, stage: 'loading'};
+  A.token = async () => { if (!sb) return null; try { const {data} = await sb.auth.getSession(); return data.session?.access_token || null; } catch { return null; } };
   const site = location.origin + location.pathname;
   const USER_RE = /^[A-Za-z0-9_]{3,20}$/;
   const pwOk = p => p.length >= 10 && /[A-Za-z]/.test(p) && /\d/.test(p);
@@ -85,6 +86,7 @@
     A.owner = !!(await sb.rpc('is_owner')).data;
     A.stage = 'in'; lock(false);
     await pull(); setBtn();
+    if (!localStorage.getItem('id_profile')) { location.hash = 'me=new'; return; }   // new account: ask the investing questions once
     if (sessionStorage.getItem('id_recovery')) { sessionStorage.removeItem('id_recovery'); location.hash = 'account=reset'; }
     else if (location.hash.startsWith('#account') || location.hash.startsWith('#admin')) route();
   }
@@ -109,7 +111,7 @@
       shell(f ? 'Reset your password' : 'Sign in', `<p class="mut">${o.bad ? '<span class="dn">That invite link is used, expired or revoked.</span> ' : ''}Signing in is optional: it saves your favourites and portfolios to your account.</p>
         <form id="gf" class="aform" novalidate><label>Email<input id="em" type="email" autocomplete="email" required></label>
         ${f ? '' : '<label>Password<input id="pw" type="password" autocomplete="current-password" required></label>'}
-        <button class="buy">${f ? 'Send reset link' : 'Sign in'}</button><p id="amsg"></p></form>
+        <button class="pri">${f ? 'Send reset link' : 'Sign in'}</button><p id="amsg"></p></form>
         <p class="sm"><a href="#" id="gsw">${f ? 'Back to sign in' : 'Forgot password?'}</a> · <a href="#" id="gback">Back</a></p>`);
       gateEl.querySelector('#gback').onclick = e => { e.preventDefault(); wantAuth = false; if (location.hash.startsWith('#account')) location.hash = 'home'; evaluate(); };
       gateEl.querySelector('#gsw').onclick = e => { e.preventDefault(); gate(f ? 'signin' : 'forgot'); };
@@ -130,7 +132,7 @@
          <label>Email<input id="em" type="email" autocomplete="email" required></label>
          <label>Password<input id="pw" type="password" autocomplete="new-password" required></label>
          <label>Confirm password<input id="pw2" type="password" autocomplete="new-password" required><span class="xs mut">At least 10 characters with a letter and a number.</span></label>
-         <button class="buy">Create my account</button><p id="amsg"></p></form>
+         <button class="pri">Create my account</button><p id="amsg"></p></form>
         <p class="xs mut">Next you'll link an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password...) for two-step sign-in.</p>`);
       gateEl.querySelector('#gf').onsubmit = async e => {
         e.preventDefault(); const u = val('un'), em = val('em'), pw = document.getElementById('pw').value;
@@ -152,7 +154,7 @@
     if (stage === 'mfa_setup') {
       shell('Turn on two-step sign-in', `<p class="mut">Every account needs it. Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy), then type the 6-digit code it shows.</p>
         <div id="qr" style="background:#fff;border-radius:6px;padding:10px;width:200px;height:200px;margin:8px 0"></div><p class="xs mut">Can't scan? Enter this key by hand: <code id="sec" style="user-select:all;word-break:break-all"></code></p>
-        <form id="gf" class="aform"><label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label><button class="buy">Turn on and continue</button><p id="amsg"></p></form>
+        <form id="gf" class="aform"><label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label><button class="pri">Turn on and continue</button><p id="amsg"></p></form>
         <p class="sm"><a href="#" id="gso">Sign out</a></p>`);
       gateEl.querySelector('#gso').onclick = e => { e.preventDefault(); signOut(); };
       (async () => {
@@ -171,7 +173,7 @@
     }
     if (stage === 'mfa_code') {
       shell('Enter your code', `<p class="mut">Open your authenticator app and type the 6-digit code for Invest Desk.</p>
-        <form id="gf" class="aform"><label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required autofocus></label><button class="buy">Verify</button><p id="amsg"></p></form>
+        <form id="gf" class="aform"><label>6-digit code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required autofocus></label><button class="pri">Verify</button><p id="amsg"></p></form>
         <details class="sm" style="margin-top:10px"><summary style="cursor:pointer;color:var(--br)">Lost your phone or authenticator?</summary><p class="mut">Use a backup authenticator if you added one. Otherwise the site owner can reset your two-step sign-in (owner: Supabase dashboard → Authentication → Users → your account → remove the MFA factor), and you'll set it up again on your next sign-in.</p></details>
         <p class="sm"><a href="#" id="gso">Sign out</a></p>`);
       gateEl.querySelector('#gso').onclick = e => { e.preventDefault(); signOut(); };
@@ -197,7 +199,7 @@
       main.innerHTML = `<h1>Set a new password</h1><section class="card" style="max-width:440px"><form id="fr" class="aform">
         <label>New password<input id="p1" type="password" autocomplete="new-password" required></label>
         <label>Confirm<input id="p2" type="password" autocomplete="new-password" required></label>
-        <p class="xs mut">At least 10 characters with a letter and a number.</p><button class="buy">Save password</button><p id="amsg"></p></form></section>`;
+        <p class="xs mut">At least 10 characters with a letter and a number.</p><button class="pri">Save password</button><p id="amsg"></p></form></section>`;
       document.getElementById('fr').onsubmit = async e => { e.preventDefault(); const p = val('p1');
         if (!pwOk(p)) return msg('Use at least 10 characters with a letter and a number.', 1); if (p !== val('p2')) return msg("Passwords don't match.", 1);
         busy(e.target, 1); const {error} = await sb.auth.updateUser({password: p}); busy(e.target, 0);
@@ -208,16 +210,18 @@
     const pos = S && S.pos ? Object.keys(S.pos).length : 0;
     main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolios and profile sync to any device you sign in on.</p>
      <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
-     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Create share links, switch them off, and manage who has an account.</p><a href="#admin"><button class="buy">Share links and people</button></a></section>' : ''}
+     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Create share links, switch them off, and manage who has an account.</p><a href="#admin"><button class="pri">Share links and people</button></a></section>' : ''}
      <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
-     <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="buy">Open my portfolio</button></a> <a href="#me"><button class="ghost">My investor profile</button></a></section>
+     <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="pri">Open my portfolio</button></a></section>
+     <section class="card" style="margin-top:12px"><h2>Preferences</h2>${(() => { const P = JSON.parse(localStorage.getItem('id_profile') || 'null'); const T = window.IDK.ptype ? window.IDK.ptype() : null;
+       return P && T ? `<p class="sm">${esc(T.n)} investor · max ${T.cap}% per stock · ${esc(T.markets.join(', '))}${T.monthly ? ` · S$${esc(T.monthly)} a month` : ''}</p>` : '<p class="sm mut">Not set yet.</p>'; })()}<a href="#me"><button class="ghost">Edit preferences</button></a></section>
      <section class="card" style="margin-top:12px"><h2>Security</h2>
       <p class="sm"><span class="up">✓</span> Two-step sign-in is on. Every sign-in needs your password and a 6-digit code.</p>
       <details style="margin:4px 0 12px"><summary class="sm" style="cursor:pointer;color:var(--br)">Optional: backup authenticator (in case you lose your phone)</summary>
         <div id="factors" class="sm mut" style="margin-top:8px">Loading your authenticators…</div>
         <div class="row" style="gap:6px;margin:8px 0 0"><button class="ghost" id="addf">Add a backup authenticator</button></div></details>
       <form id="fc" class="aform" style="max-width:440px"><label>New password<input id="p1" type="password" autocomplete="new-password"></label><label>Confirm<input id="p2" type="password" autocomplete="new-password"></label><button class="ghost">Change password</button><p id="amsg"></p></form>
-      <div class="row" style="margin-top:10px;gap:6px"><button class="sell" id="so">Sign out</button><button class="ghost" id="soall">Sign out on all devices</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
+      <div class="row" style="margin-top:10px;gap:6px"><button class="ghost" id="so">Sign out</button><button class="ghost" id="soall">Sign out on all devices</button><button class="ghost" id="del">Delete my saved data</button></div></section>`;
     main.querySelectorAll('[data-unwatch]').forEach(b => b.onclick = () => { store.set('id_watch', store.get('id_watch', []).filter(x => x !== b.dataset.unwatch)); ROUTES.account(); });
     document.getElementById('fc').onsubmit = async e => { e.preventDefault(); const p = val('p1');
       if (!pwOk(p)) return msg('Use at least 10 characters with a letter and a number.', 1); if (p !== val('p2')) return msg("Passwords don't match.", 1);
@@ -232,7 +236,7 @@
       if (error) return toast(error.message);
       const box = document.getElementById('factors'); const img = new Image(); img.src = data.totp.qr_code; img.alt = 'QR code'; img.style.cssText = 'width:180px;background:#fff;border-radius:6px;padding:8px';
       box.innerHTML = `<p class="sm">Scan with your backup device, then enter its code.</p>`; box.appendChild(img);
-      box.insertAdjacentHTML('beforeend', `<p class="xs mut">Key: <code style="user-select:all;word-break:break-all">${esc(data.totp.secret)}</code></p><form id="bf" class="row" style="gap:6px"><input id="bcode" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="width:9em"><button class="buy">Add</button></form>`);
+      box.insertAdjacentHTML('beforeend', `<p class="xs mut">Key: <code style="user-select:all;word-break:break-all">${esc(data.totp.secret)}</code></p><form id="bf" class="row" style="gap:6px"><input id="bcode" inputmode="numeric" maxlength="6" placeholder="6-digit code" style="width:9em"><button class="pri">Add</button></form>`);
       document.getElementById('bf').onsubmit = async e => { e.preventDefault(); const {error: e2} = await sb.auth.mfa.challengeAndVerify({factorId: data.id, code: (document.getElementById('bcode').value || '').trim()});
         if (e2) return toast('That code didn\u2019t match. Try the current one.'); toast('Backup authenticator added'); ROUTES.account(); }; };
     document.getElementById('syncnow').onclick = async () => { await push(); ROUTES.account(); };
@@ -255,24 +259,24 @@
     const slink = k => `${site}?k=${k}`;
     main.innerHTML = `<h1>Share links and people</h1>
      <section class="card"><h2>Share links</h2><p class="sm mut" style="margin-top:-4px">The site only opens through one of these links. Give each person their own so you can switch one off without affecting the others. Anyone holding an active link can view the site; no account needed.</p>
-      <form id="ns" class="row" style="gap:6px;margin:6px 0 10px"><input id="nsl" maxlength="60" placeholder="Who is it for?" required style="flex:1;min-width:0"><button class="buy">Create link</button></form><div id="newshare"></div>
+      <form id="ns" class="row" style="gap:6px;margin:6px 0 10px"><input id="nsl" maxlength="60" placeholder="Who is it for?" required style="flex:1;min-width:0"><button class="pri">Create link</button></form><div id="newshare"></div>
       ${(shares || []).map(s => `<div class="li"><span><div class="nm">${esc(s.label)}</div><div class="sub"><span class="${s.revoked ? 'dn' : 'up'}">${s.revoked ? 'Switched off' : 'Active'}</span> · made ${esc(s.created_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px">${s.revoked ? `<button class="ghost" data-sharetoggle="${esc(s.key)}" data-on="1" style="min-height:32px">Switch on</button>` : `<button class="ghost" data-copy="${esc(slink(s.key))}" style="min-height:32px">Copy link</button><button class="ghost" data-sharetoggle="${esc(s.key)}" data-on="0" style="min-height:32px">Switch off</button>`}</span></div>`).join('') || '<p class="mut sm">No links yet.</p>'}</section>
      <h2 style="margin-top:18px">Accounts (optional)</h2><p class="mut" style="margin-top:-4px">Only needed if someone wants their favourites and portfolios saved across devices. Each person gets their own link. It works once and creates one account; after that they sign in with their email, password and authenticator code.</p>
      <section class="card"><h2>New invite link</h2><form id="ni" class="aform" style="max-width:440px">
       <label>Who is it for?<input id="nl" maxlength="60" placeholder="e.g. Brother, Kanav, Prof Tan" required></label>
       <label>Link expires after<select id="nd"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
-      <button class="buy">Create link</button><p id="amsg"></p></form><div id="newlink"></div></section>
+      <button class="pri">Create link</button><p id="amsg"></p></form><div id="newlink"></div></section>
      <section class="card" style="margin-top:12px"><h2>Invite links (${(inv || []).length})</h2>${(inv || []).map(i => { const [s, c] = status(i), open = !i.used_by && !i.revoked && new Date(i.expires_at) > new Date();
        return `<div class="li"><span><div class="nm">${esc(i.label)}</div><div class="sub"><span class="${c}">${esc(s)}</span> · made ${esc(i.created_at.slice(0, 10))}${open ? ` · expires ${esc(i.expires_at.slice(0, 10))}` : ''}</div></span><span class="r row" style="gap:6px">${open ? `<button class="ghost" data-copy="${esc(link(i.code))}" style="min-height:32px">Copy link</button>` : ''}${!i.revoked ? `<button class="ghost" data-revoke="${esc(i.code)}" data-user="${esc(i.used_by || '')}" style="min-height:32px">${i.used_by ? 'Remove access' : 'Revoke'}</button>` : ''}</span></div>`; }).join('') || '<p class="mut sm">No invites yet.</p>'}</section>
      <section class="card" style="margin-top:12px"><h2>People with access</h2>${(mem || []).map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')} ${m.role === 'owner' ? '<span class="tag">owner</span>' : ''}</div><div class="sub">joined ${esc(m.joined_at.slice(0, 10))} · <span class="${m.active ? 'up' : 'dn'}">${m.active ? 'active' : 'access removed'}</span></div></span>${m.role !== 'owner' ? `<button class="ghost" data-active="${esc(m.user_id)}" data-on="${m.active ? 0 : 1}" style="min-height:32px">${m.active ? 'Remove access' : 'Restore access'}</button>` : ''}</div>`).join('')}</section>`;
     document.getElementById('ns').onsubmit = async e => { e.preventDefault(); const label = val('nsl'); if (!label) return;
       const {data, error} = await sb.from('share_links').insert({label}).select().single(); if (error) return toast(error.message);
-      const L = slink(data.key); document.getElementById('newshare').innerHTML = `<p class="sm">Send this to <b>${esc(label)}</b>:</p><div class="row" style="gap:6px;margin-bottom:10px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="buy" data-copy="${esc(L)}">Copy</button></div>`; e.target.reset(); };
+      const L = slink(data.key); document.getElementById('newshare').innerHTML = `<p class="sm">Send this to <b>${esc(label)}</b>:</p><div class="row" style="gap:6px;margin-bottom:10px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="pri" data-copy="${esc(L)}">Copy</button></div>`; e.target.reset(); };
     document.getElementById('ni').onsubmit = async e => { e.preventDefault(); const label = val('nl'); if (!label) return;
       busy(e.target, 1); const days = +document.getElementById('nd').value;
       const {data, error} = await sb.from('invites').insert({label, expires_at: new Date(Date.now() + days * 864e5).toISOString()}).select().single(); busy(e.target, 0);
       if (error) return msg(error.message, 1);
-      const L = link(data.code); document.getElementById('newlink').innerHTML = `<p class="sm" style="margin-top:8px">Send this to <b>${esc(label)}</b> privately. It works once.</p><div class="row" style="gap:6px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="buy" data-copy="${esc(L)}">Copy</button></div>`;
+      const L = link(data.code); document.getElementById('newlink').innerHTML = `<p class="sm" style="margin-top:8px">Send this to <b>${esc(label)}</b> privately. It works once.</p><div class="row" style="gap:6px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="pri" data-copy="${esc(L)}">Copy</button></div>`;
       e.target.reset(); };
     main.onclick = async e => {
       const c = e.target.closest('[data-copy]'); if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('Link copied'); } catch { const i = document.getElementById('nlv'); if (i) { i.select(); } toast('Select the link and copy it'); } return; }

@@ -2,7 +2,7 @@
 
 Usage: python scripts/build.py [--offline]   (--offline uses cached history only, for testing)
 """
-import json, os, sys, time, math
+import json, os, re, sys, time, math
 from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
@@ -670,7 +670,8 @@ def main():
         reg = regions[t]
         m = metrics[t]
         sc = S.loc[t].to_dict() if t in S.index else {}
-        item = {"t": t, "n": name, "r": reg, "idx": u.get("idx", []), "sec": sectors[t], "ind": info.get("industry") or u.get("industry"),
+        _web = re.sub(r"^https?://(www\.)?", "", str(info.get("website") or "")).split("/")[0] or None
+        item = {"t": t, "n": name, "r": reg, "web": _web, "idx": u.get("idx", []), "sec": sectors[t], "ind": info.get("industry") or u.get("industry"),
                 "ccy": info.get("currency") or REGIONS[reg][1], "px": r2(s.iloc[-1], 4), "d1": chg(t, 1), "w1": chg(t, 5), "m1": chg(t, 21),
                 "m3": chg(t, 63), "y1": chg(t, 252), "ytd": ytd(t), "mc": info.get("marketCap"), "pe": r2(info.get("trailingPE"), 1),
                 "fpe": r2(info.get("forwardPE"), 1), "dy": r2(m.get("dy") * 100, 2) if m.get("dy") and m.get("dy") < 0.15 else None,   # >15% is almost always a one-off special payout
@@ -713,7 +714,7 @@ def main():
             "f_reasons": [{"effect": e, "text": tx} for e, tx in reasons_f],
             "votes": votes.get(t, {}), "calib": cal_for(ml.get(t)),
             "patterns": [dict(p, **{"test": pat_stats.get(p["pattern"], {})}) for p in pat_now.get(t, [])],
-            "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts"), "sent": n.get("sent")} for n in stock_news.get(t, [])][:8]
+            "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts"), "sent": n.get("sent"), "img": n.get("img")} for n in stock_news.get(t, [])][:8]
                      + [{"title": n["title"], "src": n["src"], "url": n["url"], "ts": n["ts"]} for n in feed if t in n["tickers"]][:6]),
             "sent": r2(sent.get(t), 2) if sent.get(t) is not None else None,
             "evidence": {k: r2(v, 0) for k, v in comp.get(t, {}).items()},

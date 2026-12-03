@@ -567,8 +567,14 @@ def _news(tk):
             ts = c.get("pubDate") or c.get("displayTime")
             if not ts and it.get("providerPublishTime"):
                 ts = datetime.fromtimestamp(it["providerPublishTime"], tz=timezone.utc).isoformat()
+            img = None
+            th = c.get("thumbnail") or {}
+            if isinstance(th, dict):
+                res = [r for r in (th.get("resolutions") or []) if isinstance(r, dict) and r.get("url")]
+                res.sort(key=lambda r: abs((r.get("width") or 0) - 320))   # the size closest to a phone thumbnail
+                img = (res[0]["url"] if res else None) or th.get("originalUrl")
             out.append({"title": title, "src": prov or "Yahoo Finance", "url": url, "ts": ts,
-                        "summary": (c.get("summary") or "")[:280]})
+                        "summary": (c.get("summary") or "")[:280], "img": img if img and str(img).startswith("https://") else None})
     except Exception:
         pass
     return out
