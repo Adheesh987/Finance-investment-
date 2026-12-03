@@ -17,12 +17,18 @@
   const msg = (t, bad) => { const m = document.getElementById('amsg'); if (m) { m.textContent = t; m.className = 'sm ' + (bad ? 'dn' : 'up'); } };
   const busy = (f, on) => f.querySelectorAll('button,input').forEach(x => x.disabled = on);
 
-  // a personal invite arrives as ?invite=CODE; keep it for this tab and clean the address bar
+  // a share link arrives as ?k=KEY (remembered on this device); a personal account invite as ?invite=CODE
   const qs = new URLSearchParams(location.search);
-  if (qs.get('invite')) { sessionStorage.setItem('id_invite', qs.get('invite')); history.replaceState(null, '', site + location.hash); }
+  if (qs.get('k')) { try { localStorage.setItem('id_key', qs.get('k')); } catch {} }
+  if (qs.get('invite')) sessionStorage.setItem('id_invite', qs.get('invite'));
+  if (qs.get('k') || qs.get('invite')) history.replaceState(null, '', site + location.hash);
+  let keyState = null;
+  async function keyOk() { if (keyState !== null) return keyState; const k = localStorage.getItem('id_key'); if (!k) return keyState = false;
+    const {data} = await sb.rpc('check_share', {k}); keyState = !!data; if (!keyState) localStorage.removeItem('id_key'); return keyState; }
+  let wantAuth = false;   // set when a guest chooses to sign in
 
   function lock(on) { document.body.classList.toggle('locked', on); if (gateEl) gateEl.hidden = !on; }
-  function setBtn() { if (!btn) return; btn.hidden = !ON || !A.user || A.stage !== 'in'; btn.textContent = A.username || 'Account'; btn.classList.add('in'); }
+  function setBtn() { if (!btn) return; btn.hidden = !ON || !['in', 'guest'].includes(A.stage); btn.textContent = A.stage === 'in' ? (A.username || 'Account') : 'Sign in'; btn.classList.toggle('in', A.stage === 'in'); }
   if (!ON) lock(false);
 
   // ---- sync: every change to a synced key is pushed (debounced) to the person's own row
@@ -67,7 +73,9 @@
     if (!A.user) {
       const code = sessionStorage.getItem('id_invite');
       if (code) { const {data: label} = await sb.rpc('check_invite', {c: code}); if (label) return gate('invite', {label, code}); sessionStorage.removeItem('id_invite'); A.badInvite = true; }
-      return gate('signin', {bad: A.badInvite});
+      if (wantAuth) return gate('signin', {bad: A.badInvite});
+      if (await keyOk()) { A.stage = 'guest'; lock(false); setBtn(); return; }      // opened with a valid share link
+      return gate('nokey');
     }
     const {data: aal} = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal?.nextLevel !== 'aal2') return gate('mfa_setup');          // no authenticator app yet
@@ -92,15 +100,18 @@
   function gate(stage, o = {}) {
     A.stage = stage; lock(true); setBtn();
     const shell = (title, body) => { gateEl.innerHTML = `<div class="gatebox"><div class="logo" style="margin-bottom:14px">Invest Desk</div><h1>${title}</h1>${body}</div>`; };
-    if (stage === 'loading') return shell('Loading…', '<p class="mut">Checking your sign-in.</p>');
+    if (stage === 'loading') return shell('Loading…', '<p class="mut">Checking your access.</p>');
+    if (stage === 'nokey') { shell('Private site', '<p>This site only opens through the private link you were sent. Please use that link.</p><p class="sm" style="margin-top:18px"><a href="#" id="gown">Owner sign in</a></p>');
+      gateEl.querySelector('#gown').onclick = e => { e.preventDefault(); wantAuth = true; gate('signin'); }; return; }
     if (stage === 'revoked') { shell('Access removed', '<p>Your access to this private site has been turned off by the owner.</p><button class="ghost" id="gso">Sign out</button>'); gateEl.querySelector('#gso').onclick = signOut; return; }
     if (stage === 'signin' || stage === 'forgot') {
       const f = stage === 'forgot';
-      shell(f ? 'Reset your password' : 'Sign in', `<p class="mut">This is a private site. ${o.bad ? '<span class="dn">That invite link is used, expired or revoked.</span> ' : ''}You need an account created from your personal invite link.</p>
+      shell(f ? 'Reset your password' : 'Sign in', `<p class="mut">${o.bad ? '<span class="dn">That invite link is used, expired or revoked.</span> ' : ''}Signing in is optional: it saves your favourites and portfolios to your account.</p>
         <form id="gf" class="aform" novalidate><label>Email<input id="em" type="email" autocomplete="email" required></label>
         ${f ? '' : '<label>Password<input id="pw" type="password" autocomplete="current-password" required></label>'}
         <button class="buy">${f ? 'Send reset link' : 'Sign in'}</button><p id="amsg"></p></form>
-        <p class="sm"><a href="#" id="gsw">${f ? 'Back to sign in' : 'Forgot password?'}</a></p>`);
+        <p class="sm"><a href="#" id="gsw">${f ? 'Back to sign in' : 'Forgot password?'}</a> · <a href="#" id="gback">Back</a></p>`);
+      gateEl.querySelector('#gback').onclick = e => { e.preventDefault(); wantAuth = false; if (location.hash.startsWith('#account')) location.hash = 'home'; evaluate(); };
       gateEl.querySelector('#gsw').onclick = e => { e.preventDefault(); gate(f ? 'signin' : 'forgot'); };
       gateEl.querySelector('#gf').onsubmit = async e => {
         e.preventDefault(); const em = val('em'); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.', 1);
@@ -175,6 +186,7 @@
   ROUTES.account = arg => {
     const main = document.getElementById('main');
     if (!ON) { main.innerHTML = `<h1>Account</h1><section class="card"><p>Logins aren't switched on for this site yet.</p></section>`; return; }
+    if (A.stage === 'guest') { wantAuth = true; gate('signin'); return; }
     if (A.stage !== 'in') return;
     if (arg === 'reset') {
       main.innerHTML = `<h1>Set a new password</h1><section class="card" style="max-width:440px"><form id="fr" class="aform">
@@ -213,13 +225,19 @@
     const main = document.getElementById('main');
     if (A.stage !== 'in' || !A.owner) { main.innerHTML = '<h1>Not available</h1>'; return; }
     main.innerHTML = '<h1>Invites and people</h1><p class="mut">Loading…</p>';
-    const [{data: inv, error: e1}, {data: mem}] = await Promise.all([
-      sb.from('invites').select('*').order('created_at', {ascending: false}), sb.from('members').select('*').order('joined_at', {ascending: false})]);
+    const [{data: inv, error: e1}, {data: mem}, {data: shares}] = await Promise.all([
+      sb.from('invites').select('*').order('created_at', {ascending: false}), sb.from('members').select('*').order('joined_at', {ascending: false}),
+      sb.from('share_links').select('*').order('created_at', {ascending: false})]);
     if (e1) { main.innerHTML = `<h1>Invites and people</h1><p class="dn">${esc(e1.message)}</p>`; return; }
     const who = id => (mem || []).find(m => m.user_id === id)?.label || 'someone';
     const status = i => i.revoked ? ['Revoked', 'dn'] : i.used_by ? [`Used by ${who(i.used_by)}`, 'up'] : new Date(i.expires_at) < new Date() ? ['Expired', 'mut'] : ['Waiting to be used', 'am'];
     const link = c => `${site}?invite=${c}`;
-    main.innerHTML = `<h1>Invites and people</h1><p class="mut" style="margin-top:-4px">Each person gets their own link. It works once and creates one account; after that they sign in with their email, password and authenticator code.</p>
+    const slink = k => `${site}?k=${k}`;
+    main.innerHTML = `<h1>Share links and people</h1>
+     <section class="card"><h2>Share links</h2><p class="sm mut" style="margin-top:-4px">The site only opens through one of these links. Give each person their own so you can switch one off without affecting the others. Anyone holding an active link can view the site; no account needed.</p>
+      <form id="ns" class="row" style="gap:6px;margin:6px 0 10px"><input id="nsl" maxlength="60" placeholder="Who is it for?" required style="flex:1;min-width:0"><button class="buy">Create link</button></form><div id="newshare"></div>
+      ${(shares || []).map(s => `<div class="li"><span><div class="nm">${esc(s.label)}</div><div class="sub"><span class="${s.revoked ? 'dn' : 'up'}">${s.revoked ? 'Switched off' : 'Active'}</span> · made ${esc(s.created_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px">${s.revoked ? `<button class="ghost" data-sharetoggle="${esc(s.key)}" data-on="1" style="min-height:32px">Switch on</button>` : `<button class="ghost" data-copy="${esc(slink(s.key))}" style="min-height:32px">Copy link</button><button class="ghost" data-sharetoggle="${esc(s.key)}" data-on="0" style="min-height:32px">Switch off</button>`}</span></div>`).join('') || '<p class="mut sm">No links yet.</p>'}</section>
+     <h2 style="margin-top:18px">Accounts (optional)</h2><p class="mut" style="margin-top:-4px">Only needed if someone wants their favourites and portfolios saved across devices. Each person gets their own link. It works once and creates one account; after that they sign in with their email, password and authenticator code.</p>
      <section class="card"><h2>New invite link</h2><form id="ni" class="aform" style="max-width:440px">
       <label>Who is it for?<input id="nl" maxlength="60" placeholder="e.g. Brother, Kanav, Prof Tan" required></label>
       <label>Link expires after<select id="nd"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
@@ -227,6 +245,9 @@
      <section class="card" style="margin-top:12px"><h2>Invite links (${(inv || []).length})</h2>${(inv || []).map(i => { const [s, c] = status(i), open = !i.used_by && !i.revoked && new Date(i.expires_at) > new Date();
        return `<div class="li"><span><div class="nm">${esc(i.label)}</div><div class="sub"><span class="${c}">${esc(s)}</span> · made ${esc(i.created_at.slice(0, 10))}${open ? ` · expires ${esc(i.expires_at.slice(0, 10))}` : ''}</div></span><span class="r row" style="gap:6px">${open ? `<button class="ghost" data-copy="${esc(link(i.code))}" style="min-height:32px">Copy link</button>` : ''}${!i.revoked ? `<button class="ghost" data-revoke="${esc(i.code)}" data-user="${esc(i.used_by || '')}" style="min-height:32px">${i.used_by ? 'Remove access' : 'Revoke'}</button>` : ''}</span></div>`; }).join('') || '<p class="mut sm">No invites yet.</p>'}</section>
      <section class="card" style="margin-top:12px"><h2>People with access</h2>${(mem || []).map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')} ${m.role === 'owner' ? '<span class="tag">owner</span>' : ''}</div><div class="sub">joined ${esc(m.joined_at.slice(0, 10))} · <span class="${m.active ? 'up' : 'dn'}">${m.active ? 'active' : 'access removed'}</span></div></span>${m.role !== 'owner' ? `<button class="ghost" data-active="${esc(m.user_id)}" data-on="${m.active ? 0 : 1}" style="min-height:32px">${m.active ? 'Remove access' : 'Restore access'}</button>` : ''}</div>`).join('')}</section>`;
+    document.getElementById('ns').onsubmit = async e => { e.preventDefault(); const label = val('nsl'); if (!label) return;
+      const {data, error} = await sb.from('share_links').insert({label}).select().single(); if (error) return toast(error.message);
+      const L = slink(data.key); document.getElementById('newshare').innerHTML = `<p class="sm">Send this to <b>${esc(label)}</b>:</p><div class="row" style="gap:6px;margin-bottom:10px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="buy" data-copy="${esc(L)}">Copy</button></div>`; e.target.reset(); };
     document.getElementById('ni').onsubmit = async e => { e.preventDefault(); const label = val('nl'); if (!label) return;
       busy(e.target, 1); const days = +document.getElementById('nd').value;
       const {data, error} = await sb.from('invites').insert({label, expires_at: new Date(Date.now() + days * 864e5).toISOString()}).select().single(); busy(e.target, 0);
@@ -237,6 +258,7 @@
       const c = e.target.closest('[data-copy]'); if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('Link copied'); } catch { const i = document.getElementById('nlv'); if (i) { i.select(); } toast('Select the link and copy it'); } return; }
       const r = e.target.closest('[data-revoke]'); if (r) { if (!confirm(r.dataset.user ? 'Remove this person’s access?' : 'Revoke this invite link?')) return;
         await sb.from('invites').update({revoked: true}).eq('code', r.dataset.revoke); if (r.dataset.user) await sb.from('members').update({active: false}).eq('user_id', r.dataset.user); ROUTES.admin(); return; }
+      const st = e.target.closest('[data-sharetoggle]'); if (st) { if (st.dataset.on === '0' && !confirm('Switch this link off? Anyone using it will lose access.')) return; await sb.from('share_links').update({revoked: st.dataset.on === '0'}).eq('key', st.dataset.sharetoggle); ROUTES.admin(); return; }
       const m = e.target.closest('[data-active]'); if (m) { await sb.from('members').update({active: m.dataset.on === '1'}).eq('user_id', m.dataset.active); ROUTES.admin(); }
     };
   };
