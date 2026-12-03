@@ -273,6 +273,38 @@ JUNK = re.compile(r"warrant|\bunits?\b|\bright(s)?\b|preferred|\bnotes?\b|debent
                   r"trust preferred|\bbonds?\b|\betn\b|exchange.traded|acquisition corp|capital trust", re.I)
 
 
+def cn_probe():
+    """China's list sites block overseas servers, so test every valid A-share code on Yahoo and keep the ones that trade."""
+    import yfinance as yf
+    f = os.path.join(CACHE, "cn_probe.json")
+    prev = jload(f, {}) or {}
+    if prev.get("codes") and time.time() - prev.get("at", 0) < 7 * 86400:
+        log("CN listed (probe cache):", len(prev["codes"])); return {c: c.split(".")[0] for c in prev["codes"]}
+    cand = [f"{i:06d}.SS" for i in list(range(600000, 606000)) + list(range(688000, 689100))] + \
+           [f"{i:06d}.SZ" for i in list(range(1, 3100)) + list(range(300000, 302000))]
+    live = []
+    for i in range(0, len(cand), 250):
+        chunk = cand[i:i + 250]
+        try:
+            df = yf.download(chunk, period="5d", interval="1d", group_by="ticker", progress=False, threads=True, auto_adjust=False)
+            for t in chunk:
+                try:
+                    v = df[t]["Volume"].dropna()
+                    if len(v) and v.sum() > 0:
+                        live.append(t)
+                except Exception:
+                    pass
+        except Exception as e:
+            log("WARN CN probe chunk failed", e)
+        time.sleep(0.5)
+    if len(live) > 2000:
+        jsave(f, {"at": time.time(), "codes": live})
+    elif prev.get("codes"):
+        live = prev["codes"]
+    log("CN listed (probe):", len(live))
+    return {c: c.split(".")[0] for c in live}
+
+
 def full_listings():
     """Every common stock / REIT on NYSE+Nasdaq, SGX, HKEX main board, Tokyo (Prime/Standard/Growth) and Shanghai+Shenzhen."""
     out = {}
@@ -364,6 +396,8 @@ def full_listings():
             log("CN listed (backup):", len(out) - n0)
         except Exception as e:
             log("WARN CN backup listing failed", e)
+    if sum(1 for t in out if t.endswith((".SS", ".SZ"))) < 1000:   # last resort: probe every A-share code range on Yahoo (cached a week)
+        out.update(cn_probe())
     try:   # Singapore: SGX securities feed
         P = requests.get("https://api.sgx.com/securities/v1.1?excludetypes=bonds", headers=UA, timeout=30).json()["data"]["prices"]
         for p in P:
