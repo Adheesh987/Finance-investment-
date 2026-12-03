@@ -1,6 +1,6 @@
 # Invest Desk
 
-**Live site: https://adheesh987.github.io/Finance-investment-/**
+**Private site: link shared by the owner only. Not listed in search engines.**
 
 A free, self-updating stock research desk with verdicts, analysis and a paper-trading simulator, covering:
 
