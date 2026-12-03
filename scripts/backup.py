@@ -75,6 +75,13 @@ def parse_gf(page):
            "employees": _num(about.get("Employees"))}
     if out["industry"] == "-":
         out["industry"] = None
+    desc = re.search(r'class="RaUwRb"><div[^>]*><span>(.*?)</span>', page, re.S)
+    out["desc"] = _html.unescape(re.sub("<[^>]+>", "", desc.group(1))).strip() if desc else None
+    for lab, key in (("Headquarters", "hq"), ("Website", "website"), ("Founded", "founded"), ("CEO", "ceo")):
+        m = re.search(r'<span class="OspXqd">' + lab + r'</span>.{0,300}?class="oJCxTc"[^>]*>(.{0,400}?)</span>', page, re.S)
+        v = _html.unescape(re.sub("<[^>]+>", " ", m.group(1))).strip() if m else ""
+        v = re.sub(r"\s+", " ", v)
+        out[key] = v if v and v != "-" else None
     return out
 
 
@@ -85,7 +92,7 @@ def google_finance(tickers, ttl_days=5, max_new=160):
     for t in tickers:
         path = os.path.join(CACHE, "gf", t.replace("^", "_") + ".json")
         c = jload(path, None)
-        if c and time.time() - c.get("ts", 0) < ttl_days * 86400:
+        if c and c.get("v") == 2 and time.time() - c.get("ts", 0) < ttl_days * 86400:
             if c.get("data"):
                 res[t] = c["data"]
             continue
@@ -106,7 +113,7 @@ def google_finance(tickers, ttl_days=5, max_new=160):
             except Exception as e:
                 log("gf", t, e)
             time.sleep(0.4)
-        jsave(path, {"ts": time.time(), "data": data})
+        jsave(path, {"ts": time.time(), "v": 2, "data": data})
         if data:
             res[t] = data
     log(f"google finance: {len(res)}/{len(tickers)} found, {fresh} pages loaded")

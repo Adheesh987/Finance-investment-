@@ -26,7 +26,7 @@ const toast = t => { const el = $('#toast'); el.textContent = t; el.hidden = fal
 const fname = t => t.replace('^', '_');
 const riskOf = v => v == null ? ['Unknown', 'mut'] : v < 20 ? ['Low', 'up'] : v < 30 ? ['Medium', 'mut'] : v < 45 ? ['High', 'dn'] : ['Very high', 'dn'];
 
-async function j(p) { const r = await fetch(p, {cache: 'no-cache'}); if (!r.ok) throw new Error(p); return r.json(); }
+async function j(p) { const r = await fetch(p, {cache: 'no-cache'}); if (!r.ok) throw new Error(p); const t = await r.text(); try { return JSON.parse(t); } catch { return JSON.parse(t.replace(/\bNaN\b|-?\bInfinity\b/g, 'null')); } }  // tolerate stray NaN from older data files
 const detailCache = {};
 const bucket = t => [...t].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 8, 0);
 async function detail(t) {
@@ -351,7 +351,7 @@ function mMacro() {
 }
 let SS = {reg: 'US', per: 'd1', sec: null, ind: null};
 const PER = [['d1', '1D'], ['w1', '1W'], ['m1', '1M'], ['m3', '3M'], ['ytd', 'YTD'], ['y1', '1Y']];
-const PALETTE = ['#0b5d63', '#2f9b5f', '#f59e0b', '#8b7cf6', '#ef4444', '#38bdf8', '#d946ef', '#84cc16', '#f97316', '#14b8a6', '#6366f1', '#a3a3a3', '#eab308', '#0ea5e9'];
+const PALETTE = ['#ff9f1c', '#2f9b5f', '#f59e0b', '#8b7cf6', '#ef4444', '#38bdf8', '#d946ef', '#84cc16', '#f97316', '#14b8a6', '#6366f1', '#a3a3a3', '#eab308', '#0ea5e9'];
 function groupStats(rows, key) {
   const G = {};
   rows.forEach(r => { const k = r[key] || 'Other'; (G[k] = G[k] || []).push(r); });
@@ -441,6 +441,70 @@ function summaryLine(d) {
   const dn = [...(d.f_reasons || []).filter(x => x.effect === 'down').map(x => x.text), ...(d.ml_reasons || []).filter(x => x.effect === 'down').map(x => x.factor + (x.value ? ' ' + x.value : ''))];
   const verb = {'Strong Buy': 'One of the best opportunities in its market right now', 'Buy': 'Worth buying', 'Hold': 'Fine to hold, not a priority to buy', 'Sell': 'Better opportunities elsewhere; consider selling', 'Strong Sell': 'Among the weakest in its market; avoid'}[d.rt];
   return `${verb}. ${up.length ? 'Working for it: ' + up.slice(0, 2).join('; ') + '.' : ''} ${dn.length ? 'Against it: ' + dn.slice(0, 2).join('; ') + '.' : ''}`.trim();
+}
+// ------------------------------------------------------------ stock page: quote strip, about, score breakdown
+const isFund = d => d.cls === 'ETF' || d.cls === 'Fund';
+function quoteStrip(d, info, rows) {
+  const L = rows[rows.length - 1] || [], P = rows[rows.length - 2] || [];
+  const avgV = rows.length > 60 ? rows.slice(-60).reduce((s, x) => s + (x[5] || 0), 0) / 60 : null;
+  const rng = (lo, hi) => lo != null && hi != null ? `${num(lo, 2)}–${num(hi, 2)}` : '–';
+  const F = [['Open', num(L[1], 2)], ['Day range', rng(L[3], L[2])], ['Prev close', num(P[4], 2)], ['52-week range', rng(info.fiftyTwoWeekLow, info.fiftyTwoWeekHigh)]];
+  if (isFund(d)) F.push(['Fund size', big(info.totalAssets, d.ccy)], ['Yearly fee', info.netExpenseRatio != null ? num(info.netExpenseRatio, 2) + '%' : '–'], ['Yield', d.dy != null ? num(d.dy, 2) + '%' : '–'], ['Category', info.category || d.cat || '–']);
+  else F.push(['Market cap', big(d.mc, d.ccy)], ['P/E', num(d.pe, 1)], ['Forward P/E', num(d.fpe, 1)], ['Dividend yield', d.dy != null ? num(d.dy, 2) + '%' : '–'], ['Beta', num(d.beta, 2)], ['Next earnings', d.ed || '–']);
+  F.push(['Volume', big(L[5])], ['Avg volume (3M)', big(avgV)], ['1-year return', `<span class="${cls(d.y1)}">${pc(d.y1)}</span>`], ['YTD', `<span class="${cls(d.ytd)}">${pc(d.ytd)}</span>`]);
+  return `<div class="qstrip">${F.map(([k, v]) => `<div><div class="k">${k}</div><div class="v${/range/.test(k) ? ' rg' : ''}">${v}</div></div>`).join('')}</div>`;
+}
+function aboutHTML(d, info) {
+  const F = isFund(d);
+  let s = d.summary || info.longBusinessSummary || '';
+  if (!s && F) s = `${d.n} is ${d.cls === 'Fund' ? 'a mutual fund' : 'an exchange-traded fund (ETF)'}${info.fundFamily ? ` run by ${info.fundFamily}` : ''}. ${info.category || d.cat ? `It belongs to the ${info.category || d.cat} category. ` : ''}One unit gives you a slice of everything it holds, so it rises and falls with the market or theme it follows rather than with a single company.`;
+  const cut = s.length > 480 ? s.slice(0, Math.max(s.lastIndexOf('. ', 480) + 1, 200)) : s;
+  const site = info.website ? String(info.website).replace(/^https?:\/\//, '').replace(/\/$/, '') : null;
+  const facts = F ? [['Provider', info.fundFamily], ['Category', info.category || d.cat], ['Fund size', info.totalAssets ? big(info.totalAssets, d.ccy) : null], ['Yearly fee', info.netExpenseRatio != null ? num(info.netExpenseRatio, 2) + '%' : null], ['Listed in', REG[d.r]]]
+    : [['Sector', d.sec], ['Industry', d.ind], ['Headquarters', info._hq || [info.city, info.country].filter(Boolean).join(', ') || null], ['Founded', info._founded], ['CEO', info._ceo], ['Employees', info.fullTimeEmployees ? Number(info.fullTimeEmployees).toLocaleString('en-US') : null], ['Website', site ? `<a href="https://${esc(site)}" target="_blank" rel="noopener">${esc(site)}</a>` : null]];
+  return `<h2>About ${esc(d.n)}</h2>
+   ${s ? `<p style="margin:0">${esc(cut)}${cut.length < s.length ? ` <details style="display:inline"><summary class="xs" style="display:inline;cursor:pointer;color:var(--br)">more</summary><span>${esc(s.slice(cut.length))}</span></details>` : ''}</p>` : '<p class="mut sm" style="margin:0">No company description available yet.</p>'}
+   <div class="facts">${facts.filter(f => f[1]).map(([k, v]) => `<div><div class="k">${k}</div><div>${k === 'Website' ? v : esc(v)}</div></div>`).join('')}</div>
+   ${info._src?.longBusinessSummary ? '<p class="xs mut" style="margin:8px 0 0">Profile from Google Finance / Wikipedia.</p>' : ''}`;
+}
+function scoreHTML(d) {
+  const E = d.evidence || {}, W = d.weights || {}, F = isFund(d);
+  const grp = F ? 'ETFs and funds we track' : `similar stocks in ${REG[d.r]}`;
+  const has = Object.keys(W).filter(k => E[k] != null), wsum = has.reduce((s, k) => s + W[k], 0) || 1;
+  const nNews = (d.news || []).length;
+  const INFO = {
+    'Fundamentals': ['Is the business cheap, profitable and growing?', 'Value, profitability and growth compared with companies in the same sector.', 'Fama & French value premium, Novy-Marx profitability, Asness quality-minus-junk, Piotroski F-score.'],
+    'Price models': ['What do our forecasting models expect for the next 3 months?', 'Eleven models (regressions, decision trees, neural networks) trained on price, volume and risk patterns.', 'Tested on 12 years of history they called the direction vs the market right about 60% of the time. That hit rate is the only accuracy number here.'],
+    'Analysts': ['What do professional analysts say?', 'Average rating, price-target upside and recent upgrades or downgrades.', 'Womack (1996) and Stickel (1995): rating changes move prices for weeks.'],
+    'Earnings momentum': ['Did the last results beat expectations?', d.surprise ? `Last report ${d.surprise[1]}: ${d.surprise[0] > 0 ? 'beat' : 'missed'} forecasts by ${Math.abs(d.surprise[0]).toFixed(1)}%.` : 'Size of the latest earnings surprise.', 'Bernard & Thomas (1989): beats keep drifting up for about 2 months.'],
+    'Stability': ['How calm is the price?', `Yearly price swings of about ${d.vol ?? '–'}%. Calmer scores higher.`, 'Low-volatility effect: calmer stocks have given better returns for the risk taken.'],
+    'News': ['What is the news saying?', d.sent != null ? `Recent headlines read ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'neutral'}, judged by FinBERT, an AI model trained on financial text.` : 'Tone of the past 5 days of headlines.', 'Small weight while we test it live.'],
+    'Trend': ['Is it in an uptrend?', '12-month momentum, and whether it trades above its 200-day average.', 'Jegadeesh & Titman (1993): trends tend to persist for months.'],
+    'Timing': ['Is now a sensible entry?', `RSI is ${d.rsi ?? '–'}. Less overbought scores higher.`, 'Short-term reversal: sharp run-ups often cool off.'],
+    'Income': ['How much does it pay out?', `Distribution yield ${d.dy != null ? num(d.dy, 2) + '%' : 'not available'} vs other funds.`, ''],
+    'Cost': ['How cheap is it to hold?', `Yearly fee ${(d.info || {}).netExpenseRatio != null ? num(d.info.netExpenseRatio, 2) + '%' : 'not published'}. Lower scores higher.`, 'Morningstar: fees are the most reliable predictor of fund returns.']};
+  const why = k => ({'Analysts': F ? "Analysts don't rate ETFs, so this part is skipped." : 'No analysts cover this stock, so this part is skipped.',
+    'Earnings momentum': F ? "ETFs don't report earnings, so this part is skipped." : 'No recent earnings surprise on record, so this part is skipped.',
+    'News': nNews ? `${nNews} headlines found, but none from the past 5 days, so news isn't counted.` : 'No headlines found, so news isn’t counted.',
+    'Fundamentals': 'Not enough financial data, so this part is skipped.', 'Cost': 'Fee not published, so this part is skipped.', 'Income': 'No payout data, so this part is skipped.'}[k] || 'No data, so this part is skipped.');
+  const lab = v => v >= 80 ? ['Strong', 'up'] : v >= 60 ? ['Good', 'up'] : v >= 40 ? ['Average', 'mut'] : v >= 20 ? ['Weak', 'dn'] : ['Very weak', 'dn'];
+  const rows = Object.keys(W).map(k => { const v = E[k], I = INFO[k] || [k, '', ''];
+    if (v == null) return `<div class="ev na"><div><div class="nm">${esc(k)}</div><div class="xs mut">${esc(I[0])}</div></div><div class="sc">n/a</div><div class="ex mut">${esc(why(k))}</div></div>`;
+    const [l, c] = lab(v);
+    return `<div class="ev"><div><div class="nm">${esc(k)} <span class="xs mut">· counts for ${Math.round(W[k] / wsum * 100)}%</span></div><div class="xs mut">${esc(I[0])}</div></div><div class="sc ${c}">${Math.round(v)}<span class="xs mut">/100</span></div>
+      <div class="tr"><i style="width:${v}%;background:var(--${c === 'mut' ? 'h' : c})"></i></div>
+      <div class="ex"><b class="${c}">${l}:</b> better than ${Math.round(v)}% of ${esc(grp)}. ${esc(I[1])}</div>${I[2] ? `<div class="rs">Why it counts: ${esc(I[2])}</div>` : ''}</div>`; }).join('');
+  const skipped = Object.keys(W).length - has.length;
+  return `<h2>How the score of ${d.sc} is built</h2>
+   <p class="sm" style="margin:0 0 4px">Each part is a <b>rank from 0 to 100</b>, not an accuracy figure. 50 is average. 91 means better than 91% of ${esc(grp)}. The overall score is a weighted average of the parts${skipped ? `; ${skipped} part${skipped > 1 ? 's have' : ' has'} no data, so ${skipped > 1 ? 'they are' : 'it is'} left out and the rest count for more` : ''}.</p>
+   ${rows}
+   <p class="xs mut" style="margin:10px 0 0">Ratings go by rank within the market: top 10% Strong Buy, next 15% Buy, middle 50% Hold, next 15% Sell, bottom 10% Strong Sell. <a href="#evidence">See how each part is performing live →</a></p>`;
+}
+function marketNews(d) {
+  const T = (D.newsTop[d.r] || D.newsTop.all || []).slice(0, 6);
+  if (!T.length) return '<div class="empty">No recent headlines.</div>';
+  return `<p class="sm mut" style="margin:0 0 6px">${isFund(d) ? 'Funds rarely make headlines of their own, so here is the market news that moves it:' : 'No company-specific headlines this week. Market news that affects it:'}</p>` +
+    T.map(n => `<div class="li"><span><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}</div></span></div>`).join('');
 }
 // ------------------------------------------------------------ where the numbers come from, and whether a second source agrees
 function dataCheck(d) {
@@ -562,11 +626,19 @@ ROUTES.s = async t => {
   const mT = D.model?.pattern_info || {}, modelW = D.model?.weights || {};
   const C = callOf(d, r, {peers, pm, ib, info, bestPeer, flow, dd});
   main.innerHTML = `
-  <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(d.sec || '')}${d.ind ? ' · ' + esc(d.ind) : ''}</span></div>
+  <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <h1 style="margin-bottom:4px">${esc(d.n)}</h1>
   <div class="row" style="margin-bottom:10px"><span class="big">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut">close ${esc(D.meta.asof)}</span>${d.idx.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${[['v', 'Verdict'], ['call', 'The call'], ['b', 'Evidence'], ['t', 'Trade plan'], ['c', 'Chart'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a role="button" tabindex="0" data-j="j-${k}">${l}</a>`).join('')}</nav>
-  <section class="card" id="j-v" style="border-color:${VC[d.rt]};border-width:2px">
+  <nav class="jump" aria-label="Sections">${[['c', 'Chart'], ['a', 'About'], ['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['t', 'Trade plan'], ['w', 'Why'], ['p', 'vs peers'], ['r', 'Risk'], ['f', 'Money flow'], ['e', 'Earnings'], ['k', 'Valuation'], ['m', 'How it earns'], ['n', 'News']].map(([k, l]) => `<a role="button" tabindex="0" data-j="j-${k}">${l}</a>`).join('')}</nav>
+  ${quoteStrip(d, info, rows)}
+   <section class="card" id="j-c" style="margin-top:0">
+    <div class="row between"><div class="seg" id="rng">${[[21, '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange === n}">${l}</button>`).join('')}</div>
+     <div class="seg" id="ctype"><button data-c="candle" aria-pressed="${chartType === 'candle'}">Candles</button><button data-c="line" aria-pressed="${chartType === 'line'}">Line</button></div></div>
+    <div class="fig" id="chart" style="margin-top:8px"></div>
+    <div class="row xs" style="margin-top:6px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">${n}-day avg</span></label>`).join('')}<span class="mut">▲▼ candlestick patterns</span></div>
+   </section>
+  <section class="card" id="j-a" style="margin-top:12px">${aboutHTML(d, info)}</section>
+  <section class="card" id="j-v" style="margin-top:12px;border-color:${VC[d.rt]};border-width:2px">
    <div class="verdict">
     <div>${Charts.gauge(d.sc, VC[d.rt])}</div>
     <div><div class="row">${pill(d.rt, true)}<span class="tag" style="font-size:13px">Risk: <b class="${rc}">${risk}</b></span><span class="tag" style="font-size:13px">${fit ? 'Fits your profile' : 'Outside your profile'}</span></div>
@@ -578,33 +650,12 @@ ROUTES.s = async t => {
      return `<div class="row" style="margin-top:12px;gap:14px"><span class="tag" style="font-size:14px">Confidence: <b>${conf}</b></span>${exp != null ? `<span class="tag" style="font-size:14px">Expected vs market, 3 months: <b class="${cls(exp)}">${pc(exp)}</b></span>` : ''}${d.up != null ? `<span class="tag" style="font-size:14px">Analyst target: <b class="${cls(d.up)}">${pc(d.up, 0)}</b></span>` : ''}</div>`; })()}
   </section>
   <section class="card call" style="margin-top:12px" id="j-call">${callHTML(C, d)}</section>
-  <section class="card" style="margin-top:12px" id="j-b"><h2>What's behind this verdict</h2>
-   <p class="sm mut" style="margin-top:-4px">Each piece is scored 0-100 against similar companies, weighted, and backed by published research or our own testing.</p>
-   ${(() => { const E = d.evidence || {}, W = d.weights || {};
-     const SRC = {'Fundamentals': ['Value, quality and growth vs sector', 'Fama & French value premium; Novy-Marx gross profitability; Asness quality-minus-junk; Piotroski F-score'],
-       'Price models': ['Machine-learning forecast of 3-month relative return', 'Our 12-year walk-forward test: right in ~60% of periods'],
-       'Analysts': ['Consensus, target upside and rating changes', 'Womack (1996), Stickel (1995): upgrades and downgrades move prices'],
-       'Earnings momentum': [d.surprise ? `Last report ${d.surprise[1]}: ${d.surprise[0] > 0 ? 'beat' : 'missed'} by ${Math.abs(d.surprise[0]).toFixed(1)}%` : 'Size of the latest earnings surprise', 'Bernard & Thomas (1989): post-earnings-announcement drift'],
-       'Stability': ['Lower volatility scores higher', 'Low-volatility anomaly; our test: past risk predicts future risk (0.79 correlation)'],
-       'News': [d.sent != null ? `Recent headline tone ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'neutral'} (${d.sent})` : 'No recent headlines', `${d.sent_engine === 'FinBERT' ? 'FinBERT (Araci 2019), a finance-trained AI model' : 'Finance word list'}; small weight, being tested live`]};
-     return Object.keys(SRC).map(k => { const v = E[k]; return `<div class="evrow"><div class="row between"><b>${k}</b><span class="xs mut">${Math.round((W[k] || 0) * 100)}% weight</span></div>
-       <div class="bars" style="margin:2px 0"><div class="b" style="grid-template-columns:minmax(0,1fr) 3em"><span class="t"><i style="width:${v ?? 0}%;background:${v == null ? 'var(--soft2)' : v >= 60 ? 'var(--up)' : v >= 40 ? 'var(--h)' : 'var(--dn)'}"></i></span><span class="m" style="text-align:right">${v ?? '–'}</span></div></div>
-       <div class="xs">${esc(SRC[k][0])}</div><div class="xs mut">Backed by: ${esc(SRC[k][1])}</div></div>`; }).join(''); })()}
-   <a class="xs" href="#evidence">See how each method is performing live →</a></section>
+  <section class="card" style="margin-top:12px" id="j-b">${scoreHTML(d)}</section>
   <section class="card" style="margin-top:12px" id="j-t">${planHTML(r) || '<p class="mut">Trade plan not available.</p>'}<p class="xs mut" style="margin:6px 0 0">Levels come from recent support, resistance and daily volatility (ATR). Check live option prices in Moomoo before trading.</p></section>
   <div class="grid g2" style="margin-top:12px"><div class="col">
-   <section class="card" id="j-c">
-    <div class="row between"><div class="seg" id="rng">${[[21, '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange === n}">${l}</button>`).join('')}</div>
-     <div class="seg" id="ctype"><button data-c="candle" aria-pressed="${chartType === 'candle'}">Candles</button><button data-c="line" aria-pressed="${chartType === 'line'}">Line</button></div></div>
-    <div class="fig" id="chart" style="margin-top:8px"></div>
-    <div class="row xs" style="margin-top:6px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">${n}-day avg</span></label>`).join('')}<span class="mut">▲▼ candlestick patterns</span></div>
-   </section>
    <section class="card" id="j-w"><h2>Why ${esc(d.rt)}</h2>
     <div class="grid g2e"><div><h3 class="up">Working for it</h3><ul class="reasons">${[...(d.f_reasons || []).filter(x => x.effect === 'up').map(x => `<li><span class="ic up">↑</span><span>${esc(x.text)}</span></li>`), ...(d.ml_reasons || []).filter(x => x.effect === 'up').map(x => `<li><span class="ic up">↑</span><span><b>${esc(x.factor)}</b> ${esc(x.value || '')}<div class="xs mut">${esc(x.why)}</div></span></li>`)].join('') || '<li class="mut">Nothing stands out.</li>'}</ul></div>
      <div><h3 class="dn">Working against it</h3><ul class="reasons">${[...(d.f_reasons || []).filter(x => x.effect === 'down').map(x => `<li><span class="ic dn">↓</span><span>${esc(x.text)}</span></li>`), ...(d.ml_reasons || []).filter(x => x.effect === 'down').map(x => `<li><span class="ic dn">↓</span><span><b>${esc(x.factor)}</b> ${esc(x.value || '')}<div class="xs mut">${esc(x.why)}</div></span></li>`)].join('') || '<li class="mut">No major red flags.</li>'}</ul></div></div>
-    <h3 style="margin-top:12px">Score breakdown</h3>
-    <div class="bars">${[['Value', d.fv], ['Quality', d.fq], ['Growth', d.fg], ['Price models', d.ml], ['Analysts', d.an], ['Earnings momentum', d.em], ['Stability', d.st], ['News', d.ns]].map(([k, v]) => `<div class="b"><span>${k}</span><span class="t"><i style="width:${v ?? 0}%;background:${v == null ? 'var(--soft2)' : v >= 60 ? 'var(--up)' : v >= 40 ? 'var(--h)' : 'var(--dn)'}"></i></span><span class="m" style="text-align:right">${v ?? '–'}</span></div>`).join('')}</div>
-    <p class="xs mut">Each score is a 0-100 percentile versus companies in the same sector and market. Overall = 40% fundamentals + 20% price models + 15% analysts + 10% earnings momentum + 10% stability + 5% news.</p>
     ${d.tags?.length ? `<div>${d.tags.map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''}
    </section>
    <section class="card" id="j-p"><h2>vs ${esc(ib?.n || 'index')} and peers</h2>
@@ -623,7 +674,6 @@ ROUTES.s = async t => {
    <section class="card" id="j-m"><h2>How ${esc(d.n)} makes money</h2>
     ${(d.earns || []).map(x => `<p style="margin:0 0 8px">${esc(x)}</p>`).join('') || '<p class="mut">Financial details not available.</p>'}
     ${(d.annual || []).length ? `<div class="fig sm" id="fin"></div><div class="row xs"><span style="color:var(--br);font-weight:700">■ Revenue</span><span style="color:#f59e0b;font-weight:700">■ Net income</span><span class="mut">${esc(d.ccy)}, by fiscal year</span></div>` : ''}
-    ${d.summary ? `<details style="margin-top:8px"><summary>What the company does</summary><p class="sm">${esc(d.summary)}</p></details>` : ''}
    </section>
    <section class="card" id="j-e"><h2>Earnings reports</h2>${(() => {
      const E = (d.earnings || []).filter(e => e.act != null).slice(0, 8), next = (d.earnings || []).filter(e => e.act == null && e.date >= D.meta.asof).slice(-1)[0];
@@ -633,7 +683,7 @@ ROUTES.s = async t => {
      ${E.length ? `<p class="sm">Beat analyst estimates in <b>${beats} of the last ${E.length}</b> reports.</p><div class="scroll"><table><thead><tr><th>Reported</th><th class="n">EPS estimate</th><th class="n">Actual</th><th class="n">Surprise</th><th></th></tr></thead><tbody>${E.map(e => `<tr><td>${esc(e.date)}</td><td class="n">${num(e.est, 2)}</td><td class="n">${num(e.act, 2)}</td><td class="n ${cls(e.surprise)}">${e.surprise != null ? pc(e.surprise, 1) : '–'}</td><td>${e.surprise == null ? '' : e.surprise > 0 ? '<span class="tag" style="color:var(--up)">Beat</span>' : '<span class="tag" style="color:var(--dn)">Miss</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm mut">Earnings history not available.</p>'}
      ${Q.length ? `<h3 style="margin-top:12px">Last ${Q.length} quarters</h3><div class="scroll"><table><thead><tr><th>Quarter end</th><th class="n">Revenue</th><th class="n">Net income</th><th class="n hs">Margin</th><th class="n">EPS</th></tr></thead><tbody>${Q.map(q => `<tr><td>${esc(q.period)}</td><td class="n">${big(q.revenue)}</td><td class="n ${cls(q.net)}">${big(q.net)}</td><td class="n hs">${q.revenue && q.net != null ? (q.net / q.revenue * 100).toFixed(1) + '%' : '–'}</td><td class="n">${num(q.eps, 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
     })()}</section>
-   <section class="card" id="j-n"><h2>News</h2>${(d.news || []).map(n => `<div class="li"><span><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || '<div class="empty">No recent headlines.</div>'}${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>
+   <section class="card" id="j-n"><h2>News</h2>${(d.news || []).map(n => `<div class="li"><span><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>
   </div><div class="col">
    <section class="card" id="j-r"><h2>Risk</h2>
     <div class="row between"><span>Risk level</span><b class="${rc}">${risk}</b></div>

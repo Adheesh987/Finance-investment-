@@ -297,6 +297,7 @@ def main():
             is_fund = {t for t, u in uni.items() if u.get("etf") or u.get("fund")}
             def _info(t): return ((funds.get(t) or {}).get("info") or {})
             gaps = [t for t in uni if t not in is_fund and (not _info(t).get("marketCap") or not _info(t).get("sector")
+                                                            or not _info(t).get("longBusinessSummary")
                                                             or (_info(t).get("trailingPE") is None and _info(t).get("trailingEps", 1) > 0))]
             have = sorted(t for t in uni if t not in is_fund and t not in gaps)
             day = int(time.time() // 86400)
@@ -312,6 +313,13 @@ def main():
                                  ("fullTimeEmployees", "employees")):
                     if info.get(k_y) in (None, "", 0) and g.get(k_g) not in (None, ""):
                         info[k_y] = g[k_g]; src[k_y] = "Google Finance"; filled += 1
+                if not info.get("longBusinessSummary") and g.get("desc"):
+                    info["longBusinessSummary"] = g["desc"]; src["longBusinessSummary"] = "Google Finance / Wikipedia"
+                if not info.get("website") and g.get("website"):
+                    info["website"] = g["website"]
+                for k_ in ("hq", "founded", "ceo"):
+                    if g.get(k_):
+                        info["_" + k_] = g[k_]
                 if info.get("trailingAnnualDividendYield") is None and info.get("dividendYield") is None and g.get("dy") is not None:
                     info["trailingAnnualDividendYield"] = g["dy"]; src["dividendYield"] = "Google Finance"; filled += 1
                 c = {}
@@ -463,6 +471,7 @@ def main():
 
     WEIGHTS = {"Fundamentals": 0.40, "Price models": 0.20, "Analysts": 0.15, "Earnings momentum": 0.10, "Stability": 0.10, "News": 0.05}
     total, comp = {}, {}
+    ETF_WEIGHTS = {"Price models": 0.40, "Trend": 0.25, "Timing": 0.15, "Income": 0.10, "Cost": 0.10}
     for t in uni:
         an = S.at[t, "analyst"] if t in S.index and not pd.isna(S.at[t, "analyst"]) else None
         if rev_mom.get(t) is not None:
@@ -517,6 +526,9 @@ def main():
         sc_ = (0.40 * P_["ml"].fillna(50) + 0.25 * trend.fillna(50) + 0.15 * timing.fillna(50) + 0.10 * income.fillna(30) + 0.10 * cost.fillna(50))
         for t in pool:
             total[t] = float(sc_[t]) if pd.notna(sc_[t]) else total.get(t)
+            comp[t] = {"Price models": P_["ml"].get(t), "Trend": trend.get(t), "Timing": timing.get(t),
+                       "Income": income.get(t), "Cost": cost.get(t)}
+            comp[t] = {k: (None if v is None or pd.isna(v) else float(v)) for k, v in comp[t].items()}
     tot = pd.Series(total, dtype=float)
     rating = {}
     groups = [[t for t in tot.index if regions[t] == reg and acls.get(t) not in ("ETF", "Fund") and not pd.isna(tot[t])] for reg in set(regions.values())]
@@ -637,7 +649,8 @@ def main():
             "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts"), "sent": n.get("sent")} for n in stock_news.get(t, [])][:8]
                      + [{"title": n["title"], "src": n["src"], "url": n["url"], "ts": n["ts"]} for n in feed if t in n["tickers"]][:6]),
             "sent": r2(sent.get(t), 2) if sent.get(t) is not None else None,
-            "evidence": {k: r2(v, 0) for k, v in comp.get(t, {}).items()}, "weights": WEIGHTS,
+            "evidence": {k: r2(v, 0) for k, v in comp.get(t, {}).items()},
+            "weights": ETF_WEIGHTS if acls.get(t) in ("ETF", "Fund") else WEIGHTS,
             "surprise": last_surprise.get(t), "rev_change": r2(rev_change.get(t), 2), "sent_engine": sent_engine,
             "recs": (funds.get(t, {}) or {}).get("recs", []),
             "earns": how_it_earns(name, info, rec.get("annual", [])),

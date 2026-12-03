@@ -3,7 +3,8 @@
 Everything is cached in .cache/ so a partial failure never wipes the site:
 the last good value is reused and marked stale.
 """
-import json, os, time, math, re
+import json
+import math, os, re, time
 from io import StringIO
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -33,11 +34,23 @@ def jload(path, default=None):
         return default
 
 
+def _finite(o):
+    """Browsers reject NaN/Infinity in JSON, which silently breaks a whole page; write them as null."""
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return o
+
+
 def jsave(path, obj):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     tmp = path + ".tmp"
+    obj = _finite(json.loads(json.dumps(obj, default=_default)))
     with open(tmp, "w") as f:
-        json.dump(obj, f, separators=(",", ":"), default=_default)
+        json.dump(obj, f, separators=(",", ":"), allow_nan=False)
     os.replace(tmp, path)
 
 
