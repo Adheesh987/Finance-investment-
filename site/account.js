@@ -22,7 +22,7 @@
   const qs = new URLSearchParams(location.search);
   if (qs.get('k')) { try { localStorage.setItem('id_key', qs.get('k')); } catch {} }
   if (qs.get('invite')) sessionStorage.setItem('id_invite', qs.get('invite'));
-  if (qs.get('k') || qs.get('invite')) history.replaceState(null, '', site + location.hash);
+  if (qs.get('k') || qs.get('invite') || qs.get('c')) history.replaceState(null, '', site + location.hash);
   let keyState = null;
   async function keyOk() { if (keyState !== null) return keyState; const k = localStorage.getItem('id_key'); if (!k) return keyState = false;
     const {data} = await sb.rpc('check_share', {k}); keyState = !!data; if (!keyState) localStorage.removeItem('id_key'); return keyState; }
@@ -30,7 +30,7 @@
 
   function lock(on) { document.body.classList.toggle('locked', on); if (gateEl) gateEl.hidden = !on; }
   function setBtn() { if (!btn) return; btn.hidden = !ON || !['in', 'guest'].includes(A.stage); btn.textContent = A.stage === 'in' ? (A.username || 'Account') : 'Sign in'; btn.classList.toggle('in', A.stage === 'in'); const so = document.getElementById('hso'); if (so) { so.hidden = A.stage !== 'in'; so.onclick = () => { if (confirm('Sign out of Invest Desk on this device?')) signOut(); }; } }
-  if (!ON) lock(false);
+  if (!ON) setTimeout(() => gate('nolink'), 0);   // no link on this device: stay locked
 
   // ---- sync: every change to a synced key is pushed (debounced) to the person's own row
   const _set = store.set.bind(store); let timer = null;
@@ -103,6 +103,7 @@
     A.stage = stage; lock(true); setBtn();
     const shell = (title, body) => { gateEl.innerHTML = `<div class="gatebox"><div class="logo" style="margin-bottom:14px">Invest Desk</div><h1>${title}</h1>${body}</div>`; };
     if (stage === 'loading') return shell('Loading…', '<p class="mut">Checking your access.</p>');
+    if (stage === 'nolink') return shell('Private site', '<p>This site only opens through the private link you were sent. Please open that link on this device.</p>');
     if (stage === 'nokey') { shell('Private site', '<p>This site only opens through the private link you were sent. Please use that link.</p><p class="sm" style="margin-top:18px"><a href="#" id="gown">Owner sign in</a></p>');
       gateEl.querySelector('#gown').onclick = e => { e.preventDefault(); wantAuth = true; gate('signin'); }; return; }
     if (stage === 'revoked') { shell('Access removed', '<p>Your access to this private site has been turned off by the owner.</p><button class="ghost" id="gso">Sign out</button>'); gateEl.querySelector('#gso').onclick = signOut; return; }
@@ -255,8 +256,8 @@
     if (e1) { main.innerHTML = `<h1>Invites and people</h1><p class="dn">${esc(e1.message)}</p>`; return; }
     const who = id => (mem || []).find(m => m.user_id === id)?.label || 'someone';
     const status = i => i.revoked ? ['Revoked', 'dn'] : i.used_by ? [`Used by ${who(i.used_by)}`, 'up'] : new Date(i.expires_at) < new Date() ? ['Expired', 'mut'] : ['Waiting to be used', 'am'];
-    const link = c => `${site}?invite=${c}`;
-    const slink = k => `${site}?k=${k}`;
+    const link = c => `${site}?invite=${c}&c=${encodeURIComponent(CFG.code || '')}`;
+    const slink = k => `${site}?k=${k}&c=${encodeURIComponent(CFG.code || '')}`;
     main.innerHTML = `<h1>Share links and people</h1>
      <section class="card"><h2>Share links</h2><p class="sm mut" style="margin-top:-4px">The site only opens through one of these links. Give each person their own so you can switch one off without affecting the others. Anyone holding an active link can view the site; no account needed.</p>
       <form id="ns" class="row" style="gap:6px;margin:6px 0 10px"><input id="nsl" maxlength="60" placeholder="Who is it for?" required style="flex:1;min-width:0"><button class="pri">Create link</button></form><div id="newshare"></div>
