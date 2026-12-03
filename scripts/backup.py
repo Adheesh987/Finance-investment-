@@ -85,7 +85,7 @@ def parse_gf(page):
     return out
 
 
-def google_finance(tickers, ttl_days=5, max_new=160):
+def google_finance(tickers, ttl_days=5, max_new=320):
     """Returns {ticker: parsed fields}. Cached per ticker; at most max_new fresh page loads per run."""
     res, fresh = {}, 0
     os.makedirs(os.path.join(CACHE, "gf"), exist_ok=True)

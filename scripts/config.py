@@ -253,3 +253,21 @@ NEG = ["miss", "misses", "plunge", "plunges", "slump", "slumps", "fall", "falls"
        "tumbles", "downgrade", "downgrades", "cut", "cuts", "weak", "loss", "losses", "lawsuit", "probe", "fraud",
        "warning", "warns", "decline", "declines", "sell-off", "selloff", "layoffs", "recall", "bankrupt", "slows",
        "lower", "resigns", "investigation", "sinks", "crash", "fine", "fined"]
+
+
+# Widely traded US names outside the S&P 500 / Nasdaq-100 (ADRs, growth and retail favourites)
+US_EXTRA = {"JD": "JD.com ADR", "BIDU": "Baidu ADR", "NTES": "NetEase ADR", "LI": "Li Auto ADR", "XPEV": "XPeng ADR", "BILI": "Bilibili",
+    "TME": "Tencent Music", "FUTU": "Futu Holdings", "TIGR": "UP Fintech (Tiger Brokers)", "NVO": "Novo Nordisk ADR", "SAP": "SAP ADR",
+    "TM": "Toyota ADR", "SONY": "Sony ADR", "HSBC": "HSBC ADR", "BP": "BP ADR", "SHEL": "Shell ADR", "AZN": "AstraZeneca ADR",
+    "NET": "Cloudflare", "ZS": "Zscaler", "MDB": "MongoDB", "TTD": "The Trade Desk", "DKNG": "DraftKings", "CELH": "Celsius",
+    "ENPH": "Enphase Energy", "RIOT": "Riot Platforms", "CLSK": "CleanSpark", "HUT": "Hut 8", "PATH": "UiPath", "S": "SentinelOne",
+    "OKTA": "Okta", "TWLO": "Twilio", "DOCU": "DocuSign", "ROKU": "Roku", "PINS": "Pinterest", "SNAP": "Snap", "LYFT": "Lyft",
+    "ETSY": "Etsy", "CHWY": "Chewy", "HIMS": "Hims & Hers", "UPST": "Upstart", "NU": "Nu Holdings", "MELI": "MercadoLibre",
+    "SE": "Sea Ltd", "GRAB": "Grab", "CPNG": "Coupang", "TOST": "Toast", "ASTS": "AST SpaceMobile", "LUNR": "Intuitive Machines",
+    "ACHR": "Archer Aviation", "JOBY": "Joby Aviation", "OKLO": "Oklo", "SMR": "NuScale Power", "RGTI": "Rigetti Computing",
+    "QBTS": "D-Wave Quantum", "SOUN": "SoundHound AI", "BBAI": "BigBear.ai", "CRWV": "CoreWeave", "NBIS": "Nebius", "ALAB": "Astera Labs",
+    "CRDO": "Credo Technology", "VRT": "Vertiv", "CAVA": "CAVA Group", "ELF": "e.l.f. Beauty", "ONON": "On Holding", "BIRK": "Birkenstock",
+    "RDDT": "Reddit", "DUOL": "Duolingo", "AI": "C3.ai", "GME": "GameStop", "AMC": "AMC Entertainment", "PLUG": "Plug Power",
+    "CCJ": "Cameco", "MU": "Micron", "WOLF": "Wolfspeed", "TSM": "TSMC ADR", "BABA": "Alibaba ADR", "PDD": "PDD Holdings",
+    "NIO": "NIO ADR", "ARM": "Arm Holdings", "SHOP": "Shopify", "SPOT": "Spotify", "ASML": "ASML ADR", "MSTR": "Strategy",
+    "IREN": "IREN", "CIFR": "Cipher Mining", "SBUX": "Starbucks", "PYPL": "PayPal", "AFRM": "Affirm", "SOFI": "SoFi", "HOOD": "Robinhood"}

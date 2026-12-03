@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-from config import STI, DOW_FALLBACK, MACRO, SECTORS, NIKKEI_FALLBACK, HSI_FALLBACK, CN_FALLBACK, POPULAR, NDX_FALLBACK, ETFS, FUNDS, SG_REITS
+from config import STI, DOW_FALLBACK, MACRO, SECTORS, NIKKEI_FALLBACK, HSI_FALLBACK, CN_FALLBACK, POPULAR, NDX_FALLBACK, ETFS, FUNDS, SG_REITS, US_EXTRA
 
 CACHE = os.environ.get("CACHE_DIR", ".cache")
 os.makedirs(CACHE, exist_ok=True)
@@ -188,7 +188,7 @@ def get_universe():
                 if not code_col or not name_col or len(t) < mincount:
                     continue
                 for _, r in t.iterrows():
-                    m = re.search(r"(\d{4,6})", str(r[code_col]))
+                    m = re.search(r"(?<![\d.])(\d{1,6})(?![\d.])", str(r[code_col]))   # HK codes like "700" need zero-padding
                     if m:
                         code = m.group(1).zfill(pad)
                         sfx = suffix(code) if callable(suffix) else suffix
@@ -201,6 +201,9 @@ def get_universe():
         if len(got) < mincount:
             log("WARN", idx, "using fallback list")
             got = list(fallback.items())
+        for s, n in fallback.items():          # never lose a known constituent because a table row didn't parse
+            if s not in dict(got):
+                got.append((s, n))
         for s, n in got:
             add(s, n, idx)
         log(idx, len(got))
@@ -218,6 +221,26 @@ def get_universe():
         uni[s]["fcat"] = cat
     for s, n in SG_REITS.items():
         add(s, n, "S-REITs")
+    # Every actively traded SGX stock, REIT and business trust (SGX's own listing feed), not just the STI 30.
+    # A name stays in once added, so day-to-day swings in turnover don't make stocks appear and disappear.
+    try:
+        prev_sg = {t for t in (jload(cache, {}) or {}) if t.endswith(".SI")}
+        P = requests.get("https://api.sgx.com/securities/v1.1?excludetypes=bonds", timeout=30,
+                         headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36"}).json()["data"]["prices"]
+        n_sg = 0
+        for p in P:
+            code, typ = p.get("nc"), p.get("type")
+            if not code or typ not in ("stocks", "reits", "businesstrusts"):
+                continue
+            t = code + ".SI"
+            if (p.get("v") or 0) >= 150_000 or t in prev_sg or t in uni:
+                add(t, p.get("n"), "SGX" if typ == "stocks" else "S-REITs")
+                n_sg += 1
+        log("SGX listings in universe:", n_sg)
+    except Exception as e:
+        log("WARN SGX listing feed failed", e)
+    for s, n in US_EXTRA.items():
+        add(s, n, "Popular")
     for reg, d in POPULAR.items():
         for s, n in d.items():
             add(s, n, "Popular")
