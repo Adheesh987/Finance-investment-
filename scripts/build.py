@@ -601,14 +601,9 @@ def main():
             intra = fetch.download_intraday(list(uni))
         except Exception as e:
             log("intraday failed", e)
-        try:
-            us = [t for t in uni if regions.get(t) == "US" and t in close and close[t].dropna().size > 60]
-            V_ = px["volume"]
-            dv_ = {t: float((close[t] * V_[t]).dropna().iloc[-60:].mean()) for t in us if t in V_}
-            top = sorted(dv_, key=lambda t: -dv_[t])[:160]
-            chains = fetch.option_chains(top, {t: float(close[t].dropna().iloc[-1]) for t in top})
-        except Exception as e:
-            log("options failed", e)
+        oc = fetch.jload(os.path.join(fetch.CACHE, "options.json"), {}) or {}
+        chains = {t: v for t, v in oc.items() if t in uni}
+        log(f"option chains loaded: {len(chains)}")
     scr = []
     for t, u in uni.items():
         rec = funds.get(t, {}) or {}

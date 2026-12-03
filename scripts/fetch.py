@@ -559,7 +559,11 @@ def option_chains(tickers, px, max_exp=4, width=0.25):
             if E:
                 out[t] = {"asof": datetime.now(timezone.utc).isoformat(timespec="minutes"), "exp": E}
         except Exception as ex:
-            if "rate" in str(ex).lower() or "429" in str(ex):
+            errs = getattr(option_chains, "_errs", 0)
+            if errs < 3:
+                log("options error", t, str(ex)[:160])
+            option_chains._errs = errs + 1
+            if any(k in str(ex).lower() for k in ("rate", "429", "too many")):
                 time.sleep(20)
         if (n + 1) % 25 == 0:
             log(f"options {n + 1}/{len(tickers)}")

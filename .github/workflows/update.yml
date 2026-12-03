@@ -64,6 +64,11 @@ jobs:
             ~/.cache/huggingface
           key: data-${{ github.run_id }}
           restore-keys: data-
+      - name: Option chains (fresh Yahoo session)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: python scripts/options_job.py
+
       - name: Build data, train and score
         env:
           FULL_RETRAIN: ${{ inputs.full_retrain && '1' || '' }}
