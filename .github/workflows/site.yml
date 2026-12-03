@@ -31,6 +31,8 @@ jobs:
         run: |
           V=$(git rev-parse --short HEAD)-$(date +%s)
           sed -i -E "s/(app\.js|app\.css|charts\.js|account\.js|config\.js)\"/\1?v=$V\"/g" site/index.html
+          sed -i "s/<html lang=\"en\">/<html lang=\"en\" data-v=\"$V\">/" site/index.html
+          echo "$V" > site/version.txt
           grep -o 'v=[^"]*' site/index.html | head -2
       - name: Publish
         uses: peaceiris/actions-gh-pages@v4
