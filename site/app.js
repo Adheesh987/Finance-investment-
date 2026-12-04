@@ -191,7 +191,7 @@ function route() {
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
-  Promise.resolve(fn(arg)).then(() => { hideEmpty(main); autoFold(v, arg); main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
+  Promise.resolve(fn(arg)).then(() => { hideEmpty(main); autoFold(v, arg); balanceCols(); setTimeout(balanceCols, 900); main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
 }
 
 // ------------------------------------------------------------ legal
@@ -280,9 +280,10 @@ ROUTES.home = () => {
      ${moves.map((m, i) => `<div class="li"><span><div class="nm">${i + 1}. <a href="#s-${esc(m.t)}">${esc(m.h)}</a></div><div class="sub">${esc(m.x)}</div></span><span class="r"><button class="${m.act === 'sell' ? 'sell' : 'buy'}" data-ticket="${esc(m.t)}" data-side="${m.act === 'sell' ? 'SELL' : 'BUY'}">${m.act === 'sell' ? 'Sell' : 'Buy'}</button></span></div>`).join('') || '<div class="empty">No clear moves today. Hold your plan.</div>'}
     </section>
     <section class="card"><h2>What's moving and what to do</h2>
-     ${(B.highlights || []).map(h => `<div class="li" style="align-items:start"><span><div class="row"><a class="nm" href="#s-${esc(h.t)}">${esc(h.n)}</a><span class="m ${cls(h.d1)}">${pc(h.d1)}</span><span class="xs mut">${esc(REG[h.r])}</span></div>
+     ${(B.highlights || []).map((h, i) => `<div class="li${i >= 6 ? ' more' : ''}" style="align-items:start"><span><div class="row"><a class="nm" href="#s-${esc(h.t)}">${esc(h.n)}</a><span class="m ${cls(h.d1)}">${pc(h.d1)}</span><span class="xs mut">${esc(REG[h.r])}</span></div>
        ${h.news ? `<div class="sm"><a href="${url(h.news.url)}" target="_blank" rel="noopener">${esc(h.news.title)}</a> <span class="xs mut">${esc(h.news.src)}</span></div>` : ''}
        <div class="sm callout" style="margin-top:6px"><b>What you can do:</b> ${esc(h.do)}</div></span><span class="r">${pill(h.rt)}<div class="xs mut m">score ${h.sc ?? '–'}</div></span></div>`).join('') || '<div class="empty">No highlights yet.</div>'}
+     ${(B.highlights || []).length > 6 ? `<button class="ghost showmore" style="width:100%;margin-top:8px">Show ${(B.highlights || []).length - 6} more</button>` : ''}
     </section>
     <section class="card"><h2>My top picks by market</h2>
      <div class="seg" id="ptabs">${picksTabs.map((k, i) => `<button data-k="${k}" aria-pressed="${i === 0}">${esc(REG[k])}</button>`).join('')}</div>
@@ -579,6 +580,14 @@ function dataCheck(d) {
   return `<p class="xs mut" style="margin:10px 0 0"><b>Data sources:</b> prices and financials from Yahoo Finance${s ? ', checked against SGX' : ''}${Object.keys(g).length || f.length ? ', cross-checked with Google Finance' : ''}.</p>${L.length ? `<div class="xs" style="margin-top:4px;line-height:1.6">${L.join('<br>')}</div>` : ''}`;
 }
 // ------------------------------------------------------------ fold detail sections into tidy drop-downs (tap the heading to open)
+// even out two-column layouts: move the last card of the taller column across while that narrows the gap
+function balanceCols() {
+  if (innerWidth < 861) return;
+  main.querySelectorAll('.grid.g2').forEach(g => { const C = [...g.children].filter(c => c.classList.contains('col')); if (C.length !== 2) return;
+    const h = c => [...c.children].reduce((s, e) => s + e.offsetHeight, 0);
+    for (let i = 0; i < 6; i++) { const [a, b] = h(C[0]) >= h(C[1]) ? C : [C[1], C[0]], last = a.lastElementChild; if (!last) break;
+      const d = h(a) - h(b), m = last.offsetHeight; if (m === 0 || Math.abs(d - 2 * m) >= d) break; b.appendChild(last); } });
+}
 function fold(ids) {
   ids.forEach(id => { const s = document.getElementById(id); if (!s || s.classList.contains('fold') || !s.querySelector(':scope>h2')) return; s.classList.add('fold', 'shut'); });
 }
@@ -591,6 +600,7 @@ function autoFold(v, arg) {
   main.querySelectorAll('section.card').forEach(s => { const h = s.querySelector(':scope>h2'); if (!h || s.classList.contains('fold')) return;
     const t = h.textContent.trim().toLowerCase(); if (L.some(k => t.includes(k))) s.classList.add('fold', 'shut'); });
 }
+document.addEventListener('click', e => { const b = e.target.closest('.showmore'); if (!b) return; const s = b.closest('section'); s.classList.add('showall'); b.remove(); });
 const foldTog = h => { const s = h.parentElement; if (s?.classList.contains('fold')) s.classList.toggle('shut'); };
 document.addEventListener('click', e => { const h = e.target.closest('.fold>h2'); if (h && !e.target.closest('a,button,input,label')) foldTog(h); });
 // ------------------------------------------------------------ left-column section nav
@@ -761,7 +771,7 @@ ROUTES.s = async t => {
      ${E.length ? `<p class="sm">Beat analyst estimates in <b>${beats} of the last ${E.length}</b> reports.</p><div class="scroll"><table><thead><tr><th>Reported</th><th class="n">EPS estimate</th><th class="n">Actual</th><th class="n">Surprise</th><th></th></tr></thead><tbody>${E.map(e => `<tr><td>${esc(e.date)}</td><td class="n">${num(e.est, 2)}</td><td class="n">${num(e.act, 2)}</td><td class="n ${cls(e.surprise ?? (e.act - e.est))}">${pc(e.surprise ?? ((e.act - e.est) / Math.abs(e.est || 1) * 100), 1)}</td><td>${e.surprise == null ? '' : e.surprise > 0 ? '<span class="tag" style="color:var(--up)">Beat</span>' : '<span class="tag" style="color:var(--dn)">Miss</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}
      ${Q.length ? `<h3 style="margin-top:12px">Last ${Q.length} quarters</h3><div class="scroll"><table><thead><tr><th>Quarter end</th><th class="n">Revenue</th><th class="n">Net income</th><th class="n hs">Margin</th><th class="n">EPS</th></tr></thead><tbody>${Q.map(q => `<tr><td>${esc(q.period)}</td><td class="n">${big(q.revenue)}</td><td class="n ${cls(q.net)}">${big(q.net)}</td><td class="n hs">${(q.net / q.revenue * 100).toFixed(1)}%</td><td class="n">${q.eps != null ? num(q.eps, 2) : num(q.net / ((d.info || {}).sharesOutstanding || NaN), 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
     })()}</section>
-   <section class="card" id="j-n"><h2>News</h2>${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>
+   <section class="card"><h2>Candlestick patterns</h2>${(d.patterns || []).length ? d.patterns.map(p => { const T = p.test || {}; return `<div class="li" style="align-items:start"><span><div class="nm">${p.dir === 'bull' ? '▲' : p.dir === 'bear' ? '▼' : '•'} ${esc(p.pattern)} <span class="xs mut">${esc(p.date)}</span></div><div class="sub">${esc(mT[p.pattern]?.[2] || '')}</div>${T.n ? `<div class="xs" style="margin-top:4px">Tested on ${T.n.toLocaleString()} past S&amp;P 500 cases: next 10 days ${pc((T.ex10 || 0) * 100, 2)} vs market, right ${((T.win10 || 0) * 100).toFixed(0)}% of the time. <b>${esc(T.verdict)}</b>.</div>` : ''}</span></div>`; }).join('') : '<p class="sm mut">No textbook pattern in the last 5 sessions.</p>'}<p class="xs mut">Patterns are shown for learning. Most have little proven edge, so they carry no weight in the verdict. <a href="#lab">See the test</a>.</p></section>
   </div><div class="col">
    <section class="card" id="j-r"><h2>Risk</h2>
     <div class="row between"><span>Risk level</span><b class="${rc}">${risk}</b></div>
@@ -794,9 +804,10 @@ ROUTES.s = async t => {
     ${dataCheck(d)}
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
-   <section class="card"><h2>Candlestick patterns</h2>${(d.patterns || []).length ? d.patterns.map(p => { const T = p.test || {}; return `<div class="li" style="align-items:start"><span><div class="nm">${p.dir === 'bull' ? '▲' : p.dir === 'bear' ? '▼' : '•'} ${esc(p.pattern)} <span class="xs mut">${esc(p.date)}</span></div><div class="sub">${esc(mT[p.pattern]?.[2] || '')}</div>${T.n ? `<div class="xs" style="margin-top:4px">Tested on ${T.n.toLocaleString()} past S&amp;P 500 cases: next 10 days ${pc((T.ex10 || 0) * 100, 2)} vs market, right ${((T.win10 || 0) * 100).toFixed(0)}% of the time. <b>${esc(T.verdict)}</b>.</div>` : ''}</span></div>`; }).join('') : '<p class="sm mut">No textbook pattern in the last 5 sessions.</p>'}<p class="xs mut">Patterns are shown for learning. Most have little proven edge, so they carry no weight in the verdict. <a href="#lab">See the test</a>.</p></section>
-  </div></div>`;
+  </div></div>
+   <section class="card" id="j-n" style="margin-top:12px"><h2>News</h2><div class="newsgrid">${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}</div>${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>`;
   fold(['j-b', 'j-t', 'j-o', 'j-p', 'j-r', 'j-f', 'j-e', 'j-k', 'j-m']);
+  balanceCols();
   $$('.jump a').forEach(a => a.onclick = () => { const s = document.getElementById(a.dataset.j); if (!s) return; s.classList.remove('shut'); s.scrollIntoView({behavior: 'smooth', block: 'start'}); });
   hideEmpty(main);
   $$('.jump a').forEach(l => { if (!document.getElementById(l.dataset.j)) l.remove(); });
