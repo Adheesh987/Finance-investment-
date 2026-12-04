@@ -65,12 +65,24 @@
     sessionStorage.setItem(flag, '1');
   }
 
-  // ---- new accounts: once two-step sign-in is on, email the owner a review link (the server sends at most one a day)
-  async function notifyOwner() {
-    try { const tok = await A.token(); if (!tok) return;
-      const r = await fetch(CFG.supabaseUrl + '/functions/v1/signup-review', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + tok}, body: JSON.stringify({action: 'notify'})});
-      A.notified = r.ok ? await r.json() : null; } catch { /* the owner can still approve from the admin page */ }
+  // ---- owner inbox: count of accounts waiting for approval, shown on the header and kept fresh
+  let inboxTimer = null;
+  async function inbox() {
+    clearTimeout(inboxTimer);
+    if (!A.owner || A.stage !== 'in' && A.stage !== 'loading') { A.waiting = 0; return paintInbox(); }
+    const {count} = await sb.from('members').select('user_id', {count: 'exact', head: true}).eq('status', 'pending').then(r => r, () => ({count: 0}));
+    A.waiting = count || 0; paintInbox();
+    inboxTimer = setTimeout(inbox, 60000);
   }
+  function paintInbox() {
+    let el = document.getElementById('inb');
+    if (!el && btn) { el = document.createElement('a'); el.id = 'inb'; el.href = '#admin'; el.className = 'acct acso'; btn.after(el); }
+    if (!el) return;
+    el.hidden = !A.owner || A.stage !== 'in';
+    el.innerHTML = `Inbox${A.waiting ? ` <span class="badge">${A.waiting}</span>` : ''}`;
+    el.title = A.waiting ? `${A.waiting} account${A.waiting > 1 ? 's' : ''} waiting for approval` : 'Admin inbox';
+  }
+  A.refreshInbox = inbox;
 
   // ---- who is this and what do they need to do next
   let evalBusy = null;
@@ -93,7 +105,6 @@
       const {data: st} = await sb.rpc('my_status');
       if (st === 'pending' || st === 'rejected') {
         A.stage = st; lock(false); setBtn();
-        if (st === 'pending') notifyOwner();
         if (location.hash.startsWith('#account')) route();
         else if (!sessionStorage.getItem('id_pend_seen')) { sessionStorage.setItem('id_pend_seen', '1'); location.hash = 'account'; }   // show the status once, then let them browse
         return;
@@ -101,7 +112,7 @@
       return gate('revoked');
     }
     A.owner = !!(await sb.rpc('is_owner')).data;
-    A.stage = 'in'; lock(false);
+    A.stage = 'in'; lock(false); if (A.owner) inbox();
     await pull(); setBtn();
     if (!localStorage.getItem('id_profile')) { location.hash = 'me=new'; return; }   // new account: ask the investing questions once
     if (sessionStorage.getItem('id_recovery')) { sessionStorage.removeItem('id_recovery'); location.hash = 'account=reset'; }
@@ -270,7 +281,7 @@
     const pos = S && S.pos ? Object.keys(S.pos).length : 0;
     main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolios and profile sync to any device you sign in on.</p>
      <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
-     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Approve or reject new accounts, send instant-access invites and manage people.</p><a href="#admin"><button class="pri">People and approvals</button></a></section>' : ''}
+     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Approve or reject new accounts, send instant-access invites and manage people.</p><a href="#admin"><button class="pri">Open admin inbox</button></a></section>' : ''}
      <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
      <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="pri">Open my portfolio</button></a></section>
      <section class="card" style="margin-top:12px"><h2>Preferences</h2>${(() => { const P = JSON.parse(localStorage.getItem('id_profile') || 'null'); const T = window.IDK.ptype ? window.IDK.ptype() : null;
@@ -305,28 +316,10 @@
   };
 
   // ---- owner: personal invite links and who has access
-  ROUTES.review = async token => {
-    const main = document.getElementById('main');
-    const call = async body => { const r = await fetch(CFG.supabaseUrl + '/functions/v1/signup-review', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); return [r.ok, await r.json().catch(() => ({}))]; };
-    if (!ON) { main.innerHTML = '<h1>Not available</h1>'; return; }
-    main.innerHTML = '<h1>Review new account</h1><p class="mut">Loading…</p>';
-    const [ok, d] = await call({action: 'get', token});
-    if (!ok) { main.innerHTML = `<h1>Review new account</h1><section class="card" style="max-width:520px"><p>${esc(d.error || 'This link is not valid.')}</p><a href="#home"><button class="ghost">Go to Today</button></a></section>`; return; }
-    main.innerHTML = `<h1>Review new account</h1><section class="card" style="max-width:520px">
-      <div class="kv"><div><div class="k">Username</div><div class="val">${esc(d.label)}</div></div><div><div class="k">Email</div><div class="val" style="word-break:break-all">${esc(d.email || '')}</div></div><div><div class="k">Registered</div><div class="val">${esc(String(d.joined || '').slice(0, 16).replace('T', ' '))} UTC</div></div></div>
-      <p class="sm mut">Approving lets them save favourites, preferences and portfolios to their account. Rejecting keeps them as a guest only. This link works once.</p>
-      <div class="row" style="gap:8px;margin-top:10px"><button class="pri" id="ap">Approve</button><button class="ghost" id="rj">Reject</button></div><p id="rmsg" class="sm"></p></section>`;
-    const decide = async approve => { if (!approve && !confirm(`Reject ${d.label}?`)) return;
-      document.getElementById('ap').disabled = document.getElementById('rj').disabled = true;
-      const [ok2, r] = await call({action: 'decide', token, approve});
-      document.getElementById('rmsg').innerHTML = ok2 ? `<span class="${approve ? 'up' : 'dn'}">${esc(r.label)} was ${approve ? 'approved' : 'rejected'}.</span>` : `<span class="dn">${esc(r.error || 'Something went wrong.')}</span>`; };
-    document.getElementById('ap').onclick = () => decide(true); document.getElementById('rj').onclick = () => decide(false);
-  };
-
   ROUTES.admin = async () => {
     const main = document.getElementById('main');
     if (A.stage !== 'in' || !A.owner) { main.innerHTML = '<h1>Not available</h1>'; return; }
-    main.innerHTML = '<h1>People and approvals</h1><p class="mut">Loading…</p>';
+    main.innerHTML = '<h1>Admin inbox</h1><p class="mut">Loading…</p>';
     const [{data: inv, error: e1}, {data: mem}, {data: shares}] = await Promise.all([
       sb.from('invites').select('*').order('created_at', {ascending: false}), sb.from('members').select('*').order('joined_at', {ascending: false}),
       sb.from('share_links').select('*').order('created_at', {ascending: false})]);
@@ -335,8 +328,9 @@
     const status = i => i.revoked ? ['Revoked', 'dn'] : i.used_by ? [`Used by ${who(i.used_by)}`, 'up'] : new Date(i.expires_at) < new Date() ? ['Expired', 'mut'] : ['Waiting to be used', 'am'];
     const link = c => `${site}?invite=${c}&c=${encodeURIComponent(CFG.code || '')}`;
     const slink = k => `${site}?k=${k}&c=${encodeURIComponent(CFG.code || '')}`;
-    main.innerHTML = `<h1>People and approvals</h1>
-     ${(() => { const P = (mem || []).filter(m => m.status === 'pending'); return `<section class="card"><h2>Waiting for approval (${P.length})</h2>${P.map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')}</div><div class="sub">${esc(m.email || '')} · registered ${esc(m.joined_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px"><button class="pri" data-decide="${esc(m.user_id)}" data-ok="1" style="min-height:32px">Approve</button><button class="ghost" data-decide="${esc(m.user_id)}" data-ok="0" style="min-height:32px">Reject</button></span></div>`).join('') || '<p class="mut sm">Nobody waiting. New sign-ups appear here and in your email.</p>'}</section>`; })()}
+    A.waiting = (mem || []).filter(m => m.status === 'pending').length; paintInbox();
+    main.innerHTML = `<h1>Admin inbox</h1>
+     ${(() => { const P = (mem || []).filter(m => m.status === 'pending'); return `<section class="card"><h2>Waiting for approval (${P.length})</h2>${P.map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')}</div><div class="sub">${esc(m.email || '')} · registered ${esc(m.joined_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px"><button class="pri" data-decide="${esc(m.user_id)}" data-ok="1" style="min-height:32px">Approve</button><button class="ghost" data-decide="${esc(m.user_id)}" data-ok="0" style="min-height:32px">Reject</button></span></div>`).join('') || '<p class="mut sm">Nobody waiting. New sign-ups appear here as soon as they finish two-step sign-in.</p>'}</section>`; })()}
      <h2 style="margin-top:18px">Instant-access invites</h2><p class="mut" style="margin-top:-4px">Anyone can register from the sign-in page and you approve them. An invite link skips the approval: it works once and creates one approved account.</p>
      <section class="card"><h2>New invite link</h2><form id="ni" class="aform" style="max-width:440px">
       <label>Who is it for?<input id="nl" maxlength="60" placeholder="e.g. Brother, Kanav, Prof Tan" required></label>
@@ -373,5 +367,5 @@
   }
   if (ON) evaluate();
   // if the page already rendered before these routes existed (fast cached load), show the right one now
-  if (/^#(review|admin)/.test(location.hash) && window.IDK?.D?.meta) window.IDK.route();
+  if (/^#admin/.test(location.hash) && window.IDK?.D?.meta) window.IDK.route();
 })();
