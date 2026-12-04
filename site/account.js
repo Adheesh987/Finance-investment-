@@ -29,7 +29,7 @@
   let wantAuth = false;   // set when a guest chooses to sign in
 
   function lock(on) { document.body.classList.toggle('locked', on); if (gateEl) gateEl.hidden = !on; }
-  function setBtn() { if (!btn) return; btn.hidden = !ON || !['in', 'guest'].includes(A.stage); btn.textContent = A.stage === 'in' ? (A.username || 'Account') : 'Sign in'; btn.classList.toggle('in', A.stage === 'in'); const so = document.getElementById('hso'); if (so) { so.hidden = A.stage !== 'in'; so.onclick = () => { if (confirm('Sign out of Invest Desk on this device?')) signOut(); }; } }
+  function setBtn() { if (!btn) return; btn.hidden = !ON || !['in', 'guest', 'pending', 'rejected'].includes(A.stage); btn.textContent = A.stage === 'in' ? (A.username || 'Account') : A.stage === 'pending' ? 'Awaiting approval' : A.stage === 'rejected' ? 'Account' : 'Sign in'; btn.classList.toggle('in', A.stage === 'in'); const so = document.getElementById('hso'); if (so) { so.hidden = !['in', 'pending', 'rejected'].includes(A.stage); so.onclick = () => { if (confirm('Sign out of Invest Desk on this device?')) signOut(); }; } }
   if (!ON) setTimeout(() => gate('nolink'), 0);   // no link on this device: stay locked
 
   // ---- sync: every change to a synced key is pushed (debounced) to the person's own row
@@ -65,6 +65,13 @@
     sessionStorage.setItem(flag, '1');
   }
 
+  // ---- new accounts: once two-step sign-in is on, email the owner a review link (the server sends at most one a day)
+  async function notifyOwner() {
+    try { const tok = await A.token(); if (!tok) return;
+      const r = await fetch(CFG.supabaseUrl + '/functions/v1/signup-review', {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + tok}, body: JSON.stringify({action: 'notify'})});
+      A.notified = r.ok ? await r.json() : null; } catch { /* the owner can still approve from the admin page */ }
+  }
+
   // ---- who is this and what do they need to do next
   let evalBusy = null;
   function evaluate() { evalBusy = evalBusy || evaluate1().finally(() => { evalBusy = null; }); return evalBusy; }
@@ -75,14 +82,24 @@
       const code = sessionStorage.getItem('id_invite');
       if (code) { const {data: label} = await sb.rpc('check_invite', {c: code}); if (label) return gate('invite', {label, code}); sessionStorage.removeItem('id_invite'); A.badInvite = true; }
       if (wantAuth) return gate('signin', {bad: A.badInvite});
-      if (await keyOk()) { A.stage = 'guest'; lock(false); setBtn(); return; }      // opened with a valid share link
-      return gate('nokey');
+      if (location.hash.startsWith('#account')) { wantAuth = true; return gate('signin'); }   // opened the account page directly
+      A.stage = 'guest'; lock(false); setBtn(); return;      // the site is public; an account only adds saving across devices
     }
     const {data: aal} = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal?.nextLevel !== 'aal2') return gate('mfa_setup');          // no authenticator app yet
     if (aal.currentLevel !== 'aal2') return gate('mfa_code');         // has one, needs today's code
     const {data: member} = await sb.rpc('is_member');
-    if (!member) return gate('revoked');
+    if (!member) {
+      const {data: st} = await sb.rpc('my_status');
+      if (st === 'pending' || st === 'rejected') {
+        A.stage = st; lock(false); setBtn();
+        if (st === 'pending') notifyOwner();
+        if (location.hash.startsWith('#account')) route();
+        else if (!sessionStorage.getItem('id_pend_seen')) { sessionStorage.setItem('id_pend_seen', '1'); location.hash = 'account'; }   // show the status once, then let them browse
+        return;
+      }
+      return gate('revoked');
+    }
     A.owner = !!(await sb.rpc('is_owner')).data;
     A.stage = 'in'; lock(false);
     await pull(); setBtn();
@@ -113,7 +130,8 @@
         <form id="gf" class="aform" novalidate><label>Email<input id="em" type="email" autocomplete="email" required></label>
         ${f ? '' : '<label>Password<input id="pw" type="password" autocomplete="current-password" required></label>'}
         <button class="pri">${f ? 'Send reset link' : 'Sign in'}</button><p id="amsg"></p></form>
-        <p class="sm"><a href="#" id="gsw">${f ? 'Back to sign in' : 'Forgot password?'}</a> · <a href="#" id="gback">Back</a></p>`);
+        <p class="sm"><a href="#" id="gsw">${f ? 'Back to sign in' : 'Forgot password?'}</a>${f ? '' : ' · <a href="#" id="gnew">Create an account</a>'} · <a href="#" id="gback">Back</a></p>`);
+      gateEl.querySelector('#gnew')?.addEventListener('click', e => { e.preventDefault(); gate('signup'); });
       gateEl.querySelector('#gback').onclick = e => { e.preventDefault(); wantAuth = false; if (location.hash.startsWith('#account')) location.hash = 'home'; evaluate(); };
       gateEl.querySelector('#gsw').onclick = e => { e.preventDefault(); gate(f ? 'signin' : 'forgot'); };
       gateEl.querySelector('#gf').onsubmit = async e => {
@@ -123,6 +141,36 @@
         const {error} = await sb.auth.signInWithPassword({email: em.toLowerCase(), password: document.getElementById('pw').value}); busy(e.target, 0);
         if (error) return msg(/confirm/i.test(error.message) ? 'Please confirm your email first. Check your inbox.' : /rate|many/i.test(error.message) ? 'Too many attempts. Wait a few minutes.' : 'Email or password is wrong.', 1);
         evaluate();
+      };
+      return;
+    }
+    if (stage === 'signup') {
+      shell('Create an account', `<p class="mut">Free. Saves your favourites, preferences and portfolios across devices. New accounts are checked by the site owner before they can save.</p>
+        <form id="gf" class="aform" novalidate>
+         <label>Username<input id="un" autocomplete="username" maxlength="20" required><span class="xs mut">3-20 letters, numbers or _</span></label>
+         <label>Email<input id="em" type="email" autocomplete="email" required></label>
+         <label>Password<input id="pw" type="password" autocomplete="new-password" required></label>
+         <label>Confirm password<input id="pw2" type="password" autocomplete="new-password" required><span class="xs mut">At least 10 characters with a letter and a number.</span></label>
+         <label class="row" style="gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="agree" style="width:auto;margin-top:3px"><span class="sm">I agree to the <a href="#terms" target="_blank">Terms</a> and <a href="#privacy" target="_blank">Privacy</a> notes. This is a study tool, not financial advice.</span></label>
+         <button class="pri">Create my account</button><p id="amsg"></p></form>
+        <p class="xs mut">Next you'll link an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password...) for two-step sign-in.</p>
+        <p class="sm"><a href="#" id="gsw">I already have an account</a> · <a href="#" id="gback">Back</a></p>`);
+      gateEl.querySelector('#gsw').onclick = e => { e.preventDefault(); gate('signin'); };
+      gateEl.querySelector('#gback').onclick = e => { e.preventDefault(); wantAuth = false; if (location.hash.startsWith('#account')) location.hash = 'home'; evaluate(); };
+      gateEl.querySelector('#gf').onsubmit = async e => {
+        e.preventDefault(); const u = val('un'), em = val('em').toLowerCase(), pw = document.getElementById('pw').value;
+        if (!USER_RE.test(u)) return msg('Username: 3-20 letters, numbers or _ only.', 1);
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return msg('Enter a valid email.', 1);
+        if (!pwOk(pw)) return msg('Password: at least 10 characters with a letter and a number.', 1);
+        if (pw !== document.getElementById('pw2').value) return msg("Passwords don't match.", 1);
+        if (!document.getElementById('agree').checked) return msg('Please tick the box to agree to the terms.', 1);
+        busy(e.target, 1);
+        const {data: free} = await sb.rpc('username_available', {name: u});
+        if (free === false) { busy(e.target, 0); return msg('That username is taken.', 1); }
+        const {data, error} = await sb.auth.signUp({email: em, password: pw, options: {data: {username: u}, emailRedirectTo: site}});
+        busy(e.target, 0);
+        if (error) return msg(/rate|many/i.test(error.message) ? 'Too many attempts. Wait a few minutes.' : /registered|exists/i.test(error.message) ? 'That email already has an account. Sign in instead.' : 'Could not create the account. Try again in a moment.', 1);
+        if (data.session) evaluate(); else msg('Account created. Check your email and tap the link to confirm, then sign in.');
       };
       return;
     }
@@ -195,6 +243,17 @@
     const main = document.getElementById('main');
     if (!ON) { main.innerHTML = `<h1>Account</h1><section class="card"><p>Logins aren't switched on for this site yet.</p></section>`; return; }
     if (A.stage === 'guest') { wantAuth = true; gate('signin'); return; }
+    if (A.stage === 'pending' || A.stage === 'rejected') {
+      const pend = A.stage === 'pending';
+      main.innerHTML = `<h1>My account</h1><section class="card" style="max-width:560px">
+        <h2>${pend ? 'Waiting for approval' : 'Account not approved'}</h2>
+        <p>${pend ? 'Thanks for registering. Your account and two-step sign-in are set up. The site owner has been asked to approve it, which usually happens within a day.' : 'The site owner did not approve this account.'}</p>
+        <p class="sm mut">${pend ? 'Meanwhile you can use the whole site as a guest. Favourites and practice trades save on this device and move to your account once approved.' : 'You can still use the site as a guest. Anything you save stays on this device.'}</p>
+        <div class="row" style="gap:6px;margin-top:10px">${pend ? '<button class="pri" id="chk">Check again</button>' : ''}<button class="ghost" id="so">Sign out</button><a href="#home"><button class="ghost">Go to Today</button></a></div></section>`;
+      document.getElementById('so').onclick = signOut;
+      document.getElementById('chk')?.addEventListener('click', () => { toast('Checking…'); evaluate(); });
+      return;
+    }
     if (A.stage !== 'in') return;
     if (arg === 'reset') {
       main.innerHTML = `<h1>Set a new password</h1><section class="card" style="max-width:440px"><form id="fr" class="aform">
@@ -211,7 +270,7 @@
     const pos = S && S.pos ? Object.keys(S.pos).length : 0;
     main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolios and profile sync to any device you sign in on.</p>
      <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
-     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Create share links, switch them off, and manage who has an account.</p><a href="#admin"><button class="pri">Share links and people</button></a></section>' : ''}
+     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Approve or reject new accounts, send instant-access invites and manage people.</p><a href="#admin"><button class="pri">People and approvals</button></a></section>' : ''}
      <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
      <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="pri">Open my portfolio</button></a></section>
      <section class="card" style="margin-top:12px"><h2>Preferences</h2>${(() => { const P = JSON.parse(localStorage.getItem('id_profile') || 'null'); const T = window.IDK.ptype ? window.IDK.ptype() : null;
@@ -246,10 +305,28 @@
   };
 
   // ---- owner: personal invite links and who has access
+  ROUTES.review = async token => {
+    const main = document.getElementById('main');
+    const call = async body => { const r = await fetch(CFG.supabaseUrl + '/functions/v1/signup-review', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); return [r.ok, await r.json().catch(() => ({}))]; };
+    if (!ON) { main.innerHTML = '<h1>Not available</h1>'; return; }
+    main.innerHTML = '<h1>Review new account</h1><p class="mut">Loading…</p>';
+    const [ok, d] = await call({action: 'get', token});
+    if (!ok) { main.innerHTML = `<h1>Review new account</h1><section class="card" style="max-width:520px"><p>${esc(d.error || 'This link is not valid.')}</p><a href="#home"><button class="ghost">Go to Today</button></a></section>`; return; }
+    main.innerHTML = `<h1>Review new account</h1><section class="card" style="max-width:520px">
+      <div class="kv"><div><div class="k">Username</div><div class="val">${esc(d.label)}</div></div><div><div class="k">Email</div><div class="val" style="word-break:break-all">${esc(d.email || '')}</div></div><div><div class="k">Registered</div><div class="val">${esc(String(d.joined || '').slice(0, 16).replace('T', ' '))} UTC</div></div></div>
+      <p class="sm mut">Approving lets them save favourites, preferences and portfolios to their account. Rejecting keeps them as a guest only. This link works once.</p>
+      <div class="row" style="gap:8px;margin-top:10px"><button class="pri" id="ap">Approve</button><button class="ghost" id="rj">Reject</button></div><p id="rmsg" class="sm"></p></section>`;
+    const decide = async approve => { if (!approve && !confirm(`Reject ${d.label}?`)) return;
+      document.getElementById('ap').disabled = document.getElementById('rj').disabled = true;
+      const [ok2, r] = await call({action: 'decide', token, approve});
+      document.getElementById('rmsg').innerHTML = ok2 ? `<span class="${approve ? 'up' : 'dn'}">${esc(r.label)} was ${approve ? 'approved' : 'rejected'}.</span>` : `<span class="dn">${esc(r.error || 'Something went wrong.')}</span>`; };
+    document.getElementById('ap').onclick = () => decide(true); document.getElementById('rj').onclick = () => decide(false);
+  };
+
   ROUTES.admin = async () => {
     const main = document.getElementById('main');
     if (A.stage !== 'in' || !A.owner) { main.innerHTML = '<h1>Not available</h1>'; return; }
-    main.innerHTML = '<h1>Invites and people</h1><p class="mut">Loading…</p>';
+    main.innerHTML = '<h1>People and approvals</h1><p class="mut">Loading…</p>';
     const [{data: inv, error: e1}, {data: mem}, {data: shares}] = await Promise.all([
       sb.from('invites').select('*').order('created_at', {ascending: false}), sb.from('members').select('*').order('joined_at', {ascending: false}),
       sb.from('share_links').select('*').order('created_at', {ascending: false})]);
@@ -258,21 +335,16 @@
     const status = i => i.revoked ? ['Revoked', 'dn'] : i.used_by ? [`Used by ${who(i.used_by)}`, 'up'] : new Date(i.expires_at) < new Date() ? ['Expired', 'mut'] : ['Waiting to be used', 'am'];
     const link = c => `${site}?invite=${c}&c=${encodeURIComponent(CFG.code || '')}`;
     const slink = k => `${site}?k=${k}&c=${encodeURIComponent(CFG.code || '')}`;
-    main.innerHTML = `<h1>Share links and people</h1>
-     <section class="card"><h2>Share links</h2><p class="sm mut" style="margin-top:-4px">The site only opens through one of these links. Give each person their own so you can switch one off without affecting the others. Anyone holding an active link can view the site; no account needed.</p>
-      <form id="ns" class="row" style="gap:6px;margin:6px 0 10px"><input id="nsl" maxlength="60" placeholder="Who is it for?" required style="flex:1;min-width:0"><button class="pri">Create link</button></form><div id="newshare"></div>
-      ${(shares || []).map(s => `<div class="li"><span><div class="nm">${esc(s.label)}</div><div class="sub"><span class="${s.revoked ? 'dn' : 'up'}">${s.revoked ? 'Switched off' : 'Active'}</span> · made ${esc(s.created_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px">${s.revoked ? `<button class="ghost" data-sharetoggle="${esc(s.key)}" data-on="1" style="min-height:32px">Switch on</button>` : `<button class="ghost" data-copy="${esc(slink(s.key))}" style="min-height:32px">Copy link</button><button class="ghost" data-sharetoggle="${esc(s.key)}" data-on="0" style="min-height:32px">Switch off</button>`}</span></div>`).join('') || '<p class="mut sm">No links yet.</p>'}</section>
-     <h2 style="margin-top:18px">Accounts (optional)</h2><p class="mut" style="margin-top:-4px">Only needed if someone wants their favourites and portfolios saved across devices. Each person gets their own link. It works once and creates one account; after that they sign in with their email, password and authenticator code.</p>
+    main.innerHTML = `<h1>People and approvals</h1>
+     ${(() => { const P = (mem || []).filter(m => m.status === 'pending'); return `<section class="card"><h2>Waiting for approval (${P.length})</h2>${P.map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')}</div><div class="sub">${esc(m.email || '')} · registered ${esc(m.joined_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px"><button class="pri" data-decide="${esc(m.user_id)}" data-ok="1" style="min-height:32px">Approve</button><button class="ghost" data-decide="${esc(m.user_id)}" data-ok="0" style="min-height:32px">Reject</button></span></div>`).join('') || '<p class="mut sm">Nobody waiting. New sign-ups appear here and in your email.</p>'}</section>`; })()}
+     <h2 style="margin-top:18px">Instant-access invites</h2><p class="mut" style="margin-top:-4px">Anyone can register from the sign-in page and you approve them. An invite link skips the approval: it works once and creates one approved account.</p>
      <section class="card"><h2>New invite link</h2><form id="ni" class="aform" style="max-width:440px">
       <label>Who is it for?<input id="nl" maxlength="60" placeholder="e.g. Brother, Kanav, Prof Tan" required></label>
       <label>Link expires after<select id="nd"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
       <button class="pri">Create link</button><p id="amsg"></p></form><div id="newlink"></div></section>
      <section class="card" style="margin-top:12px"><h2>Invite links (${(inv || []).length})</h2>${(inv || []).map(i => { const [s, c] = status(i), open = !i.used_by && !i.revoked && new Date(i.expires_at) > new Date();
        return `<div class="li"><span><div class="nm">${esc(i.label)}</div><div class="sub"><span class="${c}">${esc(s)}</span> · made ${esc(i.created_at.slice(0, 10))}${open ? ` · expires ${esc(i.expires_at.slice(0, 10))}` : ''}</div></span><span class="r row" style="gap:6px">${open ? `<button class="ghost" data-copy="${esc(link(i.code))}" style="min-height:32px">Copy link</button>` : ''}${!i.revoked ? `<button class="ghost" data-revoke="${esc(i.code)}" data-user="${esc(i.used_by || '')}" style="min-height:32px">${i.used_by ? 'Remove access' : 'Revoke'}</button>` : ''}</span></div>`; }).join('') || '<p class="mut sm">No invites yet.</p>'}</section>
-     <section class="card" style="margin-top:12px"><h2>People with access</h2>${(mem || []).map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')} ${m.role === 'owner' ? '<span class="tag">owner</span>' : ''}</div><div class="sub">joined ${esc(m.joined_at.slice(0, 10))} · <span class="${m.active ? 'up' : 'dn'}">${m.active ? 'active' : 'access removed'}</span></div></span>${m.role !== 'owner' ? `<button class="ghost" data-active="${esc(m.user_id)}" data-on="${m.active ? 0 : 1}" style="min-height:32px">${m.active ? 'Remove access' : 'Restore access'}</button>` : ''}</div>`).join('')}</section>`;
-    document.getElementById('ns').onsubmit = async e => { e.preventDefault(); const label = val('nsl'); if (!label) return;
-      const {data, error} = await sb.from('share_links').insert({label}).select().single(); if (error) return toast(error.message);
-      const L = slink(data.key); document.getElementById('newshare').innerHTML = `<p class="sm">Send this to <b>${esc(label)}</b>:</p><div class="row" style="gap:6px;margin-bottom:10px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="pri" data-copy="${esc(L)}">Copy</button></div>`; e.target.reset(); };
+     <section class="card" style="margin-top:12px"><h2>People</h2>${(mem || []).filter(m => m.status !== 'pending').map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')} ${m.role === 'owner' ? '<span class="tag">owner</span>' : ''}</div><div class="sub">joined ${esc(m.joined_at.slice(0, 10))} · <span class="${m.active ? 'up' : 'dn'}">${m.active ? 'approved' : m.status === 'rejected' ? 'rejected' : 'access removed'}</span></div></span>${m.role !== 'owner' ? `<button class="ghost" data-active="${esc(m.user_id)}" data-on="${m.active ? 0 : 1}" style="min-height:32px">${m.active ? 'Remove access' : 'Restore access'}</button>` : ''}</div>`).join('')}</section>`;
     document.getElementById('ni').onsubmit = async e => { e.preventDefault(); const label = val('nl'); if (!label) return;
       busy(e.target, 1); const days = +document.getElementById('nd').value;
       const {data, error} = await sb.from('invites').insert({label, expires_at: new Date(Date.now() + days * 864e5).toISOString()}).select().single(); busy(e.target, 0);
@@ -284,7 +356,11 @@
       const r = e.target.closest('[data-revoke]'); if (r) { if (!confirm(r.dataset.user ? 'Remove this person’s access?' : 'Revoke this invite link?')) return;
         await sb.from('invites').update({revoked: true}).eq('code', r.dataset.revoke); if (r.dataset.user) await sb.from('members').update({active: false}).eq('user_id', r.dataset.user); ROUTES.admin(); return; }
       const st = e.target.closest('[data-sharetoggle]'); if (st) { if (st.dataset.on === '0' && !confirm('Switch this link off? Anyone using it will lose access.')) return; await sb.from('share_links').update({revoked: st.dataset.on === '0'}).eq('key', st.dataset.sharetoggle); ROUTES.admin(); return; }
-      const m = e.target.closest('[data-active]'); if (m) { await sb.from('members').update({active: m.dataset.on === '1'}).eq('user_id', m.dataset.active); ROUTES.admin(); }
+      const dc = e.target.closest('[data-decide]'); if (dc) { const ok = dc.dataset.ok === '1'; if (!ok && !confirm('Reject this account?')) return;
+        const {error} = await sb.from('members').update({status: ok ? 'approved' : 'rejected', active: ok, decided_at: new Date().toISOString()}).eq('user_id', dc.dataset.decide);
+        if (error) return toast(error.message); toast(ok ? 'Approved' : 'Rejected'); ROUTES.admin(); return; }
+      const m = e.target.closest('[data-active]'); if (m) { await sb.from('members').update({active: m.dataset.on === '1', status: m.dataset.on === '1' ? 'approved' : 'rejected'}).eq('user_id', m.dataset.active); ROUTES.admin(); }
+
     };
   };
 
@@ -296,4 +372,6 @@
     location.hash = 'home'; location.reload();
   }
   if (ON) evaluate();
+  // if the page already rendered before these routes existed (fast cached load), show the right one now
+  if (/^#(review|admin)/.test(location.hash) && window.IDK?.D?.meta) window.IDK.route();
 })();
