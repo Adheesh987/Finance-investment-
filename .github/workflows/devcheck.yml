@@ -9,7 +9,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-      - run: pip install requests && python -u scripts/devcheck.py
+      - run: pip install requests pandas numpy && python -u scripts/devcheck.py
       - name: Probe sources
         if: false
         shell: bash {0}

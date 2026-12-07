@@ -1,5 +1,5 @@
-"""Economic data from official sources (FRED, run by the St. Louis Fed; it republishes BLS, BEA, the Fed, OECD and
-University of Michigan figures). Every series keeps its source, its last observation date and when we fetched it.
+"""Economic data from official sources (BLS, BEA, the Federal Reserve, US Treasury, University of Michigan,
+Singapore Department of Statistics). Every series keeps its source, its last observation date and when we fetched it.
 Plus: how each US sector has reacted to changes in rates, oil and the dollar over the past 10 years."""
 import io, time
 from datetime import datetime, timezone
@@ -7,94 +7,159 @@ import numpy as np
 import pandas as pd
 import requests
 
-FRED = "https://fred.stlouisfed.org/graph/fredgraph.csv?id="
-# key, FRED id, name, region, how to show it, unit, what it means
+H = {"User-Agent": "Mozilla/5.0 (InvestDesk research)", "Accept": "application/json"}
+# key, source, id, name, region, transform, unit, what it means
 SERIES = [
-    ("us_cpi", "CPIAUCSL", "Inflation (CPI)", "US", "yoy", "%", "Consumer prices vs a year ago. The Fed aims for about 2%."),
-    ("us_core", "CPILFESL", "Core inflation (ex food and energy)", "US", "yoy", "%", "The trend the Fed watches most closely."),
-    ("us_ppi", "PPIFIS", "Producer prices (PPI)", "US", "yoy", "%", "Prices companies get for their goods; often leads CPI."),
-    ("us_gdp", "A191RL1Q225SBEA", "GDP growth", "US", "level", "% a year", "Real economic growth, quarter on quarter, annualised."),
-    ("us_unemp", "UNRATE", "Unemployment rate", "US", "level", "%", "Share of the labour force without a job."),
-    ("us_payrolls", "PAYEMS", "Jobs added (non-farm payrolls)", "US", "diff", "k", "New jobs created last month, in thousands."),
-    ("us_ffr", "DFF", "Fed funds rate", "US", "level", "%", "The Federal Reserve's policy interest rate."),
-    ("us_sent", "UMCSENT", "Consumer sentiment (U. Michigan)", "US", "level", "index", "How confident households feel; long-run average about 85."),
-    ("us_2s10s", "T10Y2Y", "Yield curve: 10-year minus 2-year", "US", "level", "%", "Below zero (inverted) has preceded most US recessions, with long and variable lags."),
-    ("us_3m10y", "T10Y3M", "Yield curve: 10-year minus 3-month", "US", "level", "%", "The spread the New York Fed's recession model uses."),
-    ("us_hy", "BAMLH0A0HYM2", "High-yield credit spread", "US", "level", "%", "Extra yield investors demand on junk bonds; jumps when markets are stressed."),
-    ("sg_cpi", "SGPCPIALLMINMEI", "Inflation (CPI)", "Singapore", "yoy", "%", "Consumer prices vs a year ago (OECD series)."),
-    ("sg_gdp", "NGDPRSAXDCSGQ", "GDP growth", "Singapore", "yoy", "%", "Real GDP vs the same quarter a year ago."),
-    ("sg_unemp", "LRUN64TTSGQ156S", "Unemployment rate", "Singapore", "level", "%", "Share of the labour force without a job (OECD series)."),
-    ("sg_3m", "IR3TIB01SGM156N", "3-month interbank rate", "Singapore", "level", "%", "Short-term SGD interest rate (OECD series)."),
-    ("sg_10y", "IRLTLT01SGM156N", "10-year government bond yield", "Singapore", "level", "%", "Long-term SGD interest rate (OECD series)."),
+    ("us_cpi", "bls", "CUSR0000SA0", "Inflation (CPI)", "US", "yoy", "%", "Consumer prices vs a year ago. The Fed aims for about 2%."),
+    ("us_core", "bls", "CUSR0000SA0L1E", "Core inflation (ex food and energy)", "US", "yoy", "%", "The trend the Fed watches most closely."),
+    ("us_ppi", "bls", "WPSFD4", "Producer prices (PPI, final demand)", "US", "yoy", "%", "Prices businesses receive; often leads consumer prices."),
+    ("us_unemp", "bls", "LNS14000000", "Unemployment rate", "US", "level", "%", "Share of the labour force without a job."),
+    ("us_payrolls", "bls", "CES0000000001", "Jobs added (non-farm payrolls)", "US", "diff", "k", "New jobs created in the month, in thousands."),
+    ("us_gdp", "dbn", "BEA/NIPA-T10101/A191RL-Q", "GDP growth", "US", "level", "% a year", "Real growth, quarter on quarter, annualised."),
+    ("us_ffr", "dbn", "FED/H15/RIFSPFF_N.M", "Fed funds rate", "US", "level", "%", "The Federal Reserve's policy interest rate (monthly average)."),
+    ("us_sent", "dbn", "SCSMICH/MICS/ICS", "Consumer sentiment (U. Michigan)", "US", "level", "index", "How confident households feel; long-run average about 85."),
+    ("us_2s10s", "ust", "10y-2y", "Yield curve: 10-year minus 2-year", "US", "level", "%", "Below zero (inverted) has come before most US recessions, with long and variable lags."),
+    ("us_3m10y", "ust", "10y-3m", "Yield curve: 10-year minus 3-month", "US", "level", "%", "The spread the New York Fed's recession model uses."),
+    ("sg_cpi", "ss", "M213751|All Items", "Inflation (CPI)", "Singapore", "yoy", "%", "Consumer prices vs a year ago."),
+    ("sg_gdp", "ss", "M015661|", "GDP growth", "Singapore", "yoy", "%", "Real GDP vs the same quarter a year ago."),
+    ("sg_unemp", "ss", "M182342|", "Unemployment rate (seasonally adjusted)", "Singapore", "level", "%", "Share of the labour force without a job."),
 ]
-CURVE = [("1M", "DGS1MO"), ("3M", "DGS3MO"), ("6M", "DGS6MO"), ("1Y", "DGS1"), ("2Y", "DGS2"), ("3Y", "DGS3"), ("5Y", "DGS5"),
-         ("7Y", "DGS7"), ("10Y", "DGS10"), ("20Y", "DGS20"), ("30Y", "DGS30")]
+SRC = {"bls": ("US Bureau of Labor Statistics", "https://data.bls.gov/timeseries/{}"),
+       "dbn": ("{} via DBnomics", "https://db.nomics.world/{}"),
+       "ust": ("US Treasury", "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve"),
+       "ss": ("Singapore Department of Statistics", "https://tablebuilder.singstat.gov.sg/table/TS/{}")}
+CURVE = ["1 Mo", "3 Mo", "6 Mo", "1 Yr", "2 Yr", "3 Yr", "5 Yr", "7 Yr", "10 Yr", "20 Yr", "30 Yr"]
 
 
-def _fred(fid, log=print):
+def _get(url, log, **kw):
     for i in range(3):
         try:
-            r = requests.get(FRED + fid, timeout=60, headers={"User-Agent": "InvestDesk research"})
-            if r.status_code == 200 and r.text.startswith(("DATE", "observation_date")):
-                df = pd.read_csv(io.StringIO(r.text))
-                df.columns = ["date", "v"]
-                df["date"] = pd.to_datetime(df["date"])
-                df["v"] = pd.to_numeric(df["v"], errors="coerce")
-                return df.dropna().set_index("date")["v"]
+            r = (requests.post if "json" in kw else requests.get)(url, timeout=40, headers=H, **kw)
+            if r.status_code == 200:
+                return r
         except Exception as e:
-            log("FRED", fid, repr(e)[:80])
+            log("macro fetch", url[:60], repr(e)[:80])
         time.sleep(2 * (i + 1))
     return None
 
 
+def bls(ids, log):
+    y = datetime.now().year
+    out = {}
+    r = _get("https://api.bls.gov/publicAPI/v1/timeseries/data/", log, json={"seriesid": ids, "startyear": str(y - 9), "endyear": str(y)})
+    if r is None:
+        return out
+    for s in r.json().get("Results", {}).get("series", []):
+        pts = [(pd.Timestamp(f"{x['year']}-{x['period'][1:]}-01"), float(x["value"])) for x in s["data"] if x["period"].startswith("M") and x["period"] != "M13" and x["value"] not in ("-", "")]
+        if pts:
+            out[s["seriesID"]] = pd.Series(dict(pts)).sort_index()
+    return out
+
+
+def dbn(code, log):
+    r = _get(f"https://api.db.nomics.world/v22/series/{code}?observations=1&format=json", log)
+    if r is None:
+        return None
+    d = (r.json().get("series", {}).get("docs") or [{}])[0]
+    idx = pd.PeriodIndex([p.replace("-Q", "Q") for p in d.get("period", [])], freq="Q" if "-Q" in (d.get("period") or [""])[0] else "M").to_timestamp() if d.get("period") else None
+    if idx is None:
+        return None
+    return pd.Series(pd.to_numeric(pd.Series(d.get("value")), errors="coerce").values, index=idx).dropna()
+
+
+def singstat(table, row, log):
+    r = _get(f"https://tablebuilder.singstat.gov.sg/api/table/tabledata/{table}", log, params={"limit": 2000})
+    if r is None:
+        return None
+    rows = (r.json().get("Data") or {}).get("row") or []
+    R = next((x for x in rows if not row or (x.get("rowText") or "").strip().lower() == row.lower()), rows[0] if rows else None)
+    if not R:
+        return None
+    pts = {}
+    for c in R.get("columns") or []:
+        k, v = c.get("key", ""), c.get("value")
+        try:
+            if "Q" in k:
+                y, q = k.split()
+                d = pd.Period(f"{y}Q{q[0]}", freq="Q").to_timestamp()
+            else:
+                d = pd.Timestamp(k + " 1") if len(k.split()) == 2 else pd.Timestamp(k)
+            pts[d] = float(v)
+        except Exception:
+            continue
+    return pd.Series(pts).sort_index() if pts else None
+
+
+def treasury(log, years=10):
+    y = datetime.now().year
+    frames = []
+    for yy in range(y - years, y + 1):
+        r = _get(f"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{yy}/all?type=daily_treasury_yield_curve&field_tdr_date_value={yy}&page&_format=csv", log)
+        if r is not None and r.text.startswith("Date"):
+            frames.append(pd.read_csv(io.StringIO(r.text)))
+    if not frames:
+        return None
+    df = pd.concat(frames)
+    df["Date"] = pd.to_datetime(df["Date"])
+    return df.set_index("Date").sort_index()
+
+
 def fetch(log=print):
     now = datetime.now(timezone.utc).isoformat(timespec="minutes")
-    out = {"fetched": now, "source": "FRED, Federal Reserve Bank of St. Louis", "series": [], "missing": []}
-    for key, fid, name, reg, how, unit, why in SERIES:
-        s = _fred(fid, log)
-        if s is None or s.empty:
+    out = {"fetched": now, "source": "BLS, BEA, Federal Reserve, University of Michigan, US Treasury, Singapore Department of Statistics", "series": [], "missing": []}
+    B = bls([s[2] for s in SERIES if s[1] == "bls"], log)
+    UST = treasury(log)
+    for key, src, sid, name, reg, how, unit, why in SERIES:
+        s = None
+        try:
+            if src == "bls":
+                s = B.get(sid)
+            elif src == "dbn":
+                s = dbn(sid, log)
+            elif src == "ss":
+                t, row = sid.split("|")
+                s = singstat(t, row, log)
+            elif src == "ust" and UST is not None:
+                a, b = sid.split("-")
+                col = {"10y": "10 Yr", "2y": "2 Yr", "3m": "3 Mo"}
+                s = (UST[col[a]] - UST[col[b]]).dropna().resample("ME").last()
+        except Exception as e:
+            log("macro", key, repr(e)[:100])
+        if s is None or s.dropna().empty:
             out["missing"].append({"key": key, "name": name, "region": reg})
             continue
-        freq = pd.infer_freq(s.index[-24:]) or ""
-        per = 12 if freq.startswith("M") else 4 if freq.startswith("Q") else 252 if freq.startswith(("B", "D")) else 12
-        if how == "yoy":
-            v = (s / s.shift(per) - 1) * 100
-        elif how == "diff":
-            v = s.diff()
-        else:
-            v = s
-        if per == 252:   # daily series: keep month-end points for the chart
-            v = v.resample("ME").last()
-            per = 12
+        s = s.dropna()
+        q = len(s) > 8 and (s.index[-1] - s.index[-2]).days > 60
+        per = 4 if q else 12
+        v = ((s / s.shift(per) - 1) * 100) if how == "yoy" else s.diff() if how == "diff" else s
         v = v.dropna()
         if v.empty:
             out["missing"].append({"key": key, "name": name, "region": reg})
             continue
         hist = v[v.index >= v.index[-1] - pd.DateOffset(years=10)]
-        last, prev = float(v.iloc[-1]), float(v.iloc[-2]) if len(v) > 1 else None
         yago = v[v.index <= v.index[-1] - pd.DateOffset(months=12)]
+        sname, surl = SRC[src]
+        if src == "dbn":
+            sname, surl = sname.format(sid.split("/")[0]), surl.format(sid)
+        elif src in ("bls", "ss"):
+            surl = surl.format(sid.split("|")[0])
         out["series"].append({
-            "key": key, "fred": fid, "name": name, "region": reg, "unit": unit, "why": why,
-            "last": round(last, 2), "date": str(v.index[-1].date()), "prev": round(prev, 2) if prev is not None else None,
+            "key": key, "id": sid.split("|")[0], "name": name, "region": reg, "unit": unit, "why": why,
+            "last": round(float(v.iloc[-1]), 2), "date": str(v.index[-1].date()), "period": ("quarter" if q else "month"),
+            "prev": round(float(v.iloc[-2]), 2) if len(v) > 1 else None,
             "year_ago": round(float(yago.iloc[-1]), 2) if len(yago) else None,
             "hist": [[str(d.date()), round(float(x), 2)] for d, x in hist.items()],
-            "url": f"https://fred.stlouisfed.org/series/{fid}",
-            "stale": (pd.Timestamp.now() - v.index[-1]).days > (120 if per == 12 else 200),
+            "source": sname, "url": surl,
+            "stale": (pd.Timestamp.now() - v.index[-1]).days > (130 if not q else 220),
         })
-    # yield curve now, 6 months ago and a year ago
-    pts = {}
-    for lab, fid in CURVE:
-        s = _fred(fid, log)
-        if s is not None and not s.empty:
-            pts[lab] = s
-    if pts:
-        last = max(s.index[-1] for s in pts.values())
+    if UST is not None:
+        last = UST.index[-1]
         curve = {}
         for tag, back in (("now", 0), ("6m_ago", 6), ("1y_ago", 12)):
-            d = last - pd.DateOffset(months=back)
-            curve[tag] = [[lab, round(float(pts[lab][:d].iloc[-1]), 2) if len(pts[lab][:d]) else None] for lab, _ in CURVE if lab in pts]
-        out["curve"] = {"date": str(last.date()), **curve, "url": "https://fred.stlouisfed.org/series/DGS10"}
-    log(f"macro: {len(out['series'])} series, {len(out['missing'])} missing, curve {'ok' if pts else 'missing'}")
+            row = UST[:last - pd.DateOffset(months=back)].iloc[-1]
+            curve[tag] = [[c.replace(" Mo", "M").replace(" Yr", "Y"), round(float(row[c]), 2) if c in row and pd.notna(row[c]) else None] for c in CURVE]
+        out["curve"] = {"date": str(last.date()), **curve, "url": SRC["ust"][1]}
+    log(f"macro: {len(out['series'])} series, {len(out['missing'])} missing, curve {'ok' if UST is not None else 'missing'}")
     return out
 
 
