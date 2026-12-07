@@ -1153,11 +1153,11 @@ ROUTES.mk = reg => {
 };
 // what the story says, then what it means for the stocks it names
 // who else a story can move: same-industry rivals of the named companies, plus groups sensitive to the story's topic
-const TOPIC_HIT = {'Fed & rates': ['Rate-sensitive', r => /bank|reit|real estate|insurance|mortgage|utilities/i.test((r.ind || '') + ' ' + (r.sec || ''))],
-  'Energy & commodities': ['Commodity producers', r => /oil|gas|coal|gold|silver|copper|steel|aluminum|mining|metals/i.test(r.ind || '')],
-  'Tech & AI': ['AI and chip stocks', r => /semiconductor|software|computer hardware|electronic components|information technology/i.test(r.ind || '')],
-  'Crypto': ['Crypto-linked', r => ['COIN', 'MSTR', 'HOOD', 'MARA', 'RIOT', 'CLSK', 'IBIT'].includes(r.t)],
-  'Singapore': ['Singapore heavyweights', r => r.r === 'SG' && (r.mc || 0) > 5e9]};
+const TOPIC_HIT = {'Fed & rates': ['rate-sensitive', r => /bank|reit|real estate|insurance|mortgage|utilities/i.test((r.ind || '') + ' ' + (r.sec || ''))],
+  'Energy & commodities': ['commodity producer', r => /oil|gas|coal|gold|silver|copper|steel|aluminum|mining|metals/i.test(r.ind || '')],
+  'Tech & AI': ['AI or chip stock', r => /semiconductor|software|computer hardware|electronic components|information technology/i.test(r.ind || '')],
+  'Crypto': ['crypto-linked', r => ['COIN', 'MSTR', 'HOOD', 'MARA', 'RIOT', 'CLSK', 'IBIT'].includes(r.t)],
+  'Singapore': ['Singapore heavyweight', r => r.r === 'SG' && (r.mc || 0) > 5e9]};
 const shortName = n => { const w = String(n || '').replace(/,?\s+(inc|corp|corporation|co|ltd|limited|plc|holdings?|group|company|n\.?v|s\.?a|ag|se|lp|llc)\b\.?/gi, '').replace(/[,.]$/, '').trim().split(/\s+/);
   let k = w.length <= 2 || w[0].length <= 4 || /^(bank|first|united|general|american|national|china|japan|singapore|hong|new|great|global)$/i.test(w[0]) ? 2 : 1; if (/^(of|&|and|de)$/i.test(w[1] || '')) k = 3; return w.slice(0, k).join(' '); };
 function alsoHit(T, topics, n = 4) {
@@ -1167,7 +1167,7 @@ function alsoHit(T, topics, n = 4) {
       .forEach(x => { seen.add(x.t); out.push([x, `rival of ${shortName(r.n)}`]); });
   }
   for (const tp of topics || []) { const H = TOPIC_HIT[tp]; if (!H) continue;
-    D.scr.filter(x => !seen.has(x.t) && !isFund(x) && H[1](x)).sort((a, b) => (b.mc || 0) - (a.mc || 0)).slice(0, 2).forEach(x => { seen.add(x.t); out.push([x, H[0].toLowerCase()]); }); }
+    D.scr.filter(x => !seen.has(x.t) && !isFund(x) && H[1](x)).sort((a, b) => (b.mc || 0) - (a.mc || 0)).slice(0, 2).forEach(x => { seen.add(x.t); out.push([x, H[0]]); }); }
   return out.slice(0, n);
 }
 function newsBody(n) {
