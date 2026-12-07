@@ -372,3 +372,21 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 .hpanel>.grid{margin-top:0}
 .autoform label.row{display:flex!important;align-items:center;gap:8px;color:var(--ink);font-weight:400;font-size:14px}
 #avoid .chips,.autoform .chips{flex-wrap:wrap!important;overflow:visible!important}
+/* mega menu (desktop) */
+.mm{position:static;display:flex}
+.mmp{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--th,64px) - 6px);width:min(1120px,96vw);background:var(--card);border:1px solid var(--ln);border-top:3px solid var(--br);border-radius:0 0 12px 12px;box-shadow:0 24px 48px rgba(0,0,0,.55);z-index:60;padding:22px 26px 0}
+.mm.open>.mmp{display:block;animation:mmin .14s ease-out}
+@keyframes mmin{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
+.mmc{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0}
+.mcol{padding:0 18px 18px;border-left:1px solid var(--ln)}.mcol:first-child{border-left:0;padding-left:0}
+.mh{color:var(--br);font-weight:800;font-size:15px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px}
+.tabs .mmp a{display:block;min-height:0;padding:6px 0;color:var(--ink);font-weight:500;font-size:14.5px;text-transform:none;letter-spacing:0;background:none!important;border-radius:0}
+.tabs .mmp a::before{content:'› ';color:var(--mut)}
+.tabs .mmp a:hover,.tabs .mmp a:focus-visible{color:var(--br)}
+.mcta{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin:0 -26px;padding:12px 16px;background:var(--soft);border-top:1px solid var(--ln);border-radius:0 0 12px 12px;font-weight:600;font-size:14px}
+.tabs .mcta a.mbtn{display:inline-block;background:var(--br)!important;color:#000!important;padding:7px 14px;border-radius:6px;font-weight:700;font-size:13.5px}
+.tabs .mcta a.mbtn::before{content:none}
+.mm>a::after{content:'';display:inline-block;margin-left:6px;width:5px;height:5px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-2px);opacity:.7}
+.mm.open>a::after{transform:rotate(-135deg) translateY(-1px)}
+.mm.open>a{color:var(--br)}
+@media(max-width:900px){.mmp{display:none!important}}

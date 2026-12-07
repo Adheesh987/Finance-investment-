@@ -201,7 +201,7 @@ async function boot() {
   const age = (Date.now() - new Date(D.meta?.updated)) / 864e5;
   if (age > 4 && !D.meta?.preview) $('#stamp').innerHTML += ` · <b class="dn">Data is ${Math.floor(age)} days old: check the Actions tab on GitHub</b>`;
   if (!store.get('id_welcomed', false)) welcome();
-  snapshot();
+  snapshot(); megaMenu();
   route();
 }
 window.addEventListener('hashchange', route);
@@ -215,16 +215,18 @@ document.addEventListener('click', e => {
 const ROUTES = {};
 function route() {
   if (!D.meta) return;
-  const h = decodeURIComponent(location.hash.slice(1)) || 'home';
+  const [h, anc] = (decodeURIComponent(location.hash.slice(1)) || 'home').split('@');   // "#page=arg@section" opens a page at a section
   let [v, arg] = h.includes('=') ? h.split('=') : [h, null];
   if (v.startsWith('s-')) { arg = v.slice(2); v = 's'; }
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
-  $$('.tabs a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list'].includes(v) && m === 'explore') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list'].includes(v) && m === 'explore') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
-  Promise.resolve(fn(arg)).then(() => { hideEmpty(main); autoFold(v, arg); balanceCols(); setTimeout(balanceCols, 900); main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
+  Promise.resolve(fn(arg)).then(() => { hideEmpty(main); autoFold(v, arg); balanceCols(); setTimeout(balanceCols, 900);
+    if (anc) { const go = () => { const t = document.getElementById(anc); if (!t) return; t.classList.remove('shut'); const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120;
+      window.scrollTo({top: t.getBoundingClientRect().top + scrollY - hh - 12}); }; setTimeout(go, 120); setTimeout(go, 700); } main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
 }
 
 // ------------------------------------------------------------ legal
@@ -1202,14 +1204,15 @@ ROUTES.compare = async arg => {
 
 // ------------------------------------------------------------ NEWS
 let NS = {topic: 'All', region: 'All'};
-ROUTES.news = () => {
+ROUTES.news = arg => {
+  if (arg) NS.topic = arg;
   const B = D.brief || {};
   const topics = ['All', 'Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'];
   main.innerHTML = `<h1>News that moves your money</h1>
   <section class="card"><h2>Top stories right now</h2><p class="sm mut" style="margin-top:-4px">Ranked by importance: market-moving topics, big companies, trusted sources. Duplicates removed.</p>
    <div class="grid g2e">${(D.newsTop.all || []).slice(0, 12).map(newsCard).join('') || '<div class="empty">Top stories appear after the next update.</div>'}</div></section>
   <div class="grid g2" style="margin-top:12px"><div class="col">
-   <section class="card"><div class="chips" id="ntop">${topics.map(k => `<button data-k="${esc(k)}" aria-pressed="${NS.topic === k}">${esc(k)}</button>`).join('')}</div>
+   <section class="card" id="n-feed"><div class="chips" id="ntop">${topics.map(k => `<button data-k="${esc(k)}" aria-pressed="${NS.topic === k}">${esc(k)}</button>`).join('')}</div>
     <div class="chips" id="nreg" style="margin-top:6px">${['All', 'US', 'Singapore', 'Global', 'Crypto', 'Asia'].map(k => `<button data-k="${k}" aria-pressed="${NS.region === k}">${k}</button>`).join('')}</div>
     <div id="nlist" style="margin-top:8px"></div></section>
   </div><div class="col">
@@ -1306,10 +1309,10 @@ ROUTES.ideas = () => {
     <div><div class="k">History tested</div><div class="val">${esc((D.model?.period || []).map(x => x.slice(0, 4)).join('–'))}</div></div>
     <div><div class="k">Methods combined</div><div class="val">6 families</div></div></div>
    <p class="sm" style="margin:8px 0 0">Each score blends company fundamentals (value, profitability, growth, Piotroski F-score), 11 forecasting models tested walk-forward on 20 years of survivorship-free data, analyst revisions, earnings surprises, price stability and FinBERT news tone. No method is right every time: in testing the top-ranked group beat the market in most years, not all. Spread your money across several ideas. <a href="#help=j-ev">See all the evidence →</a></p></section>
-  <section class="card" style="margin-top:12px"><h2>Top 10 across all markets</h2><p class="sm mut" style="margin-top:-6px">Highest overall scores, max 2 per sector and 4 per market, liquid names only.</p><div class="ideas">${top.map((r, i) => ideaCard(r, `#${i + 1} overall`)).join('')}</div></section>
-  ${Object.keys(REG).map(k => { const L = div(S.filter(r => r.r === k && buy(r) && r.cls !== 'Fund').sort((a, b) => b.sc - a.sc), 3); return L.length ? `<section class="card" style="margin-top:12px"><h2>Best in ${esc(REG[k])}</h2><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div><p class="xs" style="margin:6px 0 0"><a href="#mk=${k}">Everything in ${esc(REG[k])} →</a></p></section>` : ''; }).join('')}
-  ${groups.filter(g => g[2].length).map(([h, sub, L, ev]) => `<section class="card" style="margin-top:12px"><h2>${esc(h)}</h2><p class="sm mut" style="margin-top:-6px">${esc(sub)} <i>${esc(ev)}</i></p><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div></section>`).join('')}
-  ${avoid.length ? `<section class="card" style="margin-top:12px"><h2>Avoid or take profit</h2><p class="sm mut" style="margin-top:-6px">Lowest-ranked liquid stocks. If you own one, this is where I'd trim first.</p><div class="ideas">${avoid.map(r => ideaCard(r)).join('')}</div></section>` : ''}`;
+  <section class="card" style="margin-top:12px" id="i-top"><h2>Top 10 across all markets</h2><p class="sm mut" style="margin-top:-6px">Highest overall scores, max 2 per sector and 4 per market, liquid names only.</p><div class="ideas">${top.map((r, i) => ideaCard(r, `#${i + 1} overall`)).join('')}</div></section>
+  ${Object.keys(REG).map(k => { const L = div(S.filter(r => r.r === k && buy(r) && r.cls !== 'Fund').sort((a, b) => b.sc - a.sc), 3); return L.length ? `<section class="card" style="margin-top:12px" id="i-${k}"><h2>Best in ${esc(REG[k])}</h2><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div><p class="xs" style="margin:6px 0 0"><a href="#mk=${k}">Everything in ${esc(REG[k])} →</a></p></section>` : ''; }).join('')}
+  ${groups.map((g, i) => [...g, i]).filter(g => g[2].length).map(([h, sub, L, ev, gi]) => `<section class="card" style="margin-top:12px" id="i-g${gi}"><h2>${esc(h)}</h2><p class="sm mut" style="margin-top:-6px">${esc(sub)} <i>${esc(ev)}</i></p><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div></section>`).join('')}
+  ${avoid.length ? `<section class="card" style="margin-top:12px" id="i-avoid"><h2>Avoid or take profit</h2><p class="sm mut" style="margin-top:-6px">Lowest-ranked liquid stocks. If you own one, this is where I'd trim first.</p><div class="ideas">${avoid.map(r => ideaCard(r)).join('')}</div></section>` : ''}`;
 };
 // ------------------------------------------------------------ SIMULATOR: two accounts
 function posRows(S) {
@@ -1376,7 +1379,7 @@ ROUTES.sim = arg => {
      <label class="xs mut">US$ each <input id="ieach" class="m" type="number" step="5000" value="${Math.round(V * P.cap / 100 / 5000) * 5000}" style="width:9em"></label></div>
     <div id="ilist" style="margin-top:8px"></div><button class="buy" id="iplace" style="width:100%;margin-top:8px">Place ticked orders</button></section>`
   : (() => { const C = autoCfg(A), sel = (id, opts, v) => `<select id="${id}">${opts.map(([x, l]) => `<option value="${x}" ${String(v) === String(x) ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-    return `<section class="card"><h2>My autopilot rules</h2>
+    return `<section class="card" id="a-rules"><h2>My autopilot rules</h2>
     <p class="sm" style="margin-top:-4px">${C.on ? '<span class="up">● On</span>' : '<span class="dn">● Paused</span>'} · Every ${C.freq === 1 ? 'day' : C.freq === 7 ? 'week' : 'month'} it sells anything rated Sell or on your avoid list, then buys the ${C.n} best ${esc(STYLES[C.style][0].split(':')[0].toLowerCase())} picks${C.minSc ? ` scoring ${C.minSc}+` : ''} in ${esc(C.markets.map(m => REG[m]).join(', ') || 'no markets')}, max ${C.perSec} per sector${C.stop ? `, with a ${C.stop}% stop-loss` : ''}${C.take ? ` and ${C.take}% take-profit` : ''}.</p>
     <div class="aform autoform">
      <label>Investing style${sel('a_style', Object.entries(STYLES).map(([x, v]) => [x, v[0]]), C.style)}</label>
@@ -1610,6 +1613,49 @@ ROUTES.more = () => {
 (async () => { try { const v = document.documentElement.dataset.v; if (!v) return;
   const now = (await (await fetch('version.txt', {cache: 'no-store'})).text()).trim();
   if (now && now !== v && sessionStorage.getItem('id_reloaded') !== now) { sessionStorage.setItem('id_reloaded', now); location.reload(); } } catch {} })();
+// ------------------------------------------------------------ MEGA MENU (desktop): hover or focus a top tab for a panel of grouped links
+function megaMenu() {
+  const nav = $('nav.tabs'); if (!nav || nav.dataset.mega) return; nav.dataset.mega = 1;
+  const mk = Object.entries(REG);
+  const M = {
+    '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Top picks by market'], ['#home=news', 'Key headlines'], ['#home=watch', 'Watch out: what to avoid']]],
+      ['Your stuff', [['#sim', 'My portfolio'], ['#sim=auto', 'My autopilot'], ['#me', 'My preferences'], ['#me@avoid', 'My avoid list']]]],
+    '#ideas': [['Best ideas', [['#ideas@i-top', 'Top 10 across all markets'], ['#ideas@i-avoid', 'Avoid or take profit']]],
+      ['Best in each market', mk.map(([k, n]) => ['#ideas@i-' + k, n])],
+      ['By strategy', [['#ideas@i-g0', 'Income: dependable dividends'], ['#ideas@i-g1', 'Value: cheap and solid'], ['#ideas@i-g2', 'Momentum: winners still rated Buy'], ['#ideas@i-g3', 'Safest: calm quality'], ['#ideas@i-g4', 'ETFs to build around']]]],
+    '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#explore@h-short', 'Avoid / short ideas']]],
+      ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
+      ['Tools', [['#compare', 'Compare stocks'], ['#markets=sectors', 'Sector map'], ['#me@avoid', 'Filters: things I avoid']]]],
+    '#markets': [['Markets', [['#markets=stocks', 'All stocks and screener'], ['#markets=macro', 'Indices, rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries']]],
+      ['Market pages', mk.map(([k, n]) => ['#mk=' + k, n])],
+      ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]]],
+    '#news': [['News', [['#news', 'Top stories'], ['#home=news', "Today's key headlines"]]],
+      ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
+    '#sim': [['Simulator', [['#sim', 'My portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],
+      ['Set up', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#ideas', 'Ideas to practise with']]],
+      ['Learn', [['#help@j-g9', 'Simulator terms'], ['#help@j-g8', 'Options terms'], ['#help@j-g5', 'Risk terms']]]],
+    '#compare': [['Compare', [['#compare', 'Compare up to 4 stocks'], ['#compare=AAPL,MSFT', 'Example: Apple vs Microsoft'], ['#compare=D05.SI,O39.SI,U11.SI', 'Example: Singapore banks']]]],
+    '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
+      ['Glossary', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
+      ['More terms', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
+      ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help@j-me', 'Methods and research']]]]};
+  const CTA = {'#home': ['Live prices are on', '#markets=macro', 'See all markets'], '#ideas': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'],
+    '#help': ['Stuck? Ask the admin directly', '#help@j-chat', 'Send a message'], '#explore': ['Filter out what you never want to see', '#me@avoid', 'Edit avoid list'], '#markets': ['Tap any sector row to see its stocks', '#markets=sectors', 'Open sector map'],
+    '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories'], '#compare': ['The verdict on which one wins comes first', '#compare', 'Start comparing']};
+  [...nav.querySelectorAll(':scope > a')].forEach(x => {
+    const cols = M[x.getAttribute('href')]; if (!cols) return;
+    const w = document.createElement('div'); w.className = 'mm'; x.replaceWith(w); w.appendChild(x);
+    x.setAttribute('aria-haspopup', 'true'); x.setAttribute('aria-expanded', 'false');
+    const c = CTA[x.getAttribute('href')];
+    w.insertAdjacentHTML('beforeend', `<div class="mmp" role="menu"><div class="mmc">${cols.map(([h, L]) => `<div class="mcol"><div class="mh">${esc(h)}</div>${L.map(([href, l]) => `<a role="menuitem" href="${esc(href)}">${esc(l)}</a>`).join('')}</div>`).join('')}</div>${c ? `<div class="mcta"><span>${esc(c[0])}</span><a href="${esc(c[1])}" class="mbtn">${esc(c[2])}</a></div>` : ''}</div>`);
+    const open = v => { if (v) $$('.mm.open').forEach(m => { if (m !== w) { m.classList.remove('open'); m.firstChild.setAttribute('aria-expanded', 'false'); } }); w.classList.toggle('open', v); x.setAttribute('aria-expanded', v); };
+    let t; w.addEventListener('mouseenter', () => { clearTimeout(t); t = setTimeout(() => open(true), 90); }); w.addEventListener('mouseleave', () => { clearTimeout(t); t = setTimeout(() => open(false), 160); });
+    w.addEventListener('focusin', () => open(true)); w.addEventListener('focusout', e => { if (!w.contains(e.relatedTarget)) open(false); });
+    w.addEventListener('keydown', e => { if (e.key === 'Escape') { open(false); x.focus(); } });
+    w.querySelector('.mmp').addEventListener('click', e => { if (e.target.closest('a')) open(false); });
+  });
+  window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
+}
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
 window.IDK = {autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
