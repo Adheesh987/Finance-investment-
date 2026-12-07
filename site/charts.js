@@ -85,7 +85,9 @@ window.Charts = (() => {
         const r = R[hover]; g.strokeStyle = mut; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(hover), top); g.lineTo(X(hover), H - padB); g.stroke(); g.setLineDash([]);
         const prev = hover > 0 ? R[hover - 1][4] : null, ch = prev ? (r[4] / prev - 1) * 100 : null;
         tip.hidden = false;
-        tip.textContent = `${r[0]}  ${ch == null ? '' : (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'}\nO ${fmt(r[1])}  H ${fmt(r[2])}\nL ${fmt(r[3])}  C ${fmt(r[4])}\nVol ${(r[5] || 0).toLocaleString()}`;
+        const ovl = (opts.over || []).filter(o => o.name && o.vals[off + hover] != null).map(o => `${o.name} ${fmt(o.vals[off + hover])}`);
+        const sl = Object.entries(opts.lines || {}).filter(([k, on]) => on && S[k] && S[k][off + hover] != null).map(([k]) => `SMA ${k} ${fmt(S[k][off + hover])}`);
+        tip.textContent = `${r[0]}  ${ch == null ? '' : (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%'}\nO ${fmt(r[1])}  H ${fmt(r[2])}\nL ${fmt(r[3])}  C ${fmt(r[4])}\nVol ${(r[5] || 0).toLocaleString()}${[...sl, ...ovl].length ? '\n' + [...sl, ...ovl].join('\n') : ''}`;
         tip.style.left = (X(hover) > W / 2 ? 8 : W - padR - tip.offsetWidth - 8) + 'px';
       } else tip.hidden = true;
       box._n = n; box._cw = cw;

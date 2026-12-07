@@ -791,14 +791,23 @@ const INDT = {sma100: 'Average closing price of the last 100 days', ema20: 'Expo
   bb: 'Bollinger Bands: a band 2 standard deviations around the 20-day average. Price near the top band is stretched up, near the bottom stretched down', vwap: 'Average price paid over 20 days, weighted by volume', ichi: 'Ichimoku: Japanese trend system. Price above the cloud = uptrend, below = downtrend',
   fib: 'Fibonacci levels: 23.6%, 38.2%, 50%, 61.8% pullback points of the last year’s move, where traders often expect pauses', sr: 'Support (green) and resistance (red): prices where the stock turned before', vp: 'Volume profile: how much traded at each price over the last year; the highlighted bar is the most traded price'};
 const SUBS = [['none', 'Lower panel: none'], ['rsi', 'RSI (14)'], ['macd', 'MACD'], ['stoch', 'Stochastic'], ['adx', 'ADX'], ['cci', 'CCI'], ['obv', 'On-balance volume'], ['roc', 'Rate of change (12)']];
+const SMAT = {20: 'Average closing price of the last 20 days: the short-term trend', 50: 'Average of the last 50 days: the medium-term trend', 200: 'Average of the last 200 days: the long-term trend. Price above it usually means an uptrend'};
+function indNote(off) {
+  const el = $('#indnote'); if (!el) return;
+  if (off) { el.innerHTML = '<span class="mut">Indicators show on the 3M to 2Y daily charts.</span>'; return; }
+  const on = [...Object.entries(smaOn).filter(([, v]) => v).map(([k]) => [`SMA ${k}`, {20: '#8b7cf6', 50: '#f59e0b', 200: '#38bdf8'}[k], SMAT[k]]),
+    ...INDS.filter(([k]) => IND[k]).map(([k, l, c]) => [l, c, INDT[k]])];
+  el.innerHTML = on.length ? `<div class="mut" style="margin-bottom:2px">On the chart now (hover or tap the chart to see each value):</div>${on.map(([l, c, t]) => `<div><b style="color:${c}">━ ${esc(l)}</b> <span class="mut">${esc(t)}</span></div>`).join('')}` : '<span class="mut">Switch on any indicator to draw it; its meaning appears here.</span>';
+}
+
 function overlays(rows) {
   if (!window.TA || rows.length < 30) return {over: [], hlines: []};
   const c = rows.map(r => r[4]), over = [], hlines = [];
-  if (IND.sma100) over.push({vals: TA.sma(c, 100), c: '#e879f9'});
-  [20, 50, 100, 200].forEach(n => { if (IND['ema' + n]) over.push({vals: TA.ema(c, n), c: INDS.find(x => x[0] === 'ema' + n)[2], dash: [5, 3]}); });
-  if (IND.bb) { const B = TA.boll(rows); over.push({vals: B.up, c: '#94a3b8'}, {vals: B.mid, c: '#94a3b8', dash: [2, 3]}, {vals: B.lo, c: '#94a3b8'}); }
-  if (IND.vwap) over.push({vals: TA.vwap(rows), c: '#34d399', w: 1.6});
-  if (IND.ichi) { const I = TA.ichimoku(rows); over.push({vals: I.tenkan, c: '#60a5fa'}, {vals: I.kijun, c: '#f43f5e'}, {vals: I.spanA, c: '#22c55e', dash: [3, 3]}, {vals: I.spanB, c: '#ef4444', dash: [3, 3]}); }
+  if (IND.sma100) over.push({vals: TA.sma(c, 100), c: '#e879f9', name: 'SMA 100'});
+  [20, 50, 100, 200].forEach(n => { if (IND['ema' + n]) over.push({vals: TA.ema(c, n), c: INDS.find(x => x[0] === 'ema' + n)[2], dash: [5, 3], name: 'EMA ' + n}); });
+  if (IND.bb) { const B = TA.boll(rows); over.push({vals: B.up, c: '#94a3b8', name: 'Bollinger top'}, {vals: B.mid, c: '#94a3b8', dash: [2, 3]}, {vals: B.lo, c: '#94a3b8', name: 'Bollinger bottom'}); }
+  if (IND.vwap) over.push({vals: TA.vwap(rows), c: '#34d399', w: 1.6, name: 'VWAP'});
+  if (IND.ichi) { const I = TA.ichimoku(rows); over.push({vals: I.tenkan, c: '#60a5fa', name: 'Ichimoku fast'}, {vals: I.kijun, c: '#f43f5e', name: 'Ichimoku slow'}, {vals: I.spanA, c: '#22c55e', dash: [3, 3]}, {vals: I.spanB, c: '#ef4444', dash: [3, 3]}); }
   if (IND.fib) { const F = TA.fib(rows); F.levels.forEach(l => hlines.push({px: l.px, c: '#f59e0b', label: `${(l.f * 100).toFixed(1)}%`, dash: [2, 4]})); }
   if (IND.sr) { const S = TA.levels(rows); S.support.forEach(s => hlines.push({px: s.px, c: '#22c55e', label: `support ×${s.n}`, dash: [6, 3]})); S.resistance.forEach(s => hlines.push({px: s.px, c: '#ef4444', label: `resistance ×${s.n}`, dash: [6, 3]})); }
   return {over, hlines, vprof: IND.vp ? TA.vprofile(rows) : null};
@@ -1118,6 +1127,7 @@ ROUTES.s = async t => {
     <div class="xs mut" id="intranote" style="margin-top:4px"></div>
     <div class="row xs" style="margin-top:6px;flex-wrap:wrap;gap:6px 10px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">SMA ${n}</span></label>`).join('')}${INDS.map(([k, l, c]) => `<label class="switch" title="${esc(INDT[k] || '')}"><input type="checkbox" data-i="${k}" ${IND[k] ? 'checked' : ''}><span style="color:${c};font-weight:600">${l}</span></label>`).join('')}
      <select id="subp" aria-label="Lower panel" style="font-size:.8rem;padding:2px 6px">${SUBS.map(([k, l]) => `<option value="${k}" ${SUBP === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="mut">▲▼ candlestick patterns</span></div>
+    <div id="indnote" class="xs" style="margin-top:4px"></div>
     <div id="subpane" style="margin-top:4px"></div>
    </section>
   <section class="card" id="j-a" style="margin-top:12px">${aboutHTML(d, info)}</section>
@@ -1234,7 +1244,7 @@ ROUTES.s = async t => {
     const R0 = lr && lr.length ? lr : (ir || rows), nR = lr && lr.length ? (chartRange === 'y5' ? Math.min(lr.length, 261) : lr.length) : ir ? ir.length : chartRange;
     const ov = !ir && !lr ? overlays(rows) : {over: [], hlines: []};
     chart = Charts.candles($('#chart'), R0, {range: nR, type: lr && lr.length ? 'line' : chartType, intra: !!ir, lines: ir ? {} : {...smaOn}, over: ov.over, hlines: ov.hlines, vprof: ov.vprof, marks: ir || lr ? [] : (d.patterns || []).map(p => ({date: p.date, dir: p.dir}))});
-    drawSub(ir || lr ? null : rows, ir || lr ? 0 : chartRange);
+    drawSub(ir || lr ? null : rows, ir || lr ? 0 : chartRange); indNote(!!(ir || lr));
     $('#smas').style.display = ir ? 'none' : '';
     $('#intranote').textContent = ir ? (chartRange === 'i1d' && ir === liveBars ? 'Live 5-minute candles, exchange local time. Updates every 15 seconds while the market is open.' : `${chartRange === 'i1d' ? '5-minute' : chartRange === 'i5d' ? '15-minute' : '1-hour'} candles, exchange local time, as of the last update (${ago(D.meta.updated)}).`) : '';
   };
