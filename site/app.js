@@ -473,7 +473,7 @@ async function mEcon() {
   const row = s => {
     const pts = s.hist.map(([d, v]) => [Date.parse(d), v]);
     const ch = s.prev != null ? s.last - s.prev : null;
-    return `<div class="econ"><div class="row between"><span><b>${esc(s.name)}</b> <a class="xs mut" href="${url(s.url)}" target="_blank" rel="noopener">FRED ${esc(s.fred)}</a></span><span class="n" style="font-size:1.15rem"><b>${s.last}${s.unit === '%' || s.unit === '% a year' ? '%' : ''}</b> <span class="xs mut">${s.unit === 'k' ? 'thousand' : s.unit === 'index' ? 'index' : ''}</span></span></div>
+    return `<div class="econ"><div class="row between"><span><b>${esc(s.name)}</b> <a class="xs mut" href="${url(s.url)}" target="_blank" rel="noopener">${esc(s.source)}</a></span><span class="n" style="font-size:1.15rem"><b>${s.last}${s.unit === '%' || s.unit === '% a year' ? '%' : ''}</b> <span class="xs mut">${s.unit === 'k' ? 'thousand' : s.unit === 'index' ? 'index' : ''}</span></span></div>
      ${lineSVG([{pts, c: 'var(--br)'}], {zero: true})}
      <div class="row between xs"><span class="mut">${esc(s.why)}</span></div>
      <div class="row xs" style="gap:12px"><span>Latest: <b>${esc(s.date)}</b>${s.stale ? ' <span class="dn">(old: the source has not updated)</span>' : ''}</span>${ch != null ? `<span>vs previous: <b class="${cls(ch)}">${ch > 0 ? '+' : ''}${ch.toFixed(2)}</b></span>` : ''}${s.year_ago != null ? `<span>a year earlier: <b>${s.year_ago}</b></span>` : ''}</div></div>`;
@@ -482,7 +482,7 @@ async function mEcon() {
   const cpts = k => (C?.[k] || []).map(([lab, v], i) => [i, v]).filter(p => p[1] != null);
   const S = M.sector_sensitivity || [];
   const sig = (v, t) => `<td class="n ${Math.abs(t) >= 2 ? cls(v) : 'mut'}">${v > 0 ? '+' : ''}${v.toFixed(1)}%${Math.abs(t) >= 2 ? '' : '<span class="xs"> ~</span>'}</td>`;
-  el.innerHTML = `${C ? `<section class="card" style="margin-bottom:12px"><h2>US Treasury yield curve</h2><p class="sm mut" style="margin-top:-4px">Yields by maturity on ${esc(C.date)} (<b style="color:var(--br)">now</b>), 6 months ago (<b style="color:var(--mut)">grey</b>) and a year ago (<b style="color:#7aa2f7">blue</b>). When short rates sit above long rates the curve is inverted. Source: <a href="${url(C.url)}" target="_blank" rel="noopener">US Treasury via FRED</a>.</p>
+  el.innerHTML = `${C ? `<section class="card" style="margin-bottom:12px"><h2>US Treasury yield curve</h2><p class="sm mut" style="margin-top:-4px">Yields by maturity on ${esc(C.date)} (<b style="color:var(--br)">now</b>), 6 months ago (<b style="color:var(--mut)">grey</b>) and a year ago (<b style="color:#7aa2f7">blue</b>). When short rates sit above long rates the curve is inverted. Source: <a href="${url(C.url)}" target="_blank" rel="noopener">US Treasury</a>.</p>
     ${lineSVG([{pts: cpts('1y_ago'), c: '#7aa2f7', sw: 1.2}, {pts: cpts('6m_ago'), c: 'var(--mut)', sw: 1.2}, {pts: cpts('now'), c: 'var(--br)', sw: 2.4}], {w: 600, h: 150})}
     <div class="row between xs mut">${(C.now || []).map(([l, v]) => `<span>${l}<br><b style="color:var(--fg)">${v ?? '–'}</b></span>`).join('')}</div></section>` : ''}
    ${Object.entries(reg).map(([r, a]) => `<section class="card" style="margin-bottom:12px"><h2>${esc(r)} economy</h2><div class="grid g2e">${a.map(row).join('')}</div></section>`).join('')}

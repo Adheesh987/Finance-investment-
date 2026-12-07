@@ -122,7 +122,8 @@ def fetch(log=print):
             elif src == "ust" and UST is not None:
                 a, b = sid.split("-")
                 col = {"10y": "10 Yr", "2y": "2 Yr", "3m": "3 Mo"}
-                s = (UST[col[a]] - UST[col[b]]).dropna().resample("ME").last()
+                x = (UST[col[a]] - UST[col[b]]).dropna()
+                s = x.groupby(x.index.to_period("M")).tail(1)   # last trading day of each month, real dates
         except Exception as e:
             log("macro", key, repr(e)[:100])
         if s is None or s.dropna().empty:
