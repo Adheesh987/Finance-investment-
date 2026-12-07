@@ -757,7 +757,7 @@ function histHTML(d) {
   const pe = ov.pe, dy = ov.dy;
   return `<section class="card" id="j-h" style="margin-top:12px"><h2>Its own history <span class="tag">${H.years_of_data} years of prices</span></h2>
    <p class="sm mut" style="margin-top:-4px">How this stock has behaved on its own terms since ${esc(H.from)}. Past patterns can repeat, but they are not a promise.</p>
-   ${act.length ? `<div class="callout" style="margin:8px 0"><b>Active now</b><ul class="reasons" style="margin:6px 0 0"><li>${nowTxt}</li></ul></div>` : ''}
+   ${act.length ? `<div class="callout" style="margin:8px 0"><b>Active now</b><ul style="margin:6px 0 0;padding-left:18px"><li>${nowTxt}</li></ul></div>` : ''}
    <div class="kv">${Object.entries(H.cagr || {}).map(([k, v]) => `<div><div class="k">Growth a year, ${k}</div><div class="val ${cls(v)}">${P(v)}</div></div>`).join('')}
     <div><div class="k">Typical yearly swing</div><div class="val">${(H.vol * 100).toFixed(0)}%</div></div>
     <div><div class="k">Below its all-time high</div><div class="val ${cls(H.from_ath)}">${P(H.from_ath)}</div></div>
@@ -840,7 +840,7 @@ function techHTML(d) {
   const P = v => px(v, d.ccy);
   return `<section class="card" id="j-ta" style="margin-top:12px"><h2>Technical reading <span class="tag">${esc(T.label)} · ${T.up} bullish, ${T.dn} bearish of ${T.signals.length}</span></h2>
    <p class="sm mut" style="margin-top:-4px">Each indicator read the textbook way, from ${rows.length} daily bars up to ${esc(rows[rows.length - 1][0])}. This is a description of the chart, not a forecast: in our tests, chart signals alone had little power to predict the next 3 months (see Help). Turn any of them on in the chart above.</p>
-   ${T.conflicts.length ? `<div class="callout" style="margin:8px 0"><b>Signals that disagree</b><ul class="reasons" style="margin:6px 0 0">${T.conflicts.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+   ${T.conflicts.length ? `<div class="callout" style="margin:8px 0"><b>Signals that disagree</b><ul style="margin:6px 0 0;padding-left:18px">${T.conflicts.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
    <div class="grid g2e">${Object.entries(G).map(([g, a]) => `<div><h3>${esc(g)}</h3><div class="scroll"><table class="sm"><tbody>${a.map(s => `<tr><td>${esc(s.name)}<div class="xs mut">${esc(s.why)}</div></td><td class="n">${esc(s.value)}</td><td class="n" style="white-space:nowrap">${ic(s.dir)}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}
     <div><h3>Key price levels</h3><div class="scroll"><table class="sm"><tbody>
      ${lv.resistance.slice().reverse().map(s => `<tr><td>Resistance <span class="xs mut">turned here ${s.n}×</span></td><td class="n dn">${P(s.px)}</td></tr>`).join('')}
@@ -914,9 +914,9 @@ function labHTML(d) {
   const P = v => v == null ? '–' : (v * 100).toFixed(1) + '%';
   return `<section class="card" id="j-lab" style="margin-top:12px"><h2>Model forecasts by horizon <span class="tag">estimates</span></h2>
    <p class="sm mut" style="margin-top:-4px">Separate models for each horizon, each tested on history before use. "Chance to beat" is the share of stocks with similar forecasts that really beat the median stock in testing, not the model's raw output. Ranges show where 80% of those stocks ended up. All relative to the median stock in its market, not absolute returns.</p>
-   ${Z ? `<div class="scroll"><table class="sm"><thead><tr><th>Horizon</th><th class="n">Chance to beat the median stock</th><th class="n">Expected vs median</th><th class="n">80% of similar cases</th><th>How good this horizon's model is</th></tr></thead><tbody>
-    ${Object.keys(Z).sort((x, y) => x - y).map(h => { const z = Z[h]; return `<tr><td>${HN[h] || h + ' days'}${z.main ? '<div class="xs mut">main engine, as in the verdict</div>' : ''}</td><td class="n ${z.p_cal >= .53 ? 'up' : z.p_cal <= .47 ? 'dn' : ''}">${P(z.p_cal)}</td><td class="n ${cls(z.e)}">${z.e > 0 ? '+' : ''}${P(z.e)}</td><td class="n">${P(z.lo)} to ${P(z.hi)}</td><td class="lgrade" data-h="${z.main ? 'main' : h}"><span class="xs mut">…</span></td></tr>`; }).join('')}</tbody></table></div>
-    <p class="xs mut">A near-50% chance means the models see nothing unusual. Never treat a forecast alone as a reason to buy. <a href="#lab">See every model's test results</a>.</p>` : ''}
+   ${Z ? `<div class="scroll"><table class="sm"><thead><tr><th style="min-width:84px">Horizon</th><th class="n">Chance to beat</th><th class="n">vs median</th><th class="n">80% range</th><th class="hs">How good this horizon's model is</th></tr></thead><tbody>
+    ${Object.keys(Z).sort((x, y) => x - y).map(h => { const z = Z[h]; return `<tr><td style="min-width:84px">${HN[h] || h + ' days'}${z.main ? '<div class="xs mut">main engine</div>' : ''}</td><td class="n ${z.p_cal >= .53 ? 'up' : z.p_cal <= .47 ? 'dn' : ''}">${P(z.p_cal)}</td><td class="n ${cls(z.e)}">${z.e > 0 ? '+' : ''}${P(z.e)}</td><td class="n">${P(z.lo)} to ${P(z.hi)}</td><td class="lgrade hs" data-h="${z.main ? 'main' : h}"><span class="xs mut">…</span></td></tr>`; }).join('')}</tbody></table></div>
+    <p class="xs mut">Chance to beat = chance of beating the median stock; "vs median" = expected return relative to it. A near-50% chance means the models see nothing unusual. Never treat a forecast alone as a reason to buy. <a href="#lab">See every model's test results</a>.</p>` : ''}
    ${Gb ? `<h3 style="margin-top:10px">Volatility band (GARCH)</h3><p class="sm">Over the next ${Gb.days} trading days, a GARCH(1,1) model expects swings of about <b>±${(Gb.sigma * 100).toFixed(1)}%</b> (${Gb.ann}% a year; the last 3 months ran at ±${(Gb.hist_sigma * 100).toFixed(1)}%). On that basis the price would stay between <b>${px(d.px * (1 + Gb.lo), d.ccy)}</b> and <b>${px(d.px * (1 + Gb.hi), d.ccy)}</b> about 80% of the time.</p>
     <p class="xs mut">GARCH forecasts the size of moves, not their direction. Real markets have more surprises than the model assumes, especially around earnings.</p>` : ''}
   </section>`;
