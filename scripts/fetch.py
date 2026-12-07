@@ -574,7 +574,7 @@ def _news(tk):
                 res.sort(key=lambda r: abs((r.get("width") or 0) - 320))   # the size closest to a phone thumbnail
                 img = (res[0]["url"] if res else None) or th.get("originalUrl")
             out.append({"title": title, "src": prov or "Yahoo Finance", "url": url, "ts": ts,
-                        "summary": (c.get("summary") or "")[:280], "img": img if img and str(img).startswith("https://") else None})
+                        "summary": (c.get("summary") or "")[:700], "img": img if img and str(img).startswith("https://") else None})
     except Exception:
         pass
     return out

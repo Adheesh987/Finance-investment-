@@ -70,8 +70,9 @@
   async function inbox() {
     clearTimeout(inboxTimer);
     if (!A.owner || A.stage !== 'in' && A.stage !== 'loading') { A.waiting = 0; return paintInbox(); }
-    const {count} = await sb.from('members').select('user_id', {count: 'exact', head: true}).eq('status', 'pending').then(r => r, () => ({count: 0}));
-    A.waiting = count || 0; paintInbox();
+    const [{count}, {count: um}] = await Promise.all([sb.from('members').select('user_id', {count: 'exact', head: true}).eq('status', 'pending'),
+      sb.from('messages').select('id', {count: 'exact', head: true}).eq('from_owner', false).eq('read_by_owner', false)]).catch(() => [{count: 0}, {count: 0}]);
+    A.waiting = count || 0; A.unread = um || 0; paintInbox();
     inboxTimer = setTimeout(inbox, 60000);
   }
   function paintInbox() {
@@ -79,8 +80,9 @@
     if (!el && btn) { el = document.createElement('a'); el.id = 'inb'; el.href = '#admin'; el.className = 'acct acso'; btn.after(el); }
     if (!el) return;
     el.hidden = !A.owner || A.stage !== 'in';
-    el.innerHTML = `Inbox${A.waiting ? ` <span class="badge">${A.waiting}</span>` : ''}`;
-    el.title = A.waiting ? `${A.waiting} account${A.waiting > 1 ? 's' : ''} waiting for approval` : 'Admin inbox';
+    const n = (A.waiting || 0) + (A.unread || 0);
+    el.innerHTML = `Inbox${n ? ` <span class="badge">${n}</span>` : ''}`;
+    el.title = n ? `${A.waiting || 0} waiting for approval, ${A.unread || 0} unread messages` : 'Admin inbox';
   }
   A.refreshInbox = inbox;
 
@@ -104,7 +106,7 @@
     if (!member) {
       const {data: st} = await sb.rpc('my_status');
       if (st === 'pending' || st === 'rejected') {
-        A.stage = st; lock(false); setBtn();
+        A.stage = st; lock(false); setBtn(); userUnread();
         if (location.hash.startsWith('#account')) route();
         else if (!sessionStorage.getItem('id_pend_seen')) { sessionStorage.setItem('id_pend_seen', '1'); location.hash = 'account'; }   // show the status once, then let them browse
         return;
@@ -112,9 +114,12 @@
       return gate('revoked');
     }
     A.owner = !!(await sb.rpc('is_owner')).data;
-    A.stage = 'in'; lock(false); if (A.owner) inbox();
+    A.stage = 'in'; lock(false); if (A.owner) inbox(); else userUnread();
     await pull(); setBtn();
-    if (!localStorage.getItem('id_profile')) { location.hash = 'me=new'; return; }   // new account: ask the investing questions once
+    window.IDK?.autoRun?.();                                          // your autopilot runs only for you, when you're signed in
+    const P0 = JSON.parse(localStorage.getItem('id_profile') || 'null'), asked = 'id_asked_' + A.user.id;
+    if (!P0?.goal && !localStorage.getItem(asked) && Date.now() - new Date(A.user.created_at).getTime() < 3 * 864e5) {   // brand-new account: ask the investing questions once
+      localStorage.setItem(asked, '1'); location.hash = 'me=new'; return; }
     if (sessionStorage.getItem('id_recovery')) { sessionStorage.removeItem('id_recovery'); location.hash = 'account=reset'; }
     else if (location.hash.startsWith('#account') || location.hash.startsWith('#admin')) route();
   }
@@ -281,7 +286,7 @@
     const pos = S && S.pos ? Object.keys(S.pos).length : 0;
     main.innerHTML = `<h1>Hi ${esc(A.username || '')}</h1><p class="mut" style="margin-top:-4px">${esc(A.user.email)} · your favourites, portfolios and profile sync to any device you sign in on.</p>
      <p class="sm" style="margin:-4px 0 10px">${A.sync ? (A.sync.ok ? `<span class="up">✓ Saved to your account</span> <span class="xs mut">${esc(A.sync.at.toLocaleTimeString())}</span>` : `<span class="dn">! Not saved: ${esc(A.sync.msg)}</span>`) : '<span class="mut">Connecting…</span>'} <button class="ghost" id="syncnow" style="min-height:30px;margin-left:6px">Save now</button></p>
-     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Approve or reject new accounts, send instant-access invites and manage people.</p><a href="#admin"><button class="pri">Open admin inbox</button></a></section>' : ''}
+     ${A.owner ? '<section class="card" style="margin-bottom:12px"><h2>Owner</h2><p class="sm">Approve new accounts, answer messages and manage people.</p><a href="#admin"><button class="pri">Open admin inbox</button></a></section>' : ''}
      <section class="card"><h2>My favourites (${W.length})</h2>${W.length ? W.map(t => { const r = window.IDK.BY[t]; return `<div class="li"><a href="#s-${esc(t)}" style="flex:1"><div class="nm">${esc(r ? r.n : t)}</div><div class="sub">${esc(t)}${r ? ` · score ${r.sc}` : ''}</div></a>${r ? pill(r.rt) : ''}<button class="ghost" data-unwatch="${esc(t)}" aria-label="Remove ${esc(t)}">✕</button></div>`; }).join('') : '<p class="mut sm">No favourites yet. Open any stock and tap ☆ Watch to add it.</p>'}</section>
      <section class="card" style="margin-top:12px"><h2>My portfolio</h2><p class="sm">${pos} holding${pos === 1 ? '' : 's'} in My portfolio (US$1M practice account). The engine's autopilot account is separate.</p><a href="#sim"><button class="pri">Open my portfolio</button></a></section>
      <section class="card" style="margin-top:12px"><h2>Preferences</h2>${(() => { const P = JSON.parse(localStorage.getItem('id_profile') || 'null'); const T = window.IDK.ptype ? window.IDK.ptype() : null;
@@ -316,47 +321,71 @@
   };
 
   // ---- owner: personal invite links and who has access
-  ROUTES.admin = async () => {
+  ROUTES.admin = async (open) => {
     const main = document.getElementById('main');
     if (A.stage !== 'in' || !A.owner) { main.innerHTML = '<h1>Not available</h1>'; return; }
-    main.innerHTML = '<h1>Admin inbox</h1><p class="mut">Loading…</p>';
-    const [{data: inv, error: e1}, {data: mem}, {data: shares}] = await Promise.all([
-      sb.from('invites').select('*').order('created_at', {ascending: false}), sb.from('members').select('*').order('joined_at', {ascending: false}),
-      sb.from('share_links').select('*').order('created_at', {ascending: false})]);
-    if (e1) { main.innerHTML = `<h1>Invites and people</h1><p class="dn">${esc(e1.message)}</p>`; return; }
-    const who = id => (mem || []).find(m => m.user_id === id)?.label || 'someone';
-    const status = i => i.revoked ? ['Revoked', 'dn'] : i.used_by ? [`Used by ${who(i.used_by)}`, 'up'] : new Date(i.expires_at) < new Date() ? ['Expired', 'mut'] : ['Waiting to be used', 'am'];
-    const link = c => `${site}?invite=${c}&c=${encodeURIComponent(CFG.code || '')}`;
-    const slink = k => `${site}?k=${k}&c=${encodeURIComponent(CFG.code || '')}`;
-    A.waiting = (mem || []).filter(m => m.status === 'pending').length; paintInbox();
-    main.innerHTML = `<h1>Admin inbox</h1>
-     ${(() => { const P = (mem || []).filter(m => m.status === 'pending'); return `<section class="card"><h2>Waiting for approval (${P.length})</h2>${P.map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')}</div><div class="sub">${esc(m.email || '')} · registered ${esc(m.joined_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px"><button class="pri" data-decide="${esc(m.user_id)}" data-ok="1" style="min-height:32px">Approve</button><button class="ghost" data-decide="${esc(m.user_id)}" data-ok="0" style="min-height:32px">Reject</button></span></div>`).join('') || '<p class="mut sm">Nobody waiting. New sign-ups appear here as soon as they finish two-step sign-in.</p>'}</section>`; })()}
-     <h2 style="margin-top:18px">Instant-access invites</h2><p class="mut" style="margin-top:-4px">Anyone can register from the sign-in page and you approve them. An invite link skips the approval: it works once and creates one approved account.</p>
-     <section class="card"><h2>New invite link</h2><form id="ni" class="aform" style="max-width:440px">
-      <label>Who is it for?<input id="nl" maxlength="60" placeholder="e.g. Brother, Kanav, Prof Tan" required></label>
-      <label>Link expires after<select id="nd"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
-      <button class="pri">Create link</button><p id="amsg"></p></form><div id="newlink"></div></section>
-     <section class="card" style="margin-top:12px"><h2>Invite links (${(inv || []).length})</h2>${(inv || []).map(i => { const [s, c] = status(i), open = !i.used_by && !i.revoked && new Date(i.expires_at) > new Date();
-       return `<div class="li"><span><div class="nm">${esc(i.label)}</div><div class="sub"><span class="${c}">${esc(s)}</span> · made ${esc(i.created_at.slice(0, 10))}${open ? ` · expires ${esc(i.expires_at.slice(0, 10))}` : ''}</div></span><span class="r row" style="gap:6px">${open ? `<button class="ghost" data-copy="${esc(link(i.code))}" style="min-height:32px">Copy link</button>` : ''}${!i.revoked ? `<button class="ghost" data-revoke="${esc(i.code)}" data-user="${esc(i.used_by || '')}" style="min-height:32px">${i.used_by ? 'Remove access' : 'Revoke'}</button>` : ''}</span></div>`; }).join('') || '<p class="mut sm">No invites yet.</p>'}</section>
-     <section class="card" style="margin-top:12px"><h2>People</h2>${(mem || []).filter(m => m.status !== 'pending').map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')} ${m.role === 'owner' ? '<span class="tag">owner</span>' : ''}</div><div class="sub">joined ${esc(m.joined_at.slice(0, 10))} · <span class="${m.active ? 'up' : 'dn'}">${m.active ? 'approved' : m.status === 'rejected' ? 'rejected' : 'access removed'}</span></div></span>${m.role !== 'owner' ? `<button class="ghost" data-active="${esc(m.user_id)}" data-on="${m.active ? 0 : 1}" style="min-height:32px">${m.active ? 'Remove access' : 'Restore access'}</button>` : ''}</div>`).join('')}</section>`;
-    document.getElementById('ni').onsubmit = async e => { e.preventDefault(); const label = val('nl'); if (!label) return;
-      busy(e.target, 1); const days = +document.getElementById('nd').value;
-      const {data, error} = await sb.from('invites').insert({label, expires_at: new Date(Date.now() + days * 864e5).toISOString()}).select().single(); busy(e.target, 0);
-      if (error) return msg(error.message, 1);
-      const L = link(data.code); document.getElementById('newlink').innerHTML = `<p class="sm" style="margin-top:8px">Send this to <b>${esc(label)}</b> privately. It works once.</p><div class="row" style="gap:6px"><input class="m" value="${esc(L)}" readonly style="flex:1;min-width:0" id="nlv"><button class="pri" data-copy="${esc(L)}">Copy</button></div>`;
-      e.target.reset(); };
+    if (!main.querySelector('#adm')) main.innerHTML = '<h1>Admin inbox</h1><p class="mut">Loading…</p>';
+    const [{data: mem, error: e1}, {data: msgs}] = await Promise.all([
+      sb.from('members').select('*').order('joined_at', {ascending: false}),
+      sb.from('messages').select('*').order('created_at', {ascending: true}).limit(2000)]);
+    if (e1) { main.innerHTML = `<h1>Admin inbox</h1><p class="dn">${esc(e1.message)}</p>`; return; }
+    const M = Object.fromEntries((mem || []).map(m => [m.user_id, m])), P = (mem || []).filter(m => m.status === 'pending');
+    const T = {}; (msgs || []).forEach(m => (T[m.user_id] = T[m.user_id] || []).push(m));
+    const threads = Object.entries(T).map(([u, L]) => ({u, L, last: L[L.length - 1], unread: L.filter(x => !x.from_owner && !x.read_by_owner).length})).sort((x, y) => (y.unread > 0) - (x.unread > 0) || y.last.created_at.localeCompare(x.last.created_at));
+    A.waiting = P.length; A.unread = threads.reduce((s, t) => s + t.unread, 0); paintInbox();
+    const when = d => new Date(d).toLocaleString('en-SG', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+    const name = u => esc(M[u]?.label || 'Unknown user') + (M[u]?.email ? ` <span class="xs mut">${esc(M[u].email)}</span>` : '');
+    main.innerHTML = `<div id="adm"><h1>Admin inbox</h1>
+     <section class="card"><h2>Waiting for approval (${P.length})</h2>${P.map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')}</div><div class="sub">${esc(m.email || '')} · registered ${esc(m.joined_at.slice(0, 10))}</div></span><span class="r row" style="gap:6px"><button class="pri" data-decide="${esc(m.user_id)}" data-ok="1" style="min-height:32px">Approve</button><button class="ghost" data-decide="${esc(m.user_id)}" data-ok="0" style="min-height:32px">Reject</button></span></div>`).join('') || '<p class="mut sm">Nobody waiting. New sign-ups appear here as soon as they finish two-step sign-in.</p>'}</section>
+     <section class="card" style="margin-top:12px"><h2>Messages${A.unread ? ` <span class="badge">${A.unread}</span>` : ''}</h2>
+      ${threads.map(t => `<details class="thread" data-u="${esc(t.u)}" ${open === t.u || (t.unread && !open) ? 'open' : ''}><summary class="li"><span><div class="nm">${name(t.u)} ${t.unread ? `<span class="badge">${t.unread} new</span>` : ''}</div><div class="sub">${t.last.from_owner ? 'You: ' : ''}${esc(t.last.body.slice(0, 90))}</div></span><span class="xs mut r">${when(t.last.created_at)}</span></summary>
+        <div class="chat">${t.L.map(m => `<div class="msg ${m.from_owner ? 'me' : 'them'}"><div>${esc(m.body)}</div><div class="xs mut">${m.from_owner ? 'You' : esc(M[t.u]?.label || 'User')} · ${when(m.created_at)}</div></div>`).join('')}</div>
+        <form class="reply row" data-u="${esc(t.u)}" style="gap:6px;flex-wrap:nowrap;margin-top:8px"><textarea maxlength="2000" rows="2" placeholder="Reply to ${esc(M[t.u]?.label || 'user')}…" style="flex:1"></textarea><button class="pri">Send</button></form></details>`).join('') || '<p class="mut sm">No messages yet. People can write to you from the Help page.</p>'}
+     </section>
+     <section class="card" style="margin-top:12px"><h2>People</h2>${(mem || []).filter(m => m.status !== 'pending').map(m => `<div class="li"><span><div class="nm">${esc(m.label || 'Unnamed')} ${m.role === 'owner' ? '<span class="tag">owner</span>' : ''}</div><div class="sub">${esc(m.email || '')} · joined ${esc(m.joined_at.slice(0, 10))} · <span class="${m.active ? 'up' : 'dn'}">${m.active ? 'approved' : m.status === 'rejected' ? 'rejected' : 'access removed'}</span></div></span>${m.role === 'owner' ? '' : `<button class="ghost" data-active="${esc(m.user_id)}" data-on="${m.active ? 0 : 1}" style="min-height:32px">${m.active ? 'Remove access' : 'Restore'}</button>`}</div>`).join('')}</section></div>`;
+    // opening a thread marks it read
+    main.querySelectorAll('details.thread').forEach(d => d.addEventListener('toggle', async () => { if (!d.open) return; const L = T[d.dataset.u] || [];
+      if (L.some(x => !x.from_owner && !x.read_by_owner)) { await sb.from('messages').update({read_by_owner: true}).eq('user_id', d.dataset.u).eq('from_owner', false).eq('read_by_owner', false); inbox(); }
+      const c = d.querySelector('.chat'); c.scrollTop = c.scrollHeight; }));
+    main.querySelectorAll('details.thread[open]').forEach(d => d.dispatchEvent(new Event('toggle')));
+    main.querySelectorAll('form.reply').forEach(f => f.onsubmit = async e => { e.preventDefault(); const t = f.querySelector('textarea'), body = t.value.trim(); if (!body) return;
+      busy(f, 1); const {error} = await sb.from('messages').insert({user_id: f.dataset.u, from_owner: true, body}); busy(f, 0);
+      if (error) return toast(error.message); toast('Reply sent'); ROUTES.admin(f.dataset.u); });
     main.onclick = async e => {
-      const c = e.target.closest('[data-copy]'); if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('Link copied'); } catch { const i = document.getElementById('nlv'); if (i) { i.select(); } toast('Select the link and copy it'); } return; }
-      const r = e.target.closest('[data-revoke]'); if (r) { if (!confirm(r.dataset.user ? 'Remove this person’s access?' : 'Revoke this invite link?')) return;
-        await sb.from('invites').update({revoked: true}).eq('code', r.dataset.revoke); if (r.dataset.user) await sb.from('members').update({active: false}).eq('user_id', r.dataset.user); ROUTES.admin(); return; }
-      const st = e.target.closest('[data-sharetoggle]'); if (st) { if (st.dataset.on === '0' && !confirm('Switch this link off? Anyone using it will lose access.')) return; await sb.from('share_links').update({revoked: st.dataset.on === '0'}).eq('key', st.dataset.sharetoggle); ROUTES.admin(); return; }
       const dc = e.target.closest('[data-decide]'); if (dc) { const ok = dc.dataset.ok === '1'; if (!ok && !confirm('Reject this account?')) return;
         const {error} = await sb.from('members').update({status: ok ? 'approved' : 'rejected', active: ok, decided_at: new Date().toISOString()}).eq('user_id', dc.dataset.decide);
         if (error) return toast(error.message); toast(ok ? 'Approved' : 'Rejected'); ROUTES.admin(); return; }
-      const m = e.target.closest('[data-active]'); if (m) { await sb.from('members').update({active: m.dataset.on === '1', status: m.dataset.on === '1' ? 'approved' : 'rejected'}).eq('user_id', m.dataset.active); ROUTES.admin(); }
-
+      const m = e.target.closest('[data-active]'); if (m) { if (m.dataset.on === '0' && !confirm('Remove this person’s access?')) return;
+        await sb.from('members').update({active: m.dataset.on === '1', status: m.dataset.on === '1' ? 'approved' : 'rejected'}).eq('user_id', m.dataset.active); ROUTES.admin(); }
     };
   };
+
+  // ---- Help page chat: anyone signed in (with two-step) can message the owner and read the replies
+  A.chatBox = async el => {
+    if (!el) return;
+    if (!['in', 'pending', 'rejected'].includes(A.stage)) { el.innerHTML = `<p class="sm">Sign in to send a message to the site owner and see the replies here.</p><a href="#account"><button class="pri">Sign in or create an account</button></a>`; return; }
+    if (A.owner) { el.innerHTML = '<p class="sm">You are the owner. Messages from people arrive in your <a href="#admin">Admin inbox</a>.</p>'; return; }
+    const {data: L, error} = await sb.from('messages').select('*').eq('user_id', A.user.id).order('created_at', {ascending: true}).limit(500);
+    if (error) { el.innerHTML = `<p class="dn sm">${esc(error.message)}</p>`; return; }
+    const when = d => new Date(d).toLocaleString('en-SG', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+    el.innerHTML = `<div class="chat" id="uchat">${(L || []).map(m => `<div class="msg ${m.from_owner ? 'them' : 'me'}"><div>${esc(m.body)}</div><div class="xs mut">${m.from_owner ? 'Admin' : 'You'} · ${when(m.created_at)}</div></div>`).join('') || '<p class="xs mut" style="margin:0">No messages yet. Ask anything: a stock, a feature, a problem.</p>'}</div>
+      <form id="usend" class="row" style="gap:6px;flex-wrap:nowrap;margin-top:8px"><textarea maxlength="2000" rows="2" placeholder="Write a message to the admin…" style="flex:1"></textarea><button class="pri">Send</button></form>
+      <p class="xs mut">Replies appear here and a red dot shows on Help when there's something new.</p>`;
+    const c = el.querySelector('#uchat'); c.scrollTop = c.scrollHeight;
+    if ((L || []).some(m => m.from_owner && !m.read_by_user)) { await sb.from('messages').update({read_by_user: true}).eq('user_id', A.user.id).eq('from_owner', true).eq('read_by_user', false); A.unread = 0; paintHelpDot(); }
+    el.querySelector('#usend').onsubmit = async e => { e.preventDefault(); const t = e.target.querySelector('textarea'), body = t.value.trim(); if (!body) return;
+      busy(e.target, 1); const {error: e2} = await sb.from('messages').insert({user_id: A.user.id, from_owner: false, body}); busy(e.target, 0);
+      if (e2) return toast(/Too many/.test(e2.message) ? 'Too many messages. Please wait a while.' : 'Could not send: ' + e2.message);
+      toast('Sent. The admin will reply here.'); A.chatBox(el); };
+  };
+  function paintHelpDot() { document.querySelectorAll('a[href="#help"]').forEach(x => { x.querySelector('.hdot')?.remove(); if (A.unread && !A.owner) x.insertAdjacentHTML('beforeend', '<i class="hdot" title="New reply"></i>'); }); }
+  async function userUnread() {
+    if (!['in', 'pending', 'rejected'].includes(A.stage) || A.owner) return;
+    const {count} = await sb.from('messages').select('id', {count: 'exact', head: true}).eq('user_id', A.user.id).eq('from_owner', true).eq('read_by_user', false).then(r => r, () => ({count: 0}));
+    if ((count || 0) > (A.unread || 0)) toast('New reply from the admin: see Help');
+    A.unread = count || 0; paintHelpDot(); setTimeout(userUnread, 60000);
+  }
+  A.userUnread = userUnread;
 
   async function signOut() {
     clearTimeout(timer); await push().catch(() => {});

@@ -49,6 +49,7 @@
     }
     anyOpen = Object.values(q).some(v => v.open);
     tape();
+    if (window.ACCT?.stage === 'in') I.autoRun?.();   // stop-loss / take-profit react to live prices
     const c = I.cur, v = c && Q[c.t];
     if (v) {
       c.quote(v, dayIn(v.t, v.tz));

@@ -47,3 +47,6 @@ create unique index if not exists portfolios_username_lower on public.portfolios
 --   public.invites (personal one-time links), public.members (who has access, owner/member),
 --   is_member(), is_owner(), mfa_ok(), check_invite(code), trigger invite_required on auth.users,
 --   and portfolio policies that require an active member with an aal2 (authenticator) session.
+
+-- Applied later via migrations (see Supabase dashboard): open sign-up with owner approval (members.status),
+-- and the Help-page chat: public.messages (RLS: own thread or owner, two-step sign-in required, 20 messages/hour limit).

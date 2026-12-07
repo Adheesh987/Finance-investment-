@@ -714,7 +714,7 @@ def main():
             "f_reasons": [{"effect": e, "text": tx} for e, tx in reasons_f],
             "votes": votes.get(t, {}), "calib": cal_for(ml.get(t)),
             "patterns": [dict(p, **{"test": pat_stats.get(p["pattern"], {})}) for p in pat_now.get(t, [])],
-            "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts"), "sent": n.get("sent"), "img": n.get("img")} for n in stock_news.get(t, [])][:8]
+            "news": ([{"title": n["title"], "src": n.get("src"), "url": n.get("url"), "ts": n.get("ts"), "sent": n.get("sent"), "img": n.get("img"), "summary": (n.get("summary") or "")[:700]} for n in stock_news.get(t, [])][:8]
                      + [{"title": n["title"], "src": n["src"], "url": n["url"], "ts": n["ts"]} for n in feed if t in n["tickers"]][:6]),
             "sent": r2(sent.get(t), 2) if sent.get(t) is not None else None,
             "evidence": {k: r2(v, 0) for k, v in comp.get(t, {}).items()},

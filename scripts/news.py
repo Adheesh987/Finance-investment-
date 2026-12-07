@@ -57,7 +57,7 @@ def _get(feed):
                     ts = datetime(*e[k][:6], tzinfo=timezone.utc)
                     break
             out.append({"title": _clean(e.get("title")), "url": e.get("link"), "src": src, "region": region,
-                        "ts": ts.isoformat() if ts else None, "summary": _clean(e.get("summary"))[:300], "img": _img(e)})
+                        "ts": ts.isoformat() if ts else None, "summary": _clean(e.get("summary"))[:700], "img": _img(e)})
         return out
     except Exception as e:
         print("WARN feed", src, e)
