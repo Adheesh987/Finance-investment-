@@ -347,6 +347,8 @@ def main():
                         ix = REGIONS[region_of(t)][0]
                         hp = stockhist.profile(LA[t], LA[ix] if ix in LA.columns else None, funds.get(t), LC[t] if t in LC.columns else None)
                         if hp:
+                            wk = LA[t].dropna().resample("W-FRI").last().dropna()
+                            hp["weekly"] = [[str(d_.date()), round(float(v_), 4)] for d_, v_ in wk.items()]
                             hist[t] = hp
                     except Exception as e:
                         log("history profile failed", t, repr(e)[:120])

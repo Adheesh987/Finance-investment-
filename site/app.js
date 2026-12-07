@@ -422,9 +422,9 @@ let MS = {view: 'stocks', reg: 'All', idx: 'All', strat: 'All', rt: 'All', sort:
 ROUTES.markets = arg => {
   if (arg) MS.view = arg;
   main.innerHTML = `<h1>Markets</h1>
-  <div class="seg" id="mview"><button data-v="stocks">All stocks</button><button data-v="macro">Indices, rates, FX, commodities</button><button data-v="sectors">Sectors &amp; industries</button></div>
+  <div class="seg" id="mview"><button data-v="stocks">All stocks</button><button data-v="macro">Indices, rates, FX, commodities</button><button data-v="sectors">Sectors &amp; industries</button><button data-v="econ">Economy</button></div>
   <div id="mbody" style="margin-top:12px"></div>`;
-  const setV = v => { MS.view = v; $$('#mview button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); ({stocks: mStocks, macro: mMacro, sectors: mSectors})[v](); };
+  const setV = v => { MS.view = v; $$('#mview button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); ({stocks: mStocks, macro: mMacro, sectors: mSectors, econ: mEcon})[v](); };
   $('#mview').onclick = e => { const b = e.target.closest('[data-v]'); if (b) setV(b.dataset.v); };
   setV(MS.view);
 };
@@ -456,6 +456,42 @@ function mStocks() {
   $('#mq').oninput = e => { MS.q = e.target.value; run(); }; $('#mmore').onclick = () => { MS.lim += 80; run(); };
   run();
 }
+// ---- Economy: official data (FRED) with source, date and staleness, the yield curve, and how sectors react to macro moves
+function lineSVG(series, {w = 260, h = 70, zero = false} = {}) {
+  const S = series.filter(s => s.pts.length > 1); if (!S.length) return '';
+  const xs = S.flatMap(s => s.pts.map(p => p[0])), ys = S.flatMap(s => s.pts.map(p => p[1])).concat(zero ? [0] : []);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), dy = (y1 - y0) || 1;
+  const X = x => 4 + (x - x0) / ((x1 - x0) || 1) * (w - 8), Y = y => h - 4 - (y - y0) / dy * (h - 8);
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="chart">${zero && y0 < 0 && y1 > 0 ? `<line x1="0" x2="${w}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)" stroke-dasharray="3 3"/>` : ''}${S.map(s => `<polyline fill="none" stroke="${s.c}" stroke-width="${s.sw || 1.6}" points="${s.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}"/>`).join('')}</svg>`;
+}
+let MACRO = null;
+async function mEcon() {
+  const el = $('#mbody'); el.innerHTML = '<div class="card"><p class="mut">Loading economic data…</p></div>';
+  try { MACRO = MACRO || await j('data/macro.json'); } catch { el.innerHTML = '<div class="card"><p class="mut">Economic data has not been published yet. It arrives with the next twice-daily update.</p></div>'; return; }
+  const M = MACRO, reg = {};
+  (M.series || []).forEach(s => (reg[s.region] = reg[s.region] || []).push(s));
+  const row = s => {
+    const pts = s.hist.map(([d, v]) => [Date.parse(d), v]);
+    const ch = s.prev != null ? s.last - s.prev : null;
+    return `<div class="econ"><div class="row between"><span><b>${esc(s.name)}</b> <a class="xs mut" href="${url(s.url)}" target="_blank" rel="noopener">FRED ${esc(s.fred)}</a></span><span class="n" style="font-size:1.15rem"><b>${s.last}${s.unit === '%' || s.unit === '% a year' ? '%' : ''}</b> <span class="xs mut">${s.unit === 'k' ? 'thousand' : s.unit === 'index' ? 'index' : ''}</span></span></div>
+     ${lineSVG([{pts, c: 'var(--br)'}], {zero: true})}
+     <div class="row between xs"><span class="mut">${esc(s.why)}</span></div>
+     <div class="row xs" style="gap:12px"><span>Latest: <b>${esc(s.date)}</b>${s.stale ? ' <span class="dn">(old: the source has not updated)</span>' : ''}</span>${ch != null ? `<span>vs previous: <b class="${cls(ch)}">${ch > 0 ? '+' : ''}${ch.toFixed(2)}</b></span>` : ''}${s.year_ago != null ? `<span>a year earlier: <b>${s.year_ago}</b></span>` : ''}</div></div>`;
+  };
+  const C = M.curve;
+  const cpts = k => (C?.[k] || []).map(([lab, v], i) => [i, v]).filter(p => p[1] != null);
+  const S = M.sector_sensitivity || [];
+  const sig = (v, t) => `<td class="n ${Math.abs(t) >= 2 ? cls(v) : 'mut'}">${v > 0 ? '+' : ''}${v.toFixed(1)}%${Math.abs(t) >= 2 ? '' : '<span class="xs"> ~</span>'}</td>`;
+  el.innerHTML = `${C ? `<section class="card" style="margin-bottom:12px"><h2>US Treasury yield curve</h2><p class="sm mut" style="margin-top:-4px">Yields by maturity on ${esc(C.date)} (<b style="color:var(--br)">now</b>), 6 months ago (<b style="color:var(--mut)">grey</b>) and a year ago (<b style="color:#7aa2f7">blue</b>). When short rates sit above long rates the curve is inverted. Source: <a href="${url(C.url)}" target="_blank" rel="noopener">US Treasury via FRED</a>.</p>
+    ${lineSVG([{pts: cpts('1y_ago'), c: '#7aa2f7', sw: 1.2}, {pts: cpts('6m_ago'), c: 'var(--mut)', sw: 1.2}, {pts: cpts('now'), c: 'var(--br)', sw: 2.4}], {w: 600, h: 150})}
+    <div class="row between xs mut">${(C.now || []).map(([l, v]) => `<span>${l}<br><b style="color:var(--fg)">${v ?? '–'}</b></span>`).join('')}</div></section>` : ''}
+   ${Object.entries(reg).map(([r, a]) => `<section class="card" style="margin-bottom:12px"><h2>${esc(r)} economy</h2><div class="grid g2e">${a.map(row).join('')}</div></section>`).join('')}
+   ${(M.missing || []).length ? `<p class="xs mut">Not available this time: ${M.missing.map(m => esc(m.region + ' ' + m.name)).join(', ')}. Shown as missing rather than guessed.</p>` : ''}
+   ${S.length ? `<section class="card" style="margin-bottom:12px"><h2>How US sectors react to the economy</h2><p class="sm mut" style="margin-top:-4px">Over the last ${S[0].months} months, each sector's monthly return beyond the S&amp;P 500 when the 10-year yield rose 1 point, oil rose 10% or the dollar rose 5%. Faded values marked ~ are not statistically reliable (|t| under 2). Past relationships can change.</p>
+    <div class="scroll"><table><thead><tr><th>Sector</th><th class="n">10-year yield +1 pt</th><th class="n">Oil +10%</th><th class="n">Dollar +5%</th></tr></thead><tbody>${S.map(s => `<tr><td><a href="#s=${encodeURIComponent(s.sym)}">${esc(s.name)}</a> <span class="xs mut">${esc(s.sym)}</span></td>${sig(s.rate, s.rate_t)}${sig(s.oil, s.oil_t)}${sig(s.usd, s.usd_t)}</tr>`).join('')}</tbody></table></div></section>` : ''}
+   <p class="xs mut">Data fetched ${esc((M.fetched || '').replace('T', ' '))} UTC from ${esc(M.source)}. Official figures come out monthly or quarterly and are revised later.</p>`;
+}
+
 function mMacro() {
   const groups = {}; D.mk.board.forEach(b => (groups[b.g] = groups[b.g] || []).push(b));
   $('#mbody').innerHTML = Object.entries(groups).map(([g, a]) => `<section class="card" style="margin-bottom:12px"><h2>${esc(g)}</h2>
@@ -732,6 +768,61 @@ function histHTML(d) {
   </section>`;
 }
 
+// ---- chart indicators (computed in the browser by ta.js from the daily bars)
+const INDS = [['sma100', 'SMA 100', '#e879f9'], ['ema20', 'EMA 20', '#a78bfa'], ['ema50', 'EMA 50', '#fbbf24'], ['ema100', 'EMA 100', '#f472b6'], ['ema200', 'EMA 200', '#22d3ee'],
+  ['bb', 'Bollinger', '#94a3b8'], ['vwap', 'VWAP 20d', '#34d399'], ['ichi', 'Ichimoku', '#60a5fa'], ['fib', 'Fibonacci', '#f59e0b'], ['sr', 'Support / resistance', '#ef4444'], ['vp', 'Volume profile', '#a3a3a3']];
+const SUBS = [['none', 'Lower panel: none'], ['rsi', 'RSI (14)'], ['macd', 'MACD'], ['stoch', 'Stochastic'], ['adx', 'ADX'], ['cci', 'CCI'], ['obv', 'On-balance volume'], ['roc', 'Rate of change (12)']];
+function overlays(rows) {
+  if (!window.TA || rows.length < 30) return {over: [], hlines: []};
+  const c = rows.map(r => r[4]), over = [], hlines = [];
+  if (IND.sma100) over.push({vals: TA.sma(c, 100), c: '#e879f9'});
+  [20, 50, 100, 200].forEach(n => { if (IND['ema' + n]) over.push({vals: TA.ema(c, n), c: INDS.find(x => x[0] === 'ema' + n)[2], dash: [5, 3]}); });
+  if (IND.bb) { const B = TA.boll(rows); over.push({vals: B.up, c: '#94a3b8'}, {vals: B.mid, c: '#94a3b8', dash: [2, 3]}, {vals: B.lo, c: '#94a3b8'}); }
+  if (IND.vwap) over.push({vals: TA.vwap(rows), c: '#34d399', w: 1.6});
+  if (IND.ichi) { const I = TA.ichimoku(rows); over.push({vals: I.tenkan, c: '#60a5fa'}, {vals: I.kijun, c: '#f43f5e'}, {vals: I.spanA, c: '#22c55e', dash: [3, 3]}, {vals: I.spanB, c: '#ef4444', dash: [3, 3]}); }
+  if (IND.fib) { const F = TA.fib(rows); F.levels.forEach(l => hlines.push({px: l.px, c: '#f59e0b', label: `${(l.f * 100).toFixed(1)}%`, dash: [2, 4]})); }
+  if (IND.sr) { const S = TA.levels(rows); S.support.forEach(s => hlines.push({px: s.px, c: '#22c55e', label: `support ×${s.n}`, dash: [6, 3]})); S.resistance.forEach(s => hlines.push({px: s.px, c: '#ef4444', label: `resistance ×${s.n}`, dash: [6, 3]})); }
+  return {over, hlines, vprof: IND.vp ? TA.vprofile(rows) : null};
+}
+function drawSub(rows, range) {
+  const el = $('#subpane'); if (!el) return;
+  if (!rows || SUBP === 'none' || !window.TA) { el.innerHTML = ''; return; }
+  const n = typeof range === 'number' ? Math.min(range, rows.length) : rows.length, sl = a => a.slice(rows.length - n);
+  let S = [], lines = [], note = '';
+  if (SUBP === 'rsi') { S = [{v: TA.rsi(rows), c: 'var(--br)'}]; lines = [30, 70]; note = 'Over 70 overbought, under 30 oversold'; }
+  if (SUBP === 'macd') { const M = TA.macd(rows); S = [{v: M.macd, c: 'var(--br)'}, {v: M.signal, c: '#60a5fa'}, {v: M.hist, c: 'var(--mut)', bars: true}]; lines = [0]; note = 'MACD (orange) above its signal (blue) = improving momentum'; }
+  if (SUBP === 'stoch') { const K = TA.stoch(rows); S = [{v: K.k, c: 'var(--br)'}, {v: K.d, c: '#60a5fa'}]; lines = [20, 80]; note = '%K and %D; over 80 near the top of the 2-week range'; }
+  if (SUBP === 'adx') { const A = TA.adx(rows); S = [{v: A.adx, c: 'var(--br)'}, {v: A.pdi, c: '#22c55e'}, {v: A.ndi, c: '#ef4444'}]; lines = [20, 40]; note = 'ADX over 20 = trending; +DI (green) over −DI (red) = up'; }
+  if (SUBP === 'cci') { S = [{v: TA.cci(rows), c: 'var(--br)'}]; lines = [-100, 100]; note = 'Beyond ±100 = unusually strong or weak'; }
+  if (SUBP === 'obv') { S = [{v: TA.obv(rows), c: 'var(--br)'}]; note = 'Rising = volume on up days outweighs down days'; }
+  if (SUBP === 'roc') { S = [{v: TA.roc(rows), c: 'var(--br)'}]; lines = [0]; note = '% change over 12 days'; }
+  const all = S.flatMap(s => sl(s.v)).filter(v => v != null).concat(lines); if (!all.length) { el.innerHTML = ''; return; }
+  const w = 600, h = 90, lo = Math.min(...all), hi = Math.max(...all), Y = v => h - 4 - (v - lo) / ((hi - lo) || 1) * (h - 8), X = i => i / (n - 1 || 1) * w;
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" style="border-top:1px solid var(--line)">${lines.map(l => `<line x1="0" x2="${w}" y1="${Y(l)}" y2="${Y(l)}" stroke="var(--line)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`).join('')}
+    ${S.map(s => s.bars ? sl(s.v).map((v, i) => v == null ? '' : `<rect x="${X(i) - .8}" width="1.6" y="${Math.min(Y(0), Y(v))}" height="${Math.abs(Y(v) - Y(0))}" fill="${v >= 0 ? 'var(--up)' : 'var(--dn)'}" opacity=".5"/>`).join('')
+      : `<polyline fill="none" stroke="${s.c}" stroke-width="1.4" vector-effect="non-scaling-stroke" points="${sl(s.v).map((v, i) => v == null ? '' : X(i).toFixed(1) + ',' + Y(v).toFixed(1)).filter(Boolean).join(' ')}"/>`).join('')}</svg>
+    <div class="xs mut">${esc(SUBS.find(x => x[0] === SUBP)[1])}: ${esc(note)}</div>`;
+}
+function techHTML(d) {
+  const rows = (d.ohlc || []).filter(r => r[4] != null);
+  if (!window.TA || rows.length < 60) return '';
+  const T = TA.reading(rows), G = {}; T.signals.forEach(s => (G[s.group] = G[s.group] || []).push(s));
+  const lv = TA.levels(rows), fb = TA.fib(rows), vp = TA.vprofile(rows);
+  const ic = v => v > 0 ? '<span class="up">▲ bullish</span>' : v < 0 ? '<span class="dn">▼ bearish</span>' : '<span class="mut">● neutral</span>';
+  const P = v => px(v, d.ccy);
+  return `<section class="card" id="j-ta" style="margin-top:12px"><h2>Technical reading <span class="tag">${esc(T.label)} · ${T.up} bullish, ${T.dn} bearish of ${T.signals.length}</span></h2>
+   <p class="sm mut" style="margin-top:-4px">Each indicator read the textbook way, from ${rows.length} daily bars up to ${esc(rows[rows.length - 1][0])}. This is a description of the chart, not a forecast: in our tests, chart signals alone had little power to predict the next 3 months (see Help). Turn any of them on in the chart above.</p>
+   ${T.conflicts.length ? `<div class="callout" style="margin:8px 0"><b>Signals that disagree</b><ul class="reasons" style="margin:6px 0 0">${T.conflicts.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+   <div class="grid g2e">${Object.entries(G).map(([g, a]) => `<div><h3>${esc(g)}</h3><div class="scroll"><table class="sm"><tbody>${a.map(s => `<tr><td>${esc(s.name)}<div class="xs mut">${esc(s.why)}</div></td><td class="n">${esc(s.value)}</td><td class="n" style="white-space:nowrap">${ic(s.dir)}</td></tr>`).join('')}</tbody></table></div></div>`).join('')}
+    <div><h3>Key price levels</h3><div class="scroll"><table class="sm"><tbody>
+     ${lv.resistance.slice().reverse().map(s => `<tr><td>Resistance <span class="xs mut">turned here ${s.n}×</span></td><td class="n dn">${P(s.px)}</td></tr>`).join('')}
+     <tr><td><b>Price now</b></td><td class="n"><b>${P(rows[rows.length - 1][4])}</b></td></tr>
+     ${lv.support.map(s => `<tr><td>Support <span class="xs mut">turned here ${s.n}×</span></td><td class="n up">${P(s.px)}</td></tr>`).join('')}
+     <tr><td>Most traded price (1 year)</td><td class="n">${P(vp.poc)}</td></tr>
+     <tr><td>Fibonacci 38.2% / 50% / 61.8% <span class="xs mut">of the 1-year ${fb.upTrend ? 'rise' : 'fall'}</span></td><td class="n">${fb.levels.filter(l => [.382, .5, .618].includes(l.f)).map(l => P(l.px)).join(' / ')}</td></tr>
+    </tbody></table></div></div></div></section>`;
+}
+
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
 }
@@ -824,7 +915,7 @@ function callHTML(C, d) {
    <h3>What I'd do</h3><ol class="todo">${C.todo.map(t => `<li>${t}</li>`).join('')}</ol>
    <p class="xs mut" style="margin:8px 0 0">*Range assumes the market is flat and the stock makes a typical move for its volatility. Past patterns, not guarantees.</p>`;
 }
-let chartRange = 252, chartType = 'candle', smaOn = {20: false, 50: true, 200: true};
+let chartRange = 252, chartType = 'candle', smaOn = {20: false, 50: true, 200: true}, IND = store.get('id_ind', {}), SUBP = store.get('id_subp', 'none');
 ROUTES.s = async t => {
   const r = BY[t]; if (!r) { main.innerHTML = `<div class="empty">Unknown ticker ${esc(t)}</div>`; return; }
   main.innerHTML = `<div class="loading">Loading ${esc(r.n)}…</div>`;
@@ -850,14 +941,16 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
-    <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
+    <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y'], ['y5', '5Y'], ['max', 'Max']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
      <div class="seg" id="ctype"><button data-c="candle" aria-pressed="${chartType === 'candle'}">Candles</button><button data-c="line" aria-pressed="${chartType === 'line'}">Line</button></div></div>
     <div class="fig" id="chart" style="margin-top:8px"></div>
     <div class="xs mut" id="intranote" style="margin-top:4px"></div>
-    <div class="row xs" style="margin-top:6px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">${n}-day avg</span></label>`).join('')}<span class="mut">▲▼ candlestick patterns</span></div>
+    <div class="row xs" style="margin-top:6px;flex-wrap:wrap;gap:6px 10px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">SMA ${n}</span></label>`).join('')}${INDS.map(([k, l, c]) => `<label class="switch"><input type="checkbox" data-i="${k}" ${IND[k] ? 'checked' : ''}><span style="color:${c};font-weight:600">${l}</span></label>`).join('')}
+     <select id="subp" aria-label="Lower panel" style="font-size:.8rem;padding:2px 6px">${SUBS.map(([k, l]) => `<option value="${k}" ${SUBP === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="mut">▲▼ candlestick patterns</span></div>
+    <div id="subpane" style="margin-top:4px"></div>
    </section>
   <section class="card" id="j-a" style="margin-top:12px">${aboutHTML(d, info)}</section>
   <section class="card" id="j-v" style="margin-top:12px;border-color:${VC[d.rt]};border-width:2px">
@@ -940,6 +1033,7 @@ ROUTES.s = async t => {
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
   </div></div>
+   ${techHTML(d)}
    ${histHTML(d)}
    <section class="card" id="j-n" style="margin-top:12px"><h2>News</h2><h3 class="sm" style="margin:0 0 6px">Latest <span class="live xs"><i class="dot"></i> live</span></h3><div class="newsgrid" id="slive"><p class="xs mut">Checking for fresh headlines…</p></div><h3 class="sm" style="margin:14px 0 6px">Earlier coverage</h3><div class="newsgrid">${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>${n.summary ? `<p class="nsum" tabindex="0">${esc(n.summary)}</p>` : ''}<div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}</div>${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>`;
   liveNewsInto($('#slive'), 6, t, d.n);
@@ -962,7 +1056,13 @@ ROUTES.s = async t => {
   const drawChart = () => {
     const ir = typeof chartRange === 'string' ? intraRows(chartRange) : null;
     if (typeof chartRange === 'string' && !ir) { chartRange = 252; $$('#rng button').forEach(x => x.setAttribute('aria-pressed', x.dataset.n == 252)); toast('Intraday bars for this stock arrive with the next update'); }
-    chart = Charts.candles($('#chart'), ir || rows, {range: ir ? ir.length : chartRange, type: chartType, intra: !!ir, lines: ir ? {} : {...smaOn}, marks: ir ? [] : (d.patterns || []).map(p => ({date: p.date, dir: p.dir}))});
+    const longR = chartRange === 'y5' || chartRange === 'max';
+    const lr = longR ? (d.hist?.weekly || []).map(([dt, c]) => [dt, c, c, c, c, 0]) : null;
+    if (longR && !lr.length) { chartRange = 520; toast('Longer history for this stock arrives with the next update'); }
+    const R0 = lr && lr.length ? lr : (ir || rows), nR = lr && lr.length ? (chartRange === 'y5' ? Math.min(lr.length, 261) : lr.length) : ir ? ir.length : chartRange;
+    const ov = !ir && !lr ? overlays(rows) : {over: [], hlines: []};
+    chart = Charts.candles($('#chart'), R0, {range: nR, type: lr && lr.length ? 'line' : chartType, intra: !!ir, lines: ir ? {} : {...smaOn}, over: ov.over, hlines: ov.hlines, vprof: ov.vprof, marks: ir || lr ? [] : (d.patterns || []).map(p => ({date: p.date, dir: p.dir}))});
+    drawSub(ir || lr ? null : rows, ir || lr ? 0 : chartRange);
     $('#smas').style.display = ir ? 'none' : '';
     $('#intranote').textContent = ir ? (chartRange === 'i1d' && ir === liveBars ? 'Live 5-minute candles, exchange local time. Updates every 15 seconds while the market is open.' : `${chartRange === 'i1d' ? '5-minute' : chartRange === 'i5d' ? '15-minute' : '1-hour'} candles, exchange local time, as of the last update (${ago(D.meta.updated)}).`) : '';
   };
@@ -980,9 +1080,12 @@ ROUTES.s = async t => {
     }};
   const wireOpt = () => { const ox = $('#oexp'); if (ox) ox.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; optExp = +b.dataset.i; $('#j-o').innerHTML = optionsHTML(d, r); wireOpt(); }; };
   optExp = 0; wireOpt();
-  $('#rng').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; chartRange = /^i/.test(b.dataset.n) ? b.dataset.n : +b.dataset.n; $$('#rng button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); };
+  $('#rng').onclick = e => { const b = e.target.closest('[data-n]'); if (!b) return; chartRange = /^(i|y5|max)/.test(b.dataset.n) ? b.dataset.n : +b.dataset.n; $$('#rng button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawChart(); };
   $('#ctype').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; chartType = b.dataset.c; $$('#ctype button').forEach(x => x.setAttribute('aria-pressed', x === b)); chart.redraw({type: chartType}); };
-  $('#smas').onchange = e => { const n = e.target.dataset.s; if (!n) return; smaOn[n] = e.target.checked; chart.redraw({lines: {...smaOn}}); };
+  $('#smas').onchange = e => { const n = e.target.dataset.s, k = e.target.dataset.i;
+    if (n) smaOn[n] = e.target.checked; if (k) { IND[k] = e.target.checked; store.set('id_ind', IND); }
+    if (e.target.id === 'subp') { SUBP = e.target.value; store.set('id_subp', SUBP); }
+    drawChart(); };
   $('#avoidb').onclick = () => { const on = AV().t.includes(t); setAvoid(v => ({...v, t: on ? v.t.filter(x => x !== t) : [...v.t, t]})); $('#avoidb').textContent = on ? 'Avoid' : 'Avoided';
     toast(on ? `${t} removed from your avoid list` : `${t} won't appear in your picks or autopilot. Undo here or in My preferences.`); };
   $('#watch').onclick = () => { let W = store.get('id_watch', []); W = W.includes(t) ? W.filter(x => x !== t) : [...W, t]; store.set('id_watch', W); $('#watch').textContent = W.includes(t) ? '★ Watching' : '☆ Watch'; };

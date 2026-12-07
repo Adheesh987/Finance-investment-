@@ -34,7 +34,8 @@ window.Charts = (() => {
       const priceH = H - padB - volH - top - 6;
       let lo = Infinity, hi = -Infinity;
       R.forEach(r => { lo = Math.min(lo, line ? r[4] : (r[3] ?? r[4])); hi = Math.max(hi, line ? r[4] : (r[2] ?? r[4])); });
-      Object.entries(opts.lines || {}).forEach(([k, on]) => { if (on) S[k].slice(off).forEach(v => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }); });
+      Object.entries(opts.lines || {}).forEach(([k, on]) => { if (on && S[k]) S[k].slice(off).forEach(v => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }); });
+      (opts.over || []).forEach(o => o.vals.slice(off).forEach(v => { if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
       const pad = (hi - lo) * 0.06 || 1; lo -= pad; hi += pad;
       const cw = (W - padR) / n, X = i => i * cw + cw / 2, Y = v => top + (1 - (v - lo) / (hi - lo)) * priceH;
       const up = col('--up'), dn = col('--dn'), ln = col('--ln'), mut = col('--mut'), ink = col('--ink');
@@ -59,9 +60,18 @@ window.Charts = (() => {
         const bw = Math.max(cw * .64, 1), y1 = Y(Math.max(o, c)), y2 = Y(Math.min(o, c));
         g.fillRect(X(i) - bw / 2, y1, bw, Math.max(y2 - y1, 1));
       });
+      if (opts.vprof) {   // volume profile: horizontal bars of volume traded at each price band
+        const P = opts.vprof, mx = Math.max(...P.b) || 1; g.globalAlpha = .22;
+        P.b.forEach((v, i) => { const y1 = Y(P.lo + (i + 1) * P.w), y2 = Y(P.lo + i * P.w); g.fillStyle = i === P.b.indexOf(mx) ? col('--br') : mut; g.fillRect(0, y1, v / mx * (W - padR) * .28, Math.max(y2 - y1 - 1, 1)); });
+        g.globalAlpha = 1;
+      }
+      (opts.hlines || []).forEach(h => { if (h.px < lo || h.px > hi) return; const y = Y(h.px); g.strokeStyle = h.c; g.lineWidth = 1; g.setLineDash(h.dash || [4, 4]); g.beginPath(); g.moveTo(0, y); g.lineTo(W - padR, y); g.stroke(); g.setLineDash([]);
+        if (h.label) { g.fillStyle = h.c; g.fillText(h.label, 4, y - 3); } });
+      (opts.over || []).forEach(o => { g.strokeStyle = o.c; g.lineWidth = o.w || 1.3; g.setLineDash(o.dash || []); g.beginPath(); let st = false;
+        o.vals.slice(off).forEach((v, i) => { if (v == null) { st = false; return; } st ? g.lineTo(X(i), Y(v)) : (g.moveTo(X(i), Y(v)), st = true); }); g.stroke(); g.setLineDash([]); });
       const lc = {20: '#8b7cf6', 50: '#f59e0b', 200: '#38bdf8'};
       Object.entries(opts.lines || {}).forEach(([k, on]) => {
-        if (!on) return; g.strokeStyle = lc[k]; g.lineWidth = 1.5; g.beginPath(); let st = false;
+        if (!on || !S[k]) return; g.strokeStyle = lc[k]; g.lineWidth = 1.5; g.beginPath(); let st = false;
         S[k].slice(off).forEach((v, i) => { if (v == null) return; st ? g.lineTo(X(i), Y(v)) : (g.moveTo(X(i), Y(v)), st = true); }); g.stroke();
       });
       (opts.marks || []).forEach(mk => {
