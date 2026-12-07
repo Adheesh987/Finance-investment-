@@ -25,7 +25,7 @@ def download(cache=".cache/hist", max_age_h=20):
     return cache
 
 
-def load(cache, start="2003-01-01"):
+def load(cache, start="2003-01-01", with_raw=False):
     p = pd.read_parquet(os.path.join(cache, "prices.parquet"),
                         columns=["date", "ticker", "close", "high", "low", "volume", "adj_close"])
     p = p[p["date"] >= start]
@@ -45,4 +45,6 @@ def load(cache, start="2003-01-01"):
     def member(d, tickers):
         return pd.Series([any(s <= d < e for s, e in by_t.get(t, [])) for t in tickers], index=tickers)
 
+    if with_raw:
+        return close, vol, hi, lo, spy, member, raw
     return close, vol, hi, lo, spy, member

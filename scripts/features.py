@@ -11,6 +11,10 @@ FEATURES = [
     "sma50", "sma200", "cross", "rsi14", "macd", "beta", "ivol", "skew63", "maxret21",
     "volu", "ldv", "range21", "corr63", "r252", "m_r21", "m_vol21",
 ]
+# candidates from the Dec 2026 research review; production switches to them only if the walk-forward test says so
+NEW_PRICE = ["seas", "amihud", "resmom", "mdd252"]
+NEW_GROUP = ["imom", "srel126"]
+FUND_FEATS = ["gpa", "roa", "cfoa", "acc", "ag", "sg", "ep", "bm", "sp", "opm", "dgm"]
 
 LABELS = {
     "r5": ("1-week return", "Short-term reversal: last week's big movers often give some back"),
@@ -39,6 +43,23 @@ LABELS = {
     "range21": ("Daily trading range", "Average high-low range: how jumpy intraday trading is"),
     "corr63": ("Correlation with market", "How closely it moves with the S&P 500"),
     "r252": ("12-month return", "Total return over the past year"),
+    "seas": ("Seasonality", "How the stock did in the same months of past years (Heston-Sadka)"),
+    "amihud": ("Illiquidity", "Price impact per dollar traded (Amihud): thinly traded stocks"),
+    "resmom": ("Residual momentum", "12-month momentum after removing the market's effect (Blitz et al.)"),
+    "mdd252": ("1-year max drawdown", "Worst peak-to-trough fall over the past year"),
+    "imom": ("Industry momentum", "How the stock's industry has done over 6 months (Moskowitz-Grinblatt)"),
+    "srel126": ("vs its industry, 6 months", "Stock's 6-month return minus its industry's"),
+    "gpa": ("Gross profitability", "Gross profit / total assets (Novy-Marx)"),
+    "roa": ("Return on assets", "Net income / total assets"),
+    "cfoa": ("Cash flow on assets", "Operating cash flow / total assets"),
+    "acc": ("Accruals", "Profit not backed by cash, / assets (Sloan): high is a warning"),
+    "ag": ("Asset growth", "Yearly growth in total assets (Cooper-Gulen-Schill): fast growers tend to lag"),
+    "sg": ("Sales growth", "Yearly revenue growth"),
+    "ep": ("Earnings yield", "Earnings per share / price"),
+    "bm": ("Book-to-market", "Book value per share / price (value)"),
+    "sp": ("Sales-to-price", "Revenue per share / price"),
+    "opm": ("Operating margin", "Operating income / revenue"),
+    "dgm": ("Gross margin change", "Change in gross margin vs the year before"),
 }
 
 
@@ -104,6 +125,21 @@ def build_raw(close, volume, market, high=None, low=None):
         F["range21"] = hl.rolling(21, min_periods=15).mean()
     else:
         F["range21"] = close * np.nan
+    # seasonality (Heston-Sadka): returns over the same coming 3-month window in each of the past 3 years
+    seas = [close.shift(252 * k - 63) / close.shift(252 * k) - 1 for k in (1, 2, 3)]
+    num = sum(s.fillna(0) for s in seas); cnt = sum(s.notna().astype("float32") for s in seas)
+    F["seas"] = (num / cnt.replace(0, np.nan)).astype("float32")
+    # Amihud illiquidity: average |return| per dollar traded
+    if volume is not None and not volume.empty:
+        dv = (close * volume).replace(0, np.nan)
+        F["amihud"] = np.log1p((ret.abs() / dv).rolling(63, min_periods=40).mean() * 1e9)
+    else:
+        F["amihud"] = close * np.nan
+    # residual momentum: last year's (ex last month) return net of beta x market, scaled by residual volatility
+    res = ret - F["beta"].shift(1).mul(mret, axis=0)
+    F["resmom"] = res.rolling(231, min_periods=150).sum().shift(21) / (res.rolling(252, min_periods=150).std() * np.sqrt(231))
+    # 1-year maximum drawdown
+    F["mdd252"] = (close / close.rolling(252, min_periods=120).max() - 1).rolling(252, min_periods=120).min()
     sx = ret.rolling(63, min_periods=40).std()
     sm = mret.rolling(63, min_periods=40).std()
     cxy = ret.mul(mret, axis=0).rolling(63, min_periods=40).mean() - ret.rolling(63, min_periods=40).mean().mul(mret.rolling(63, min_periods=40).mean(), axis=0)
@@ -112,19 +148,24 @@ def build_raw(close, volume, market, high=None, low=None):
 
 
 MARKET_FEATS = {"m_r21", "m_vol21"}
+GROUP_FEATS = {"imom", "srel126"}   # need an industry map; filled in panel()/live scoring
 
 
-def panel(F, close, dates, horizon=21, member=None):
-    """Long panel at sample dates with rank-normalised features and forward labels."""
+def panel(F, close, dates, horizon=21, member=None, groups=None, feats=None):
+    """Long panel at sample dates with rank-normalised features and forward labels.
+    groups: ticker -> industry code, for industry momentum. feats: list of features to include (default FEATURES)."""
+    feats = feats or FEATURES
     fwd = close.shift(-horizon) / close - 1
     rows = []
     for d in dates:
         if d not in close.index:
             continue
         x = {}
-        for k in FEATURES:
-            v = F[k].loc[d]
-            x[k] = v
+        for k in feats:
+            if k in GROUP_FEATS:
+                continue
+            fr = F.get(k)
+            x[k] = fr.loc[d] if fr is not None and d in fr.index else pd.Series(np.nan, index=close.columns)
         df = pd.DataFrame(x)
         df["date"] = d
         df["ticker"] = df.index
@@ -134,11 +175,12 @@ def panel(F, close, dates, horizon=21, member=None):
             ok &= member(d, df.index)
         rows.append(df[ok.values])
     P = pd.concat(rows, ignore_index=True)
+    add_group_feats(P, groups, feats)
     # rank-normalise within each date among eligible stocks only
-    for k in FEATURES:
+    for k in feats:
         if k not in MARKET_FEATS:
             P[k] = P.groupby("date")[k].rank(pct=True) - 0.5
-    for k in FEATURES:
+    for k in feats:
         if k in MARKET_FEATS:
             P[k] = P[k].astype(float)
         P[k] = P[k].fillna(0.0)
@@ -148,3 +190,16 @@ def panel(F, close, dates, horizon=21, member=None):
     P["y_rank"] = g.rank(pct=True) - 0.5
     P["y_cls"] = (P["excess"] > 0).astype(int)
     return P
+
+
+def add_group_feats(P, groups, feats, date_col="date"):
+    """Industry momentum and industry-relative 6-month return, from raw (not yet ranked) r126."""
+    if not any(k in feats for k in GROUP_FEATS):
+        return
+    g = P["ticker"].map(groups or {})
+    key = [P[date_col], g]
+    med = P.groupby(key)["r126"].transform("median")
+    cnt = P.groupby(key)["r126"].transform("count")
+    ok = g.notna() & (cnt >= 3)
+    P["imom"] = med.where(ok)
+    P["srel126"] = (P["r126"] - med).where(ok)

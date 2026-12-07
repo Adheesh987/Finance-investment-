@@ -25,7 +25,7 @@ SEED = 7
 
 
 def model_zoo():
-    return {
+    zoo = {
         # name: (kind, factory, family, plain description)
         "OLS regression": ("reg", lambda: make_pipeline(StandardScaler(), LinearRegression()), "Linear",
                            "Plain linear regression: a weighted sum of the signals."),
@@ -60,10 +60,28 @@ def model_zoo():
                                                                                                     random_state=SEED)),
                                       "Neural network", "Neural network predicting the probability of beating the median."),
     }
+    try:   # LightGBM: the boosted-tree library most used in quant research; the ranker learns the ORDER of returns directly
+        import lightgbm as lgb
+        zoo["LightGBM"] = ("reg", lambda: lgb.LGBMRegressor(n_estimators=400, learning_rate=0.03, num_leaves=31, min_child_samples=300,
+                                                             subsample=0.8, subsample_freq=1, colsample_bytree=0.7, reg_lambda=5.0,
+                                                             random_state=SEED, verbose=-1),
+                           "Boosted trees", "LightGBM gradient boosting on the rank of future returns.")
+        zoo["LightGBM ranker"] = ("rank", lambda: lgb.LGBMRanker(objective="lambdarank", n_estimators=300, learning_rate=0.03, num_leaves=31,
+                                                                  min_child_samples=300, subsample=0.8, subsample_freq=1, colsample_bytree=0.7,
+                                                                  reg_lambda=5.0, label_gain=list(range(10)), random_state=SEED, verbose=-1),
+                                  "Learning to rank", "LightGBM LambdaRank: trained to put next quarter's winners above its losers on each date.")
+    except Exception:
+        pass
+    return zoo
 
 
-def _fit_predict(kind, factory, Xtr, ytr_reg, ytr_cls, Xte):
+def _fit_predict(kind, factory, Xtr, ytr_reg, ytr_cls, Xte, gtr=None):
     m = factory()
+    if kind == "rank":
+        # relevance 0-4 by quintile of next-quarter return within each date; groups = dates (sorted)
+        lab = np.clip(((ytr_reg + 0.5) * 5).astype(int), 0, 4)
+        m.fit(Xtr, lab, group=gtr)
+        return m, m.predict(Xte)
     if kind == "reg":
         m.fit(Xtr, ytr_reg)
         return m, m.predict(Xte)
@@ -111,9 +129,11 @@ def evaluate(df, col, overlap=13):
     return res
 
 
-def walk_forward(P, test_years=2.0, step=52, embargo=13, max_train=90000, log=print):
-    """Expanding-window walk-forward. Returns OOS predictions and metrics per model."""
-    zoo = model_zoo()
+def walk_forward(P, test_years=2.0, step=52, embargo=13, max_train=90000, log=print, feats=None, models=None):
+    """Expanding-window walk-forward. Returns OOS predictions and metrics per model.
+    Also builds an honest 'nested' ensemble: each year's blend weights come only from earlier years' results."""
+    feats = feats or FEATURES
+    zoo = {k: v for k, v in model_zoo().items() if not models or k in models}
     lab = P.dropna(subset=["fwd"]).copy()
     dates = np.array(sorted(lab["date"].unique()))
     n_test = int(test_years * 52)
@@ -137,18 +157,32 @@ def walk_forward(P, test_years=2.0, step=52, embargo=13, max_train=90000, log=pr
             w = np.linspace(0.5, 1.5, len(tr))
             idx = rng.choice(len(tr), max_train, replace=False, p=w / w.sum())
             tr = tr.iloc[np.sort(idx)]
-        Xtr, Xte = tr[FEATURES].values, te[FEATURES].values
+        Xtr, Xte = tr[feats].values, te[feats].values
+        gtr = tr.groupby("date", sort=False).size().values
         for name, (kind, fac, _, _) in zoo.items():
             t0 = time.time()
             try:
-                _, p = _fit_predict(kind, fac, Xtr, tr["y_rank"].values, tr["y_cls"].values, Xte)
+                _, p = _fit_predict(kind, fac, Xtr, tr["y_rank"].values, tr["y_cls"].values, Xte, gtr)
             except Exception as e:
                 log("model failed", name, e)
                 p = np.zeros(len(te))
             te["p_" + name] = p
             timing[name] += time.time() - t0
+        # nested ensemble: weights from folds already finished (no peeking at this fold's results)
+        for name in zoo:
+            te["r_" + name] = te.groupby("date")["p_" + name].rank(pct=True)
+        if oos:
+            prior = pd.concat(oos, ignore_index=True)
+            ics = {k: _daily_ic(prior, "r_" + k).mean() for k in zoo}
+            good = {k: v for k, v in ics.items() if v == v and v > 0}
+        else:
+            good = {}
+        if len(good) < 2:
+            good = {k: 1.0 for k in zoo if zoo[k][0] in ("rank", "reg", "cls") and any(s in k for s in ("Gradient", "LightGBM", "forest"))} or {k: 1.0 for k in zoo}
+        s_ = sum(good.values())
+        te["r_Nested ensemble"] = sum(te["r_" + k] * v / s_ for k, v in good.items())
         oos.append(te)
-        log(f"  fold {fi + 1}/{len(folds)} train={len(tr)} test={len(te)}")
+        log(f"  fold {fi + 1}/{len(folds)} train={len(tr)} test={len(te)} nested weights: " + ", ".join(f"{k} {v / s_:.2f}" for k, v in good.items()))
     O = pd.concat(oos, ignore_index=True)
     metrics = {}
     for name in zoo:
@@ -159,14 +193,16 @@ def walk_forward(P, test_years=2.0, step=52, embargo=13, max_train=90000, log=pr
         metrics[name]["secs"] = round(timing[name], 1)
         log(f"  {name:30s} IC={metrics[name]['ic']:.4f} t={metrics[name]['ic_t'] or 0:.2f} "
             f"hit={metrics[name]['ic_hit']:.2f} spread/yr={metrics[name]['spread_ann'] or 0:.3f}")
+    metrics["Nested ensemble"] = evaluate(O, "r_Nested ensemble")
+    log(f"  {'Nested ensemble':30s} IC={metrics['Nested ensemble']['ic']:.4f} t={metrics['Nested ensemble']['ic_t'] or 0:.2f}")
     return O, metrics
 
 
 def ensemble_weights(metrics):
     """Weight models by out-of-sample IC; drop models without positive, significant skill."""
-    good = {k: v["ic"] for k, v in metrics.items() if v["ic"] and v["ic"] > 0 and (v["ic_t"] or 0) > 1.0}
+    good = {k: v["ic"] for k, v in metrics.items() if k not in ("Ensemble", "Nested ensemble") and v["ic"] and v["ic"] > 0 and (v["ic_t"] or 0) > 1.0}
     if len(good) < 2:
-        top = sorted(metrics.items(), key=lambda kv: kv[1]["ic"] or -1, reverse=True)[:3]
+        top = sorted([kv for kv in metrics.items() if kv[0] not in ("Ensemble", "Nested ensemble")], key=lambda kv: kv[1]["ic"] or -1, reverse=True)[:3]
         good = {k: max(v["ic"] or 0, 1e-4) for k, v in top}
     s = sum(good.values())
     return {k: v / s for k, v in good.items()}
@@ -185,25 +221,27 @@ def calibration(O, col="ens", bins=10):
              "avg_excess": float(x["excess"].mean()), "n": int(len(x))} for b, x in g]
 
 
-def train_final(P, weights, latest_X, log=print, max_train=120000):
+def train_final(P, weights, latest_X, log=print, max_train=120000, feats=None):
     """Fit selected models on all labelled data and score today's cross-section."""
+    feats = feats or FEATURES
     zoo = model_zoo()
     lab = P.dropna(subset=["fwd"])
     if len(lab) > max_train:
         lab = lab.iloc[-max_train:]
-    X, yr, yc = lab[FEATURES].values, lab["y_rank"].values, lab["y_cls"].values
+    X, yr, yc = lab[feats].values, lab["y_rank"].values, lab["y_cls"].values
+    gtr = lab.groupby("date", sort=False).size().values
     preds, importance, ridge_coef = {}, {}, None
     for name, (kind, fac, _, _) in zoo.items():
         try:
-            m, p = _fit_predict(kind, fac, X, yr, yc, latest_X[FEATURES].values)
+            m, p = _fit_predict(kind, fac, X, yr, yc, latest_X[feats].values, gtr)
         except Exception as e:
             log("final fit failed", name, e)
             continue
         preds[name] = pd.Series(p, index=latest_X.index).rank(pct=True)
         if name == "Ridge":
-            ridge_coef = dict(zip(FEATURES, m[-1].coef_))
+            ridge_coef = dict(zip(feats, m[-1].coef_))
         if name == "Random forest":
-            importance = dict(zip(FEATURES, m.feature_importances_))
+            importance = dict(zip(feats, m.feature_importances_))
     ens = sum(preds[k] * w for k, w in weights.items() if k in preds)
     ens = ens.rank(pct=True)
     return ens, preds, importance, ridge_coef
