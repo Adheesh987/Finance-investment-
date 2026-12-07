@@ -88,7 +88,7 @@ jobs:
           sed -i "s/<html lang=\"en\">/<html lang=\"en\" data-v=\"$V\">/" site/index.html
           echo "$V" > site/version.txt
           CFG='${{ secrets.ID_CFG }}'   # account settings come from a repository secret, never from the code
-          if [ -n "$CFG" ]; then sed -i "s#const BUILT = '';#const BUILT = '$CFG';#" site/config.js; fi
+          if [ -n "$CFG" ]; then sed -i "s#const BUILT = '';#const BUILT = '$CFG';#" site/config.js site/classic/config.js; fi
           grep -o 'v=[^"]*' site/index.html | head -2
       - name: Publish the site (gh-pages branch, replaced each run so the repo stays small)
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4
