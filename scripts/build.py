@@ -353,13 +353,17 @@ def main():
     cal = rep.get("calibration", [])
 
     # deep per-stock history (up to 20 years): own track record, falls, seasonality, set-ups, valuation vs its past
-    hist, sens = {}, []
+    hist, sens, regimes = {}, [], []
     if not OFFLINE and not os.environ.get("NO_LONG_HIST"):
         try:
             idx_syms = [v[0] for v in REGIONS.values()]
             hl = sorted(t for t in deep if t in close.columns and not (uni.get(t, {}).get("etf") or uni.get(t, {}).get("fund")))
             mac = ["^TNX", "CL=F", "DX-Y.NYB", "^GSPC"] + [s for s, _ in SECTORS]
             LA, LC = stockhist.long_history(hl + list(dict.fromkeys(idx_syms + mac)), CACHE, recent=close, log=log)
+            try:
+                regimes = [x for x in (macro.regime(LA, s_, n_, log=log) for s_, n_ in (("^GSPC", "S&P 500"), ("^STI", "Straits Times Index"))) if x]
+            except Exception as e:
+                log("regime failed", repr(e))
             try:
                 sens = macro.sector_sensitivity(LA, SECTORS, log=log)
             except Exception as e:
@@ -871,6 +875,7 @@ def main():
         try:
             M = macro.fetch(log=log)
             M["sector_sensitivity"] = sens
+            M["regimes"] = regimes
             jsave(os.path.join(OUT, "macro.json"), M)
         except Exception as e:
             log("macro failed", repr(e))

@@ -251,3 +251,116 @@
      <p class="xs mut">The 3-month score on each stock page also uses 13 other models and an honest nested blend; see <a href="#help=j-ab">the engine tests</a>. ARIMA-style models were not added for returns: daily stock returns have almost no linear autocorrelation, so they forecast close to zero. GARCH is used where it does work, for volatility: see the price bands on each stock page.</p>`;
   };
 })();
+
+// ================================================================ OPPORTUNITY SCANNER, JOURNAL, ALERTS, CALENDAR
+(() => {
+  const G = window.IDK, {$, $$, esc, px, pc, cls, D, store, ROUTES, main, toast, REG} = G;
+  const F = {   // field: [label, unit, how to show]
+    sc: ['Overall score', '/100'], fv: ['Value score', '/100'], fq: ['Quality score', '/100'], fg: ['Growth score', '/100'], fs: ['Piotroski F-score', '/9'],
+    pe: ['P/E', '×'], fpe: ['Forward P/E', '×'], pb: ['Price/book', '×'], ps: ['Price/sales', '×'], evx: ['EV/EBITDA', '×'], dy: ['Dividend yield', '%'],
+    m1: ['1-month return', '%'], m3: ['3-month return', '%'], y1: ['1-year return', '%'], rsi: ['RSI (14)', ''], vr: ['Volume vs normal', '×'],
+    vol: ['Volatility', '%'], beta: ['Beta', ''], em: ['Earnings momentum', '/100'], an: ['Analyst view', '/100'], ns: ['News tone', '/100'],
+    p60: ['Model chance to beat (3M)', ''], up: ['Analyst upside', '%'], short: ['Short interest', '%'], mcb: ['Market cap (US$ bn)', 'bn'],
+  };
+  const val = (r, k) => k === 'mcb' ? (r.mc != null ? r.mc / 1e9 / (G.fx(r.ccy) || 1) : null) : k === 'p60' ? (r.p60 != null ? r.p60 * 100 : null) : r[k];
+  const PRE = {
+    value: {n: 'Value investing', d: 'Cheap on earnings and book value, still paying out.', c: [['pe', '>=', 0.1], ['pe', '<=', 15], ['pb', '<=', 2], ['fq', '>=', 40]], sort: 'fv'},
+    growth: {n: 'Growth investing', d: 'Fast-growing sales and earnings, with the price confirming.', c: [['fg', '>=', 70], ['y1', '>=', 0]], sort: 'fg'},
+    dividend: {n: 'Dividend investing', d: 'High yield from financially healthy companies with calmer prices.', c: [['dy', '>=', 4], ['dy', '<=', 12], ['fs', '>=', 5], ['vol', '<=', 35]], sort: 'dy'},
+    momentum: {n: 'Momentum investing', d: 'Strong 1-year and 3-month returns, above the 200-day average, not yet overheated.', c: [['y1', '>=', 20], ['m3', '>=', 0], ['rsi', '<=', 78]], sort: 'y1', above200: true},
+    quality: {n: 'Quality investing', d: 'Profitable, financially strong companies with steadier prices.', c: [['fq', '>=', 75], ['fs', '>=', 7], ['beta', '<=', 1.3]], sort: 'fq'},
+    contrarian: {n: 'Contrarian investing', d: 'Decent companies that have been sold hard and look oversold.', c: [['y1', '<=', -20], ['rsi', '<=', 40], ['fq', '>=', 50]], sort: 'fq'},
+    volume: {n: 'Unusual trading volume', d: 'Trading at least twice its normal volume today.', c: [['vr', '>=', 2], ['mcb', '>=', 0.3]], sort: 'vr'},
+    reversal: {n: 'Possible trend reversals', d: 'Back above the 50-day average while still below the 200-day one, with improving momentum.', c: [['m1', '>=', 0], ['rsi', '>=', 45], ['rsi', '<=', 65]], sort: 'm1', rev: true},
+    lowdebt: {n: 'Strong and cheap', d: 'High quality and value scores together.', c: [['fq', '>=', 65], ['fv', '>=', 65]], sort: 'sc'},
+  };
+  const okRow = (r, s) => r.cls === 'Stock' && (s.reg === 'All' || r.r === s.reg) && (!s.above200 || (r.px > r.s200)) && (!s.rev || (r.px > r.s50 && r.s50 < r.s200)) &&
+    s.c.every(([k, op, v]) => { const x = val(r, k); return x != null && (op === '>=' ? x >= v : x <= v); });
+  const show = (k, x) => x == null ? '–' : F[k][1] === '%' ? x.toFixed(1) + '%' : F[k][1] === 'bn' ? x.toFixed(1) + 'bn' : (+x).toFixed(F[k][1] === '×' || k === 'beta' ? 1 : 0);
+  ROUTES.scan = arg => {
+    const saved = store.get('id_scans', []) || [];
+    let s = JSON.parse(JSON.stringify(arg && PRE[arg] ? {...PRE[arg], key: arg} : arg && saved.find(x => x.id === arg) || {...PRE.value, key: 'value'}));
+    s.reg = s.reg || 'All';
+    const render = () => {
+      const sg = ['pe', 'fpe', 'pb', 'ps', 'evx', 'vol', 'beta', 'short', 'rsi'].includes(s.sort) ? -1 : 1, R = D.scr.filter(r => okRow(r, s)).sort((a, b) => { const x = val(a, s.sort), y = val(b, s.sort); return x == null ? 1 : y == null ? -1 : sg * (y - x); });
+      main.innerHTML = `<h1>Opportunity scanner</h1><p class="sm mut">Pick a strategy or build your own rules. Every result lists exactly which rules it meets. A match is a starting point for research, not a buy signal.</p>
+       <div class="chips">${Object.entries(PRE).map(([k, p]) => `<a href="#scan=${k}"><button aria-pressed="${s.key === k}">${esc(p.n)}</button></a>`).join('')}${saved.map(x => `<a href="#scan=${esc(x.id)}"><button aria-pressed="${s.id === x.id}">★ ${esc(x.n)}</button></a>`).join('')}</div>
+       <section class="card" style="margin-top:10px"><p class="sm"><b>${esc(s.n)}</b>: ${esc(s.d || 'Your own rules.')}</p>
+        <div id="crit">${s.c.map(([k, op, v], i) => `<div class="row" style="gap:6px;margin:4px 0"><select data-i="${i}" data-f="k">${Object.entries(F).map(([f, [l]]) => `<option value="${f}" ${f === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><select data-i="${i}" data-f="op"><option ${op === '>=' ? 'selected' : ''}>&gt;=</option><option ${op === '<=' ? 'selected' : ''}>&lt;=</option></select><input data-i="${i}" data-f="v" type="number" step="any" value="${v}" style="width:90px"><button class="ghost xs" data-rm="${i}">✕</button></div>`).join('')}</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px"><button class="ghost" id="sadd">+ Rule</button>
+         <select id="sreg"><option value="All">All markets</option>${Object.entries(REG).map(([k, n]) => `<option value="${k}" ${s.reg === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+         <label class="sm">Sort by <select id="ssort">${Object.entries(F).map(([f, [l]]) => `<option value="${f}" ${f === s.sort ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+         <button class="ghost" id="ssave">Save as…</button>${s.id ? '<button class="ghost" id="sdel">Delete saved</button>' : ''}<button class="ghost" id="scsv">Export CSV</button></div></section>
+       <section class="card" style="margin-top:10px"><h2>${R.length} matches</h2>${R.length ? `<div class="scroll"><table class="sm"><thead><tr><th>Stock</th><th>Market</th><th class="n">Score</th><th>Verdict</th><th>Why it matches</th></tr></thead><tbody>
+        ${R.slice(0, 150).map(r => `<tr><td><a href="#s=${encodeURIComponent(r.t)}">${esc(r.t)}</a><div class="xs mut">${esc(r.n)}</div></td><td>${esc(r.r)}</td><td class="n">${r.sc ?? '–'}</td><td>${esc(r.rt || '')}</td><td class="xs">${s.c.map(([k, op]) => `${esc(F[k][0])} ${show(k, val(r, k))}`).join(' · ')}${s.above200 ? ' · above 200-day avg' : ''}${s.rev ? ' · above 50-day, below 200-day' : ''}</td></tr>`).join('')}</tbody></table></div>${R.length > 150 ? '<p class="xs mut">Showing the first 150.</p>' : ''}` : '<p class="mut">No stock meets every rule right now. That is a valid answer: loosen a rule or try another market.</p>'}</section>`;
+      $('#crit').onchange = e => { const i = +e.target.dataset.i, f = e.target.dataset.f; if (isNaN(i)) return; const c = s.c[i]; if (f === 'k') c[0] = e.target.value; if (f === 'op') c[1] = e.target.value; if (f === 'v') c[2] = +e.target.value; s.key = null; render(); };
+      $('#crit').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { s.c.splice(+b.dataset.rm, 1); s.key = null; render(); } };
+      $('#sadd').onclick = () => { s.c.push(['sc', '>=', 60]); s.key = null; render(); };
+      $('#sreg').onchange = e => { s.reg = e.target.value; render(); }; $('#ssort').onchange = e => { s.sort = e.target.value; render(); };
+      $('#ssave').onclick = () => { const n = prompt('Name this scan', s.id ? s.n : 'My scan'); if (!n) return; const L = (store.get('id_scans', []) || []).filter(x => x.id !== s.id);
+        s.id = s.id || Math.random().toString(36).slice(2, 9); s.n = n.slice(0, 40); L.push({id: s.id, n: s.n, d: s.d, c: s.c, sort: s.sort, reg: s.reg, above200: s.above200, rev: s.rev}); store.set('id_scans', L.slice(-20)); toast('Scan saved'); location.hash = 'scan=' + s.id; };
+      if ($('#sdel')) $('#sdel').onclick = () => { store.set('id_scans', (store.get('id_scans', []) || []).filter(x => x.id !== s.id)); location.hash = 'scan'; };
+      $('#scsv').onclick = () => { const cols = ['t', 'n', 'r', 'sc', 'rt', ...new Set(s.c.map(c => c[0]))]; const rows = [cols, ...R.map(r => cols.map(k => k in F ? val(r, k) ?? '' : `"${String(r[k] ?? '').replace(/"/g, "'")}"`))];
+        const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(x => x.join(',')).join('\n')], {type: 'text/csv'})); a.download = 'scan.csv'; a.click(); };
+    };
+    render();
+  };
+
+  // ---- research journal and thesis tracker
+  ROUTES.journal = () => {
+    const J = store.get('id_journal', []) || [];
+    const today = new Date().toISOString().slice(0, 10);
+    main.innerHTML = `<h1>Research journal</h1><p class="sm mut">Write down why you are interested in a stock, what would prove you right or wrong, and when to check again. The site tracks the price since your entry. ${window.ACCT?.stage === 'in' ? 'Saved to your account.' : 'Saved on this device; sign in to keep it in your account.'}</p>
+     <section class="card"><h2>New entry</h2><div class="grid g2e"><input id="jt" list="jlist" placeholder="Ticker"><datalist id="jlist">${D.scr.slice(0, 3000).map(r => `<option value="${esc(r.t)}">${esc(r.n)}</option>`).join('')}</datalist>
+      <label class="sm">Review on <input id="jr" type="date"></label></div>
+      <textarea id="jth" rows="3" placeholder="My thesis: why this could do well (or badly)" style="width:100%;margin-top:6px"></textarea>
+      <div class="grid g2e"><input id="jok" placeholder="I'm right if… (e.g. margins recover above 20%)"><input id="jno" placeholder="I'm wrong if… (e.g. price closes below 50)"></div>
+      <button class="pri" id="jadd" style="margin-top:6px">Save entry</button></section>
+     ${J.length ? J.slice().reverse().map(x => { const r = G.BY[x.t] || {}, ch = r.px && x.px ? (r.px / x.px - 1) * 100 : null, due = x.review && x.review <= today && x.status === 'Open';
+      return `<section class="card" style="margin-top:10px"><div class="row between"><span><a href="#s=${encodeURIComponent(x.t)}"><b>${esc(x.t)}</b></a> <span class="xs mut">${esc(r.n || '')} · written ${esc(x.date)} at ${px(x.px, r.ccy)}</span></span>
+        <span>${ch != null ? `<b class="${cls(ch)}">${pc(ch)}</b> since` : ''} ${due ? '<span class="tag" style="background:var(--dn);color:#fff">review due</span>' : x.review ? `<span class="xs mut">review ${esc(x.review)}</span>` : ''}</span></div>
+        <p class="sm">${esc(x.thesis)}</p>${x.ok ? `<p class="xs"><b class="up">Right if:</b> ${esc(x.ok)}</p>` : ''}${x.no ? `<p class="xs"><b class="dn">Wrong if:</b> ${esc(x.no)}</p>` : ''}
+        <p class="xs mut">Site verdict then: ${esc(x.rt || '–')} (${x.sc ?? '–'}) · now: ${esc(r.rt || '–')} (${r.sc ?? '–'})</p>
+        <div class="row" style="gap:6px"><select data-st="${esc(x.id)}">${['Open', 'Right', 'Wrong', 'Closed'].map(o => `<option ${o === x.status ? 'selected' : ''}>${o}</option>`).join('')}</select><button class="ghost xs" data-jdel="${esc(x.id)}">Delete</button></div></section>`; }).join('') : '<section class="card" style="margin-top:10px"><p class="mut">No entries yet.</p></section>'}`;
+    $('#jadd').onclick = () => { const t = $('#jt').value.trim().toUpperCase(), r = G.BY[t]; if (!r) return toast('Pick a ticker from the list'); const th = $('#jth').value.trim(); if (!th) return toast('Write your thesis');
+      store.set('id_journal', [...J, {id: Math.random().toString(36).slice(2, 9), t, date: today, px: r.px, rt: r.rt, sc: r.sc, thesis: th.slice(0, 2000), ok: $('#jok').value.slice(0, 300), no: $('#jno').value.slice(0, 300), review: $('#jr').value, status: 'Open'}].slice(-300)); ROUTES.journal(); };
+    $$('[data-st]').forEach(s => s.onchange = () => { store.set('id_journal', J.map(x => x.id === s.dataset.st ? {...x, status: s.value} : x)); });
+    $$('[data-jdel]').forEach(b => b.onclick = () => { if (confirm('Delete this entry?')) { store.set('id_journal', J.filter(x => x.id !== b.dataset.jdel)); ROUTES.journal(); } });
+  };
+
+  // ---- price and verdict alerts (checked whenever the site has fresh prices)
+  const checkAlerts = () => {
+    const A = store.get('id_alerts', []) || []; let changed = false;
+    A.forEach(a => { if (a.fired) return; const r = G.BY[a.t]; if (!r) return;
+      const hit = a.type === 'above' ? r.px >= a.v : a.type === 'below' ? r.px <= a.v : a.type === 'rating' ? r.rt !== a.v : false;
+      if (hit) { a.fired = new Date().toISOString().slice(0, 16).replace('T', ' '); a.seen = a.type === 'rating' ? r.rt : r.px; changed = true;
+        toast(a.type === 'rating' ? `${a.t} verdict changed: ${a.v} → ${r.rt}` : `${a.t} is ${a.type} ${a.v} (now ${r.px})`); } });
+    if (changed) store.set('id_alerts', A);
+  };
+  G.checkAlerts = checkAlerts; setInterval(checkAlerts, 60000); setTimeout(checkAlerts, 5000);
+  ROUTES.alerts = () => {
+    const A = store.get('id_alerts', []) || [];
+    main.innerHTML = `<h1>Alerts</h1><p class="sm mut">Checked while the site is open (prices refresh every 15 seconds in market hours, verdicts twice a day). There are no emails or phone notifications yet.</p>
+     <section class="card"><div class="row" style="gap:6px;flex-wrap:wrap"><input id="at" list="alist" placeholder="Ticker" style="width:140px"><datalist id="alist">${D.scr.slice(0, 3000).map(r => `<option value="${esc(r.t)}">${esc(r.n)}</option>`).join('')}</datalist>
+      <select id="aty"><option value="above">Price rises to</option><option value="below">Price falls to</option><option value="rating">Verdict changes</option></select><input id="av" type="number" step="any" placeholder="Price" style="width:110px"><button class="pri" id="aadd">Add alert</button></div></section>
+     <section class="card" style="margin-top:10px">${A.length ? `<table class="sm"><thead><tr><th>Stock</th><th>Alert</th><th class="n">Now</th><th>Status</th><th></th></tr></thead><tbody>${A.map((a, i) => { const r = G.BY[a.t] || {}; return `<tr><td><a href="#s=${encodeURIComponent(a.t)}">${esc(a.t)}</a></td><td>${a.type === 'rating' ? `verdict changes from ${esc(a.v)}` : `price ${a.type} ${px(a.v, r.ccy)}`}</td><td class="n">${a.type === 'rating' ? esc(r.rt || '–') : px(r.px, r.ccy)}</td><td>${a.fired ? `<b class="up">Triggered</b> <span class="xs mut">${esc(a.fired)}</span>` : 'Waiting'}</td><td><button class="ghost xs" data-adel="${i}">Delete</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="mut">No alerts yet.</p>'}</section>`;
+    $('#aty').onchange = e => $('#av').hidden = e.target.value === 'rating';
+    $('#aadd').onclick = () => { const t = $('#at').value.trim().toUpperCase(), r = G.BY[t], ty = $('#aty').value, v = ty === 'rating' ? r?.rt : +$('#av').value;
+      if (!r) return toast('Pick a ticker from the list'); if (ty !== 'rating' && !(v > 0)) return toast('Enter a price');
+      store.set('id_alerts', [...A, {t, type: ty, v, created: new Date().toISOString().slice(0, 10)}].slice(-100)); ROUTES.alerts(); };
+    $$('[data-adel]').forEach(b => b.onclick = () => { A.splice(+b.dataset.adel, 1); store.set('id_alerts', A); ROUTES.alerts(); });
+  };
+
+  // ---- earnings calendar (next 3 weeks) and the latest economic releases
+  ROUTES.calendar = async () => {
+    const mine = new Set([...(store.get('id_watch', []) || []), ...((store.get('id_hold', {}) || {}).tx || []).map(x => x.t)]);
+    const E = D.scr.filter(r => r.ed).sort((a, b) => a.ed.localeCompare(b.ed) || (b.mc || 0) - (a.mc || 0));
+    const by = {}; E.forEach(r => (by[r.ed] = by[r.ed] || []).push(r));
+    let M = null; try { M = await fetch('data/macro.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null); } catch {}
+    main.innerHTML = `<h1>Calendar</h1>
+     <section class="card"><h2>Earnings in the next 3 weeks</h2><p class="sm mut" style="margin-top:-4px">Dates from Yahoo Finance; companies sometimes move them. ★ = on your watchlist or in your portfolio. ${E.length} companies.</p>
+      ${Object.entries(by).map(([dte, L]) => `<h3>${esc(new Date(dte + 'T00:00').toDateString())}</h3><div class="chips">${L.slice(0, 40).map(r => `<a href="#s=${encodeURIComponent(r.t)}"><button${mine.has(r.t) ? ' aria-pressed="true"' : ''}>${mine.has(r.t) ? '★ ' : ''}${esc(r.t)} <span class="xs mut">${esc((r.n || '').slice(0, 22))}</span></button></a>`).join('')}${L.length > 40 ? `<span class="xs mut">+${L.length - 40} more</span>` : ''}</div>`).join('') || '<p class="mut">No dates in the next 3 weeks.</p>'}</section>
+     ${M ? `<section class="card" style="margin-top:12px"><h2>Latest economic releases</h2><div class="scroll"><table class="sm"><thead><tr><th>Indicator</th><th class="n">Latest</th><th>Period</th><th>Source</th></tr></thead><tbody>${(M.series || []).slice().sort((a, b) => b.date.localeCompare(a.date)).map(s => `<tr><td>${esc(s.region)} ${esc(s.name)}</td><td class="n">${s.last}${s.unit.startsWith('%') ? '%' : ''}</td><td>${esc(s.date.slice(0, 7))}</td><td><a href="${G.url ? G.url(s.url) : '#'}" target="_blank" rel="noopener">${esc(s.source)}</a></td></tr>`).join('')}</tbody></table></div>
+      <p class="xs mut">Upcoming release dates are not included yet: the free official sources publish their schedules in formats the site cannot read reliably, so none are guessed.</p></section>` : ''}`;
+  };
+})();

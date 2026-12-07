@@ -193,3 +193,47 @@ def sector_sensitivity(close, sectors, log=print):
                     "usd": round(float(b[3]) * 5, 2), "usd_t": round(float(t[3]), 1)})
     log("sector sensitivity for", len(out), "sectors")
     return out
+
+
+def regime(close, sym, name, vix=None, log=print):
+    """Market regime for one index: a 3-state Gaussian mixture on daily return and 21-day volatility over up to 20 years
+    (calm / normal / stressed), combined with trend (price vs 200-day average and its slope) into a plain label."""
+    from sklearn.mixture import GaussianMixture
+    s = close[sym].dropna() if sym in close.columns else None
+    if s is None or len(s) < 1000:
+        return None
+    r = s.pct_change(fill_method=None)
+    v = r.rolling(21).std() * np.sqrt(252)
+    X = pd.concat([r.rolling(5).mean() * 252, v], axis=1).dropna()
+    gm = GaussianMixture(3, covariance_type="full", random_state=7, n_init=3).fit(X.values)
+    lab = gm.predict(X.values)
+    order = np.argsort(gm.means_[:, 1])                      # sort states by volatility
+    names = {order[0]: "Calm", order[1]: "Normal", order[2]: "Stressed"}
+    st = pd.Series([names[k] for k in lab], index=X.index)
+    probs = gm.predict_proba(X.values[-1:])[0]
+    sma200 = s.rolling(200).mean()
+    slope = sma200.iloc[-1] / sma200.iloc[-21] - 1
+    above = s.iloc[-1] / sma200.iloc[-1] - 1
+    trend = ("Strong uptrend" if above > .05 and slope > .01 else "Uptrend" if above > 0 and slope > 0 else
+             "Strong downtrend" if above < -.05 and slope < -.01 else "Downtrend" if above < 0 and slope < 0 else "Sideways")
+    vol_now = float(v.iloc[-1])
+    vol_pct = float((v.dropna() < vol_now).mean())
+    nxt = []   # what followed each regime historically: average 3-month index return and share positive
+    fwd = s.shift(-63) / s - 1
+    for nm in ("Calm", "Normal", "Stressed"):
+        f = fwd[st[st == nm].index].dropna()
+        if len(f) > 50:
+            nxt.append({"state": nm, "days": int((st == nm).sum()), "avg_3m": round(float(f.mean()), 4), "pos_3m": round(float((f > 0).mean()), 3)})
+    hist = st.iloc[-260:]
+    runs = []
+    for d, x in hist.items():
+        if not runs or runs[-1]["s"] != x:
+            runs.append({"s": x, "from": str(d.date())})
+    out = {"sym": sym, "name": name, "date": str(s.index[-1].date()), "state": st.iloc[-1],
+           "prob": {names[i]: round(float(p), 3) for i, p in enumerate(probs)}, "trend": trend,
+           "above_200d": round(float(above), 4), "sma200_slope_1m": round(float(slope), 4),
+           "vol": round(vol_now, 4), "vol_pctile": round(vol_pct, 3), "vix": vix, "since": runs[-1]["from"], "changes_1y": runs[-6:],
+           "history": nxt, "years": round(len(X) / 252, 1),
+           "label": f"{trend}, {('high' if vol_pct > .8 else 'low' if vol_pct < .3 else 'normal')} volatility"}
+    log("regime", sym, out["label"], out["state"])
+    return out
