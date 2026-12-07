@@ -1010,7 +1010,7 @@ ROUTES.s = async t => {
     <div>${Charts.gauge(d.sc, VC[d.rt])}</div>
     <div><div class="row">${pill(d.rt, true)}<span class="tag" style="font-size:13px">Risk: <b class="${rc}">${risk}</b></span><span class="tag" style="font-size:13px">${fit ? 'Fits your preferences' : 'Outside your preferences'}</span></div>
      <p style="margin:8px 0 0;font-size:15px">${C.head}</p></div>
-    <div class="act row" style="justify-content:flex-end"><button class="buy" data-ticket="${esc(t)}" data-side="BUY">Buy</button>${SIM.pos[t] ? `<button class="sell" data-ticket="${esc(t)}" data-side="SELL">Sell</button>` : ''}<a href="#compare=${encodeURIComponent([t, bestPeer?.t].filter(Boolean).join(','))}"><button class="ghost">Compare</button></a><button class="ghost" id="watch">${inW ? '★ Watching' : '☆ Watch'}</button><button class="ghost" id="avoidb">${AV().t.includes(t) ? 'Avoided' : 'Avoid'}</button></div>
+    <div class="act row" style="justify-content:flex-end"><button class="buy" data-ticket="${esc(t)}" data-side="BUY">Buy</button>${SIM.pos[t] ? `<button class="sell" data-ticket="${esc(t)}" data-side="SELL">Sell</button>` : ''}<a href="#compare=${encodeURIComponent([t, bestPeer?.t].filter(Boolean).join(','))}"><button class="ghost">Compare</button></a><button class="ghost" id="watch">${inW ? '★ Watching' : '☆ Watch'}</button><button class="ghost" id="avoidb">${AV().t.includes(t) ? 'Avoided' : 'Avoid'}</button><a href="#bt=${encodeURIComponent(t)}"><button class="ghost">Backtest</button></a></div>
    </div>
    ${(() => { const agree = d.rt.includes('Sell') ? votes.length - bullish : bullish; const conf = agree >= 9 ? 'High' : agree >= 6 ? 'Medium' : 'Low';
      const exp = C.exp;
@@ -1913,7 +1913,7 @@ function megaMenu() {
       ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]]],
     '#news': [['News', [['#news', 'Top stories'], ['#home=news', "Today's key headlines"]]],
       ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
-    '#sim': [['Simulator', [['#sim', 'My portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],
+    '#sim': [['Simulator', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]], ['My money', [['#pf', 'My real portfolio and risk'], ['#bt', 'Strategy backtester']]],
       ['Set up', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#home=ideas', 'Ideas to practise with']]],
       ['Learn', [['#help@j-g9', 'Simulator terms'], ['#help@j-g8', 'Options terms'], ['#help@j-g5', 'Risk terms']]]],
     '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
@@ -1938,6 +1938,6 @@ function megaMenu() {
   window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
 }
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {$, $$, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();

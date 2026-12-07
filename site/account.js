@@ -5,7 +5,7 @@
 (() => {
   const {store, ROUTES, esc, pill, toast} = window.IDK, route = window.IDK.route;
   const CFG = window.ID_CONFIG || {}, ON = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
-  const KEYS = {id_watch: 'watch', id_profile: 'profile', id_cmp: 'compare'};
+  const KEYS = {id_watch: 'watch', id_profile: 'profile', id_cmp: 'compare', id_hold: 'holdings', id_journal: 'journal', id_alerts: 'alerts', id_scans: 'scans'};
   const SIMK = ['id_sim', 'id_sim_me'];   // both simulator accounts travel together in the 'sim' column
   const btn = document.getElementById('acct'), gateEl = document.getElementById('gate');
   const sb = ON ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {auth: {persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce'}}) : null;
