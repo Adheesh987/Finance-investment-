@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from config import MACRO, SECTORS, REGIONS, FX, ETF_CAT, THEMES
 import fetch, history, model, patterns, fscore, news, brief, sentiment, evidence
 from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS, ENGINE, FUND_FEATS, GROUP_FEATS
-import fundfeat, stockhist
+import fundfeat, stockhist, macro
 from fetch import log, jload, jsave, clean, CACHE, region_of
 
 OUT = os.environ.get("OUT_DIR", "site/data")
@@ -330,12 +330,17 @@ def main():
     cal = rep.get("calibration", [])
 
     # deep per-stock history (up to 20 years): own track record, falls, seasonality, set-ups, valuation vs its past
-    hist = {}
+    hist, sens = {}, []
     if not OFFLINE and not os.environ.get("NO_LONG_HIST"):
         try:
             idx_syms = [v[0] for v in REGIONS.values()]
             hl = sorted(t for t in deep if t in close.columns and not (uni.get(t, {}).get("etf") or uni.get(t, {}).get("fund")))
-            LA, LC = stockhist.long_history(hl + idx_syms, CACHE, recent=close, log=log)
+            mac = ["^TNX", "CL=F", "DX-Y.NYB", "^GSPC"] + [s for s, _ in SECTORS]
+            LA, LC = stockhist.long_history(hl + list(dict.fromkeys(idx_syms + mac)), CACHE, recent=close, log=log)
+            try:
+                sens = macro.sector_sensitivity(LA, SECTORS, log=log)
+            except Exception as e:
+                log("sector sensitivity failed", repr(e))
             for t in hl:
                 if t in LA.columns:
                     try:
@@ -824,6 +829,13 @@ def main():
     now = datetime.now(timezone.utc)
     jsave(os.path.join(OUT, "screener.json"), {"asof": str(close.index[-1].date()), "rows": scr})
     jsave(os.path.join(OUT, "markets.json"), {"board": board, "sectors": sectors_out, "fx": fx})
+    if not OFFLINE:
+        try:
+            M = macro.fetch(log=log)
+            M["sector_sensitivity"] = sens
+            jsave(os.path.join(OUT, "macro.json"), M)
+        except Exception as e:
+            log("macro failed", repr(e))
     try:
         rated = {r["t"]: (r["n"], r["rt"]) for r in scr}
         bigs = set(scr_df.sort_values("mc", ascending=False).groupby("r").head(60)["t"]) if "mc" in scr_df else set()
