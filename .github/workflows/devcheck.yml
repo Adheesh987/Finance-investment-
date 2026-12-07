@@ -9,6 +9,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Probe sources
+        shell: bash {0}
         run: |
           for u in \
             "https://fred.stlouisfed.org/graph/fredgraph.csv?id=UNRATE" \
