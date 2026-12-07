@@ -14,7 +14,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
 import history, model
-from features import build_raw, panel, FEATURES, NEW_PRICE, NEW_GROUP, FUND_FEATS, MARKET_FEATS, LABELS
+from features import build_raw, panel, FEATURES, NEW_PRICE, NEW_GROUP, FUND_FEATS, FUND_EXTRA, MARKET_FEATS, LABELS
 import fundfeat
 
 OUT = os.environ.get("OUT", "research_out")
@@ -103,7 +103,7 @@ def main():
     base = list(FEATURES)
     plus = [k for k in FEATURES if k not in MARKET_FEATS] + NEW_PRICE + (NEW_GROUP if groups else [])
     full = plus + (FUND_FEATS if have_fund else [])
-    allf = list(dict.fromkeys(base + full))
+    allf = list(dict.fromkeys(base + full + (FUND_EXTRA if have_fund else [])))
     P = panel(F, close, dates, horizon=63, member=member, groups=groups, feats=allf)
     log("panel", P.shape)
 
@@ -117,7 +117,8 @@ def main():
     grp = NEW_GROUP if groups else []
     variants = {"A baseline": base, "B +price": plus, "C +fundamentals": full,
                 "D baseline+fund": base + fund, "E baseline+fund+price": base + NEW_PRICE + grp + fund,
-                "F baseline+fund+industry": base + grp + fund}
+                "F baseline+fund+industry": base + grp + fund,
+                "G baseline+all fundamentals": base + fund + (FUND_EXTRA if have_fund else [])}
     want = os.environ.get("VARIANTS")
     if want:
         variants = {k: v for k, v in variants.items() if k[0] in want}
@@ -139,7 +140,82 @@ def main():
         log("RESULT", name, json.dumps({k: {kk: x.get(kk) for kk in ("ic", "ic_t", "ic_hit", "spread_ann", "ls_sharpe", "net_ann", "net_sharpe", "turnover")}
                                         for k, x in res.items() if not k.startswith("_")}, default=str))
         log("YEARLY", name, res["_yearly_ic"])
+    if "S" in (os.environ.get("VARIANTS") or "S"):
+        try:
+            singapore(P, base, report)
+        except Exception as e:
+            log("Singapore test failed:", repr(e))
+        json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1, default=str)
     log("done")
+
+
+def singapore(P_us, feats, report):
+    """Does the engine work on SGX? Prices for today's ~250 most-traded Singapore stocks since 2008 (Yahoo).
+    Caveat: only companies still listed today, so results flatter a little (survivorship bias).
+    Two tests: (1) the live setup, a model trained on US history then applied to Singapore;
+               (2) a model trained on Singapore's own history."""
+    import yfinance as yf
+    rows = requests_json("https://raw.githubusercontent.com/Adheesh987/Finance-investment-/gh-pages/data/screener.json")["rows"]
+    sg = sorted([r for r in rows if r.get("r") == "SG" and r.get("cls") == "Stock" and r.get("dv")], key=lambda r: -r["dv"])[:250]
+    tick = [r["t"] for r in sg]
+    log("Singapore: downloading", len(tick), "stocks")
+    d = yf.download(tick + ["^STI"], start="2007-01-01", auto_adjust=True, progress=False, threads=True, group_by="column")
+    close, volu, hi, lo = d["Close"], d["Volume"], d["High"], d["Low"]
+    mkt = close["^STI"].dropna()
+    ts = [t for t in tick if t in close.columns and close[t].notna().sum() > 500]
+    c = close.loc[mkt.index, ts].ffill(limit=3)
+    F = build_raw(c.astype("float32"), volu.loc[mkt.index, ts].astype("float32"), mkt, hi.loc[mkt.index, ts].astype("float32"), lo.loc[mkt.index, ts].astype("float32"))
+    dates = c.index[260::5]
+    dates = dates[dates >= "2009-01-01"]
+    S = panel(F, c, dates, horizon=63, feats=feats)
+    S = S[S.groupby("date")["ticker"].transform("count") >= 30]
+    log("Singapore panel", S.shape, S["ticker"].nunique(), "stocks")
+    out = {"stocks": int(S["ticker"].nunique()), "rows": int(len(S))}
+    # (1) US-trained, yearly refits, applied to Singapore
+    lab_us = P_us.dropna(subset=["fwd"])
+    lab_sg = S.dropna(subset=["fwd"]).copy()
+    years = sorted(pd.to_datetime(lab_sg["date"]).dt.year.unique())[2:]
+    zoo = model.model_zoo()
+    preds = []
+    for y in years:
+        cut = pd.Timestamp(f"{y}-01-01") - pd.Timedelta(weeks=13)
+        tr = lab_us[lab_us["date"] < cut]
+        tr = tr.iloc[-80000:]
+        te = lab_sg[pd.to_datetime(lab_sg["date"]).dt.year == y].copy()
+        if len(tr) < 5000 or te.empty:
+            continue
+        for name in ("Gradient boosting", "LightGBM"):
+            kind, fac = zoo[name][0], zoo[name][1]
+            _, p = model._fit_predict(kind, fac, tr[feats].values, tr["y_rank"].values, tr["y_cls"].values, te[feats].values)
+            te["p_" + name] = p
+            te["r_" + name] = te.groupby("date")["p_" + name].rank(pct=True)
+        te["blend"] = te[["r_Gradient boosting", "r_LightGBM"]].mean(axis=1)
+        preds.append(te)
+    O = pd.concat(preds, ignore_index=True)
+    m = model.evaluate(O, "blend")
+    out["us_trained"] = {k: v for k, v in m.items() if k != "ic_series"}
+    out["us_trained"].update(turnover_net(O, "blend"))
+    ic = model._daily_ic(O, "blend")
+    out["us_trained_yearly"] = {str(y): round(float(v), 4) for y, v in ic.groupby(pd.to_datetime(ic.index).year).mean().items()}
+    log("RESULT Singapore US-trained", json.dumps({k: out["us_trained"].get(k) for k in ("ic", "ic_t", "ic_hit", "spread_ann", "ls_sharpe", "net_ann", "net_sharpe")}, default=str))
+    log("YEARLY Singapore US-trained", out["us_trained_yearly"])
+    # (2) trained on Singapore's own history
+    O2, M2 = model.walk_forward(S, test_years=10, step=52, embargo=13, max_train=60000, log=log, feats=feats, models=["Ridge", "Gradient boosting", "LightGBM"])
+    out["sg_trained"] = {k: {kk: v for kk, v in x.items() if kk != "ic_series"} for k, x in M2.items()}
+    log("RESULT Singapore SG-trained", json.dumps({k: {kk: x.get(kk) for kk in ("ic", "ic_t", "ic_hit", "spread_ann", "ls_sharpe")} for k, x in out["sg_trained"].items()}, default=str))
+    # each signal on its own, in Singapore
+    sig = signal_ic(S.dropna(subset=["fwd"]), feats)
+    out["signals"] = sig
+    for k, v in list(sig.items())[:12]:
+        log(f"SGSIGNAL {k:10s} {v['name'][:30]:30s} ic={v['ic']:+.4f} t={v['t']:+.2f}")
+    report["singapore"] = out
+
+
+def requests_json(url):
+    import requests
+    r = requests.get(url, timeout=120)
+    r.raise_for_status()
+    return r.json()
 
 
 if __name__ == "__main__":

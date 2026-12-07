@@ -16,6 +16,9 @@ NEW_PRICE = ["seas", "amihud", "resmom", "mdd252"]
 NEW_GROUP = ["imom", "srel126"]
 # the feature set the live engine trains on (chosen by the A/B test in research2.py)
 FUND_FEATS = ["gpa", "roa", "cfoa", "acc", "ag", "sg", "ep", "bm", "sp", "opm", "dgm"]
+# second round (Dec 2026): dividends, payout, ROE, leverage, liquidity, interest cover, share issuance, buybacks, EBITDA/EV
+FUND_EXTRA = ["dy", "payout", "roe", "lev", "cr", "icov", "shchg", "byy", "eev"]
+FUND_ALL = FUND_FEATS + FUND_EXTRA
 ENGINE = list(FEATURES) + FUND_FEATS   # A/B test Dec 2026: IC 0.026 -> 0.037, t 1.3 -> 2.2, net Sharpe 0.45 -> 0.64
 
 LABELS = {
@@ -62,6 +65,15 @@ LABELS = {
     "sp": ("Sales-to-price", "Revenue per share / price"),
     "opm": ("Operating margin", "Operating income / revenue"),
     "dgm": ("Gross margin change", "Change in gross margin vs the year before"),
+    "dy": ("Dividend yield", "Dividends per share / price"),
+    "payout": ("Payout ratio", "Share of profit paid out as dividends"),
+    "roe": ("Return on equity", "Net income / shareholders' equity"),
+    "lev": ("Leverage", "Liabilities as a share of total assets"),
+    "cr": ("Current ratio", "Current assets / current liabilities: can it pay its bills?"),
+    "icov": ("Interest cover", "Operating profit / interest expense"),
+    "shchg": ("Share issuance", "Yearly change in share count: issuing shares tends to precede weak returns"),
+    "byy": ("Buyback yield", "Money spent buying back shares / market value"),
+    "eev": ("EBITDA / EV", "Cash earnings / enterprise value (the inverse of EV/EBITDA)"),
 }
 
 
