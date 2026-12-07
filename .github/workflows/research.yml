@@ -6,6 +6,9 @@ on:
       test_years:
         description: "Years of out-of-sample testing"
         default: "12"
+      variants:
+        description: "Which variants (letters A-F)"
+        default: "ADEF"
 
 permissions:
   contents: read
@@ -31,6 +34,7 @@ jobs:
           CACHE: .rcache
           OUT: research_out
           TEST_YEARS: ${{ inputs.test_years }}
+          VARIANTS: ${{ inputs.variants }}
         run: python scripts/research2.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()

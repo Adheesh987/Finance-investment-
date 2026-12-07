@@ -111,9 +111,16 @@ def main():
               "models": MODELS, "cost_bp": COST_BP, "fund_coverage": have_fund, "groups": len(groups),
               "signals": signal_ic(P, allf), "variants": {}}
     json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
-    variants = {"A baseline": base, "B +price": plus}
-    if have_fund:
-        variants["C +fundamentals"] = full
+    for k, v in report["signals"].items():
+        log(f"SIGNAL {k:10s} {v['name'][:30]:30s} ic={v['ic']:+.4f} t={v['t']:+.2f} hit={v['hit']:.2f}")
+    fund = FUND_FEATS if have_fund else []
+    grp = NEW_GROUP if groups else []
+    variants = {"A baseline": base, "B +price": plus, "C +fundamentals": full,
+                "D baseline+fund": base + fund, "E baseline+fund+price": base + NEW_PRICE + grp + fund,
+                "F baseline+fund+industry": base + grp + fund}
+    want = os.environ.get("VARIANTS")
+    if want:
+        variants = {k: v for k, v in variants.items() if k[0] in want}
     for name, feats in variants.items():
         log("=== variant", name, len(feats), "features")
         O, M = model.walk_forward(P, test_years=TEST_YEARS, step=52, embargo=13, max_train=80000, log=log, feats=feats, models=MODELS)
@@ -129,6 +136,9 @@ def main():
         report["variants"][name] = res
         json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
         log(name, "nested:", res["Nested ensemble"])
+        log("RESULT", name, json.dumps({k: {kk: x.get(kk) for kk in ("ic", "ic_t", "ic_hit", "spread_ann", "ls_sharpe", "net_ann", "net_sharpe", "turnover")}
+                                        for k, x in res.items() if not k.startswith("_")}, default=str))
+        log("YEARLY", name, res["_yearly_ic"])
     log("done")
 
 
