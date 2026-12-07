@@ -484,7 +484,7 @@ def _dl(tickers, period, adjust=True):
 # ---------------------------------------------------------------- fundamentals
 INFO_KEYS = [
     "longName", "shortName", "sector", "industry", "longBusinessSummary", "country", "website", "fullTimeEmployees",
-    "currency", "marketCap", "enterpriseValue", "trailingPE", "forwardPE", "pegRatio", "priceToBook",
+    "currency", "financialCurrency", "dividendRate", "trailingAnnualDividendRate", "ebitda", "marketCap", "enterpriseValue", "trailingPE", "forwardPE", "pegRatio", "priceToBook",
     "priceToSalesTrailing12Months", "enterpriseToEbitda", "enterpriseToRevenue", "profitMargins", "grossMargins",
     "operatingMargins", "ebitdaMargins", "returnOnEquity", "returnOnAssets", "revenueGrowth", "earningsGrowth",
     "earningsQuarterlyGrowth", "debtToEquity", "currentRatio", "quickRatio", "totalCash", "totalDebt",

@@ -394,7 +394,7 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 .ptitle{font-size:22px;margin:4px 0 6px;border:0;color:var(--ink);text-transform:none;letter-spacing:0}
 
 .mgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:6px}
-.mcell{border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:.82rem}
+.mcell{border:1px solid var(--ln);border-radius:8px;padding:6px;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:.82rem}
 @media (max-width:560px){.mgrid{grid-template-columns:repeat(4,1fr)}}
 
-.econ{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.econ{border:1px solid var(--ln);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px}

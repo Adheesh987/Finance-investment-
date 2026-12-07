@@ -462,7 +462,7 @@ function lineSVG(series, {w = 260, h = 70, zero = false} = {}) {
   const xs = S.flatMap(s => s.pts.map(p => p[0])), ys = S.flatMap(s => s.pts.map(p => p[1])).concat(zero ? [0] : []);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), dy = (y1 - y0) || 1;
   const X = x => 4 + (x - x0) / ((x1 - x0) || 1) * (w - 8), Y = y => h - 4 - (y - y0) / dy * (h - 8);
-  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="chart">${zero && y0 < 0 && y1 > 0 ? `<line x1="0" x2="${w}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line)" stroke-dasharray="3 3"/>` : ''}${S.map(s => `<polyline fill="none" stroke="${s.c}" stroke-width="${s.sw || 1.6}" points="${s.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}"/>`).join('')}</svg>`;
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="chart">${zero && y0 < 0 && y1 > 0 ? `<line x1="0" x2="${w}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--ln)" stroke-dasharray="3 3"/>` : ''}${S.map(s => `<polyline fill="none" stroke="${s.c}" stroke-width="${s.sw || 1.6}" points="${s.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}"/>`).join('')}</svg>`;
 }
 let MACRO = null;
 async function mEcon() {
@@ -484,7 +484,7 @@ async function mEcon() {
   const sig = (v, t) => `<td class="n ${Math.abs(t) >= 2 ? cls(v) : 'mut'}">${v > 0 ? '+' : ''}${v.toFixed(1)}%${Math.abs(t) >= 2 ? '' : '<span class="xs"> ~</span>'}</td>`;
   el.innerHTML = `${C ? `<section class="card" style="margin-bottom:12px"><h2>US Treasury yield curve</h2><p class="sm mut" style="margin-top:-4px">Yields by maturity on ${esc(C.date)} (<b style="color:var(--br)">now</b>), 6 months ago (<b style="color:var(--mut)">grey</b>) and a year ago (<b style="color:#7aa2f7">blue</b>). When short rates sit above long rates the curve is inverted. Source: <a href="${url(C.url)}" target="_blank" rel="noopener">US Treasury</a>.</p>
     ${lineSVG([{pts: cpts('1y_ago'), c: '#7aa2f7', sw: 1.2}, {pts: cpts('6m_ago'), c: 'var(--mut)', sw: 1.2}, {pts: cpts('now'), c: 'var(--br)', sw: 2.4}], {w: 600, h: 150})}
-    <div class="row between xs mut">${(C.now || []).map(([l, v]) => `<span>${l}<br><b style="color:var(--fg)">${v ?? '–'}</b></span>`).join('')}</div></section>` : ''}
+    <div class="row between xs mut">${(C.now || []).map(([l, v]) => `<span>${l}<br><b style="color:var(--ink)">${v ?? '–'}</b></span>`).join('')}</div></section>` : ''}
    ${Object.entries(reg).map(([r, a]) => `<section class="card" style="margin-bottom:12px"><h2>${esc(r)} economy</h2><div class="grid g2e">${a.map(row).join('')}</div></section>`).join('')}
    ${(M.missing || []).length ? `<p class="xs mut">Not available this time: ${M.missing.map(m => esc(m.region + ' ' + m.name)).join(', ')}. Shown as missing rather than guessed.</p>` : ''}
    ${S.length ? `<section class="card" style="margin-bottom:12px"><h2>How US sectors react to the economy</h2><p class="sm mut" style="margin-top:-4px">Over the last ${S[0].months} months, each sector's monthly return beyond the S&amp;P 500 when the 10-year yield rose 1 point, oil rose 10% or the dollar rose 5%. Faded values marked ~ are not statistically reliable (|t| under 2). Past relationships can change.</p>
@@ -798,7 +798,7 @@ function drawSub(rows, range) {
   if (SUBP === 'roc') { S = [{v: TA.roc(rows), c: 'var(--br)'}]; lines = [0]; note = '% change over 12 days'; }
   const all = S.flatMap(s => sl(s.v)).filter(v => v != null).concat(lines); if (!all.length) { el.innerHTML = ''; return; }
   const w = 600, h = 90, lo = Math.min(...all), hi = Math.max(...all), Y = v => h - 4 - (v - lo) / ((hi - lo) || 1) * (h - 8), X = i => i / (n - 1 || 1) * w;
-  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" style="border-top:1px solid var(--line)">${lines.map(l => `<line x1="0" x2="${w}" y1="${Y(l)}" y2="${Y(l)}" stroke="var(--line)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`).join('')}
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" style="border-top:1px solid var(--ln)">${lines.map(l => `<line x1="0" x2="${w}" y1="${Y(l)}" y2="${Y(l)}" stroke="var(--ln)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`).join('')}
     ${S.map(s => s.bars ? sl(s.v).map((v, i) => v == null ? '' : `<rect x="${X(i) - .8}" width="1.6" y="${Math.min(Y(0), Y(v))}" height="${Math.abs(Y(v) - Y(0))}" fill="${v >= 0 ? 'var(--up)' : 'var(--dn)'}" opacity=".5"/>`).join('')
       : `<polyline fill="none" stroke="${s.c}" stroke-width="1.4" vector-effect="non-scaling-stroke" points="${sl(s.v).map((v, i) => v == null ? '' : X(i).toFixed(1) + ',' + Y(v).toFixed(1)).filter(Boolean).join(' ')}"/>`).join('')}</svg>
     <div class="xs mut">${esc(SUBS.find(x => x[0] === SUBP)[1])}: ${esc(note)}</div>`;
@@ -821,6 +821,58 @@ function techHTML(d) {
      <tr><td>Most traded price (1 year)</td><td class="n">${P(vp.poc)}</td></tr>
      <tr><td>Fibonacci 38.2% / 50% / 61.8% <span class="xs mut">of the 1-year ${fb.upTrend ? 'rise' : 'fall'}</span></td><td class="n">${fb.levels.filter(l => [.382, .5, .618].includes(l.f)).map(l => P(l.px)).join(' / ')}</td></tr>
     </tbody></table></div></div></div></section>`;
+}
+
+// ---- valuation models (valuation.js): ranges per method, a football-field chart, DCF sliders and a sensitivity grid
+function valHTML(d) {
+  if (!window.VAL || d.cls && d.cls !== 'Stock') return '';
+  const V = VAL.inputs(d, D);
+  if (!V.ok) return `<section class="card" id="j-vm" style="margin-top:12px"><h2>Valuation models</h2><p class="sm mut">Not available for this stock: ${esc(V.why)}</p></section>`;
+  return `<section class="card" id="j-vm" style="margin-top:12px"><h2>Valuation models <span class="tag">estimates, not facts</span></h2>
+   <p class="sm mut" style="margin-top:-4px">Six ways to estimate what a share is worth, each as a range. They often disagree, and small changes in assumptions move them a lot, so read them as a sense check against the price, not a target. Change the assumptions below; your changes are not saved.</p>
+   <div id="vmbox"></div></section>`;
+}
+function wireVal(d) {
+  const box = $('#vmbox'); if (!box) return;
+  const V = VAL.inputs(d, D), m = V.meta, p = {...V.inp};
+  const P = v => v == null ? '–' : px(v, d.ccy), pct = v => v == null ? '–' : v.toFixed(1) + '%';
+  const SL = [['g', 'Revenue growth, years 1-5', -10, 30, .5, m.cagr != null ? `history: ${m.cagr.toFixed(1)}% a year over ${m.years - 1} years` : 'no history: Yahoo growth'],
+    ['opm', 'Operating margin', -10, 70, .5, 'default: median of the last 3 years'], ['reinv', 'Net reinvestment (capex etc.) % of revenue', -10, 40, .5, 'default: set so year 0 matches its actual free cash flow'],
+    ['tax', 'Tax rate', 0, 40, .5, `default: headline ${m.reg} corporate rate`], ['wacc', 'Discount rate (WACC)', 4, 18, .1, `risk-free ${m.rf.toFixed(2)}% (${m.rfSrc}) + beta ${m.beta.toFixed(2)} × ${m.ERP}% equity premium, blended with debt`],
+    ['tg', 'Growth after year 10', 0, 4, .1, 'long-run growth; kept below the risk-free rate'], ['ke', 'Cost of equity (for dividends)', 4, 18, .1, 'risk-free + beta × equity premium']];
+  const draw = () => {
+    const R = VAL.ranges(d, D, p, m), L = R.list, price = d.px;
+    const base = L.filter(x => x.name !== 'Analyst targets').map(x => x.base), mid = VAL.med(base);
+    const lo = Math.min(price, ...L.map(x => x.lo)) * .9, hi = Math.max(price, ...L.map(x => x.hi)) * 1.05, X = v => 170 + (v - lo) / ((hi - lo) || 1) * 400;
+    const ff = L.length ? `<svg viewBox="0 0 600 ${L.length * 34 + 30}" width="100%" role="img" aria-label="valuation ranges">
+      ${L.map((x, i) => `<text x="0" y="${i * 34 + 22}" font-size="12" fill="var(--ink)">${esc(x.name)}</text><rect x="${X(x.lo)}" y="${i * 34 + 10}" width="${Math.max(2, X(x.hi) - X(x.lo))}" height="16" rx="3" fill="${x.name === 'Analyst targets' ? 'var(--mut)' : 'var(--br)'}" opacity=".45"/><line x1="${X(x.base)}" x2="${X(x.base)}" y1="${i * 34 + 8}" y2="${i * 34 + 28}" stroke="var(--ink)" stroke-width="2"/>`).join('')}
+      <line x1="${X(price)}" x2="${X(price)}" y1="2" y2="${L.length * 34 + 8}" stroke="var(--dn)" stroke-dasharray="4 3" stroke-width="1.5"/><text x="${Math.min(X(price) + 4, 520)}" y="${L.length * 34 + 22}" font-size="11" fill="var(--dn)">price ${esc(P(price))}</text></svg>` : '<p class="mut">Not enough data for any method.</p>';
+    const S = !m.fin ? VAL.scen(m, p) : null, G = !m.fin && S?.base ? VAL.grid(m, p) : null;
+    const mos = mid ? (mid / price - 1) * 100 : null;
+    box.innerHTML = `${m.convNote ? `<p class="xs mut">${esc(m.convNote)}</p>` : ''}
+     <div class="kv"><div><div class="k">Middle of the model values</div><div class="val">${P(mid)}</div></div><div><div class="k">Price now</div><div class="val">${P(price)}</div></div>
+      <div><div class="k">Model middle vs price</div><div class="val ${cls(mos)}">${mos == null ? '–' : (mos > 0 ? '+' : '') + mos.toFixed(0) + '%'}</div></div>
+      ${m.fcfLast != null ? `<div><div class="k">Free cash flow yield</div><div class="val">${(m.fcfLast / m.mcap * 100).toFixed(1)}%</div></div>` : ''}</div>
+     <p class="xs mut">How much the median model value (excluding analyst targets) sits above (+) or below (−) today's price; a positive gap is the margin of safety. ${mos != null ? mos > 25 ? 'The models point well above the price; check why the market disagrees before trusting that.' : mos < -25 ? 'The price is well above most models; the market expects more than these assumptions.' : 'The price is within the range the models give.' : ''}</p>
+     ${ff}
+     <div class="scroll"><table class="sm"><thead><tr><th>Method</th><th class="n">Low</th><th class="n">Middle</th><th class="n">High</th><th>How</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${P(x.lo)}</td><td class="n"><b>${P(x.base)}</b></td><td class="n">${P(x.hi)}</td><td class="xs mut">${esc(x.how)}</td></tr>`).join('')}</tbody></table></div>
+     ${m.fin ? '<p class="xs mut">Banks and insurers are valued on book value, earnings and dividends: free cash flow and EV/EBITDA do not mean the same thing for lenders, so those models are left out.</p>' : ''}
+     <h3 style="margin-top:12px">Assumptions</h3>
+     <div class="grid g2e">${SL.filter(([k]) => !(m.fin && ['g', 'opm', 'reinv', 'wacc'].includes(k))).map(([k, l, a, b, st, note]) => `<label class="sm" style="display:block">${esc(l)}: <b id="vv-${k}">${pct(p[k])}</b>
+       <input type="range" min="${a}" max="${b}" step="${st}" value="${p[k] ?? 0}" data-k="${k}" style="width:100%"><span class="xs mut">${esc(note)} · default ${pct(V.def[k])}</span></label>`).join('')}</div>
+     <button class="ghost" id="vreset" style="margin-top:6px">Reset to defaults</button>
+     ${S?.base ? `<h3 style="margin-top:12px">Discounted cash flow</h3>
+      <div class="kv"><div><div class="k">Bear</div><div class="val">${P(S.bear?.per)}</div></div><div><div class="k">Base</div><div class="val">${P(S.base.per)}</div></div><div><div class="k">Bull</div><div class="val">${P(S.bull?.per)}</div></div>
+       <div><div class="k">Value from beyond year 10</div><div class="val">${(S.base.tvShare * 100).toFixed(0)}%</div></div></div>
+      <p class="xs mut">Starts from revenue of ${esc(P(m.rev0))} (year to ${esc(m.periodEnd || '')}), net debt ${esc(P(m.debt - m.cash))} and ${(m.shares / 1e6).toFixed(0)}m shares. Free cash flow each year = revenue × (margin × (1 − tax) − reinvestment).</p>
+      <h3>Sensitivity: value per share by discount rate and long-run growth</h3>
+      <div class="scroll"><table class="sm"><thead><tr><th>WACC \\ growth</th>${G.T.map(t => `<th class="n">${t}%</th>`).join('')}</tr></thead><tbody>${G.W.map((w, i) => `<tr><td>${w}%</td>${G.v[i].map((v, j) => `<td class="n ${v == null ? 'mut' : v > price ? 'up' : 'dn'}"${i === 2 && j === 2 ? ' style="font-weight:700;outline:1px solid var(--br)"' : ''}>${v == null ? '–' : P(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <p class="xs mut">Green = above today's price. The middle cell is your current assumptions.</p>` : ''}
+     <p class="xs mut">Sources: company annual reports and Yahoo Finance (figures as of the last data update); peer multiples from ${R.peers.n} stocks (${esc(R.peers.basis)}); risk-free rate from ${esc(m.rfSrc)}; the ${m.ERP}% equity premium and tax rates are assumptions. Not investment advice.</p>`;
+    box.querySelectorAll('input[type=range]').forEach(el => el.oninput = e => { p[e.target.dataset.k] = +e.target.value; draw(); });
+    $('#vreset').onclick = () => { Object.assign(p, V.inp); draw(); };
+  };
+  draw();
 }
 
 function navGroups(G, pre = '') {
@@ -941,7 +993,7 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Valuation', [['vm', 'Valuation models']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
     <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y'], ['y5', '5Y'], ['max', 'Max']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
@@ -1033,6 +1085,7 @@ ROUTES.s = async t => {
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
   </div></div>
+   ${valHTML(d)}
    ${techHTML(d)}
    ${histHTML(d)}
    <section class="card" id="j-n" style="margin-top:12px"><h2>News</h2><h3 class="sm" style="margin:0 0 6px">Latest <span class="live xs"><i class="dot"></i> live</span></h3><div class="newsgrid" id="slive"><p class="xs mut">Checking for fresh headlines…</p></div><h3 class="sm" style="margin:14px 0 6px">Earlier coverage</h3><div class="newsgrid">${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>${n.summary ? `<p class="nsum" tabindex="0">${esc(n.summary)}</p>` : ''}<div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}</div>${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>`;
@@ -1086,6 +1139,7 @@ ROUTES.s = async t => {
     if (n) smaOn[n] = e.target.checked; if (k) { IND[k] = e.target.checked; store.set('id_ind', IND); }
     if (e.target.id === 'subp') { SUBP = e.target.value; store.set('id_subp', SUBP); }
     drawChart(); };
+  try { wireVal(d); } catch (e) { console.warn('valuation', e); }
   $('#avoidb').onclick = () => { const on = AV().t.includes(t); setAvoid(v => ({...v, t: on ? v.t.filter(x => x !== t) : [...v.t, t]})); $('#avoidb').textContent = on ? 'Avoid' : 'Avoided';
     toast(on ? `${t} removed from your avoid list` : `${t} won't appear in your picks or autopilot. Undo here or in My preferences.`); };
   $('#watch').onclick = () => { let W = store.get('id_watch', []); W = W.includes(t) ? W.filter(x => x !== t) : [...W, t]; store.set('id_watch', W); $('#watch').textContent = W.includes(t) ? '★ Watching' : '☆ Watch'; };
