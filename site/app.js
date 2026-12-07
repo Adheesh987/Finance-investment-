@@ -297,7 +297,7 @@ ROUTES.home = arg => {
   const best = myPicks(P.markets, 3, held);
   best.slice(0, 3 - moves.length).forEach(r => moves.push({h: `Buy ${r.n}`, t: r.t, x: `${r.rt}, score ${r.sc}/100 in ${REG[r.r]}. ${r.tags.length ? 'Fits: ' + r.tags.slice(0, 3).join(', ') + '.' : ''} 1M ${pc(r.m1)}.`, act: 'buy'}));
   const picksTabs = Object.keys(REG).filter(k => (B.picks?.[k] || []).length);
-  const TABS = [['you', 'For you'], ['move', 'Movers'], ['picks', 'Top picks'], ['news', 'News'], ['watch', 'Watch out']];
+  const TABS = [['you', 'For you'], ['ideas', 'Best ideas'], ['move', 'Movers'], ['picks', 'Screens'], ['news', 'News'], ['watch', 'Watch out']];
   const tab0 = TABS.some(t => t[0] === arg) ? arg : sessionStorage.getItem('id_htab') || 'you';
   main.innerHTML = `
   <section class="card note">
@@ -320,6 +320,7 @@ ROUTES.home = arg => {
      <p class="xs mut" id="dnote" style="margin:0 0 4px"></p><div id="dlist"></div></section>
    </div></div>
   </div>
+  <div class="hpanel" data-p="ideas" hidden><div id="ideasbox"></div></div>
   <div class="hpanel" data-p="move" hidden>
    <div class="grid g2"><div class="col">
     <section class="card"><h2>What's moving and what to do</h2>
@@ -337,7 +338,7 @@ ROUTES.home = arg => {
   </div>
   <div class="hpanel" data-p="picks" hidden>
    <div class="grid g2"><div class="col">
-    <section class="card"><h2>My top picks by market</h2>
+    <section class="card"><h2>Top picks by market</h2>
      <div class="seg" id="ptabs">${picksTabs.map((k, i) => `<button data-k="${k}" aria-pressed="${i === 0}">${esc(REG[k])}</button>`).join('')}</div>
      <div id="plist" style="margin-top:8px"></div>
     </section>
@@ -351,7 +352,8 @@ ROUTES.home = arg => {
   </div>
   <div class="hpanel" data-p="news" hidden>
    <div class="grid g2"><div class="col">
-    <section class="card"><h2>Key headlines <a class="xs" href="#news" style="font-weight:400">All news →</a></h2>${(D.newsTop.all || []).slice(0, 8).map(newsCard).join('') || '<div class="empty">Headlines appear after the next update.</div>'}</section>
+    <section class="card"><h2>Latest headlines <span class="live xs"><i class="dot"></i> live</span> <a class="xs" href="#news" style="font-weight:400">All news →</a></h2><div id="livehome"><p class="xs mut">Loading the latest…</p></div></section>
+    <section class="card"><h2>Biggest stories of the day</h2>${(D.newsTop.all || []).slice(0, 6).map(newsCard).join('') || '<div class="empty">Headlines appear after the next update.</div>'}</section>
    </div><div class="col">
     <section class="card"><h2>Most talked about</h2>${(B.buzz || []).slice(0, 8).map(b => `<a class="li" href="#s-${esc(b.t)}"><span><div class="nm">${esc(b.n)} <span class="xs mut">${b.count} stories</span></div><div class="sub">${esc(b.news?.title || '')}</div></span><span class="r">${pill(b.rt)}<div class="xs m ${cls(b.d1)}">${pc(b.d1)}</div></span></a>`).join('') || '<div class="empty">No buzz data.</div>'}</section>
     ${D.ai ? `<section class="card"><h2>Weekly AI deep-dive <span class="xs mut" style="font-weight:400">${esc(D.ai.date || '')}</span></h2><div class="sm" style="white-space:pre-wrap">${esc(D.ai.text || '')}</div></section>` : ''}
@@ -364,7 +366,10 @@ ROUTES.home = arg => {
     <section class="card"><h2>Avoid for now</h2><p class="sm mut" style="margin-top:-4px">The weakest names the engine sees in each market, and why.</p>${Object.entries(B.avoid || {}).flatMap(([k, a]) => a.slice(0, 2).map(r => ({...(BY[r.t] || r), k}))).slice(0, 10).map(r => `<a class="li" href="#s-${esc(r.t)}" style="align-items:start"><span><div class="nm">${esc(r.n)} <span class="xs mut">${esc(r.t)} · ${esc(REG[r.k])}</span></div><div class="sm" style="margin-top:3px">${esc(avoidSummary(r))}</div><div class="sub">1M ${pc(r.m1)} · 1Y ${pc(r.y1)}${r.pe ? ` · P/E ${num(r.pe, 1)}` : ''}${r.vol != null ? ` · swings ${r.vol}% a year` : ''}</div></span><span class="r">${pill(r.rt)}<div class="xs mut m">score ${r.sc ?? '–'}</div></span></a>`).join('') || '<div class="empty">Nothing to flag.</div>'}</section>
    </div></div>
   </div>`;
-  const showTab = k => { sessionStorage.setItem('id_htab', k); $$('#htabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k)); $$('.hpanel').forEach(p => p.hidden = p.dataset.p !== k); if (k === 'picks') drawTrack(); balanceCols(); };
+  let ideasDone = false;
+  const showTab = k => { sessionStorage.setItem('id_htab', k); $$('#htabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k)); $$('.hpanel').forEach(p => p.hidden = p.dataset.p !== k);
+    if (k === 'ideas' && !ideasDone) { ideasDone = true; ideasRender($('#ideasbox')); } if (k === 'picks') drawTrack(); if (k === 'news') liveNewsInto($('#livehome'), 8); balanceCols();
+    if (location.hash.split('@')[0] !== '#home=' + k) history.replaceState(null, '', '#home=' + k); };
   $('#htabs').onclick = e => { const b = e.target.closest('[data-k]'); if (b) showTab(b.dataset.k); };
   const inMk = D.scr.filter(r => P.markets.includes(r.r) && r.cls !== 'Fund');
   const bigM = r => (r.mc || 0) > 0 ? r.mc / fx(r.ccy) > 5e9 : true;
@@ -663,6 +668,7 @@ function fold(ids) {
 const FOLD = {ideas: ['why trust', 'best in', 'income:', 'value:', 'momentum:', 'safest:', 'etfs to build', 'avoid or take'],
   mk: ['etfs ranked', 'reits', 'overpriced', 'sectors this month'], sim: ['how the engine trades', 'orders', 'my orders']};
 function autoFold(v, arg) {
+  return;   // sections stay open: the top menus and the left section menu do the navigating
   const L = FOLD[v]; if (!L) return;
   main.querySelectorAll('section.card').forEach(s => { const h = s.querySelector(':scope>h2'); if (!h || s.classList.contains('fold')) return;
     const t = h.textContent.trim().toLowerCase(); if (L.some(k => t.includes(k))) s.classList.add('fold', 'shut'); });
@@ -888,8 +894,8 @@ ROUTES.s = async t => {
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
   </div></div>
-   <section class="card" id="j-n" style="margin-top:12px"><h2>News</h2><div class="newsgrid">${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>${n.summary ? `<p class="nsum" tabindex="0">${esc(n.summary)}</p>` : ''}<div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}</div>${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>`;
-  fold(['j-b', 'j-t', 'j-o', 'j-p', 'j-r', 'j-f', 'j-e', 'j-k', 'j-m']);
+   <section class="card" id="j-n" style="margin-top:12px"><h2>News</h2><h3 class="sm" style="margin:0 0 6px">Latest <span class="live xs"><i class="dot"></i> live</span></h3><div class="newsgrid" id="slive"><p class="xs mut">Checking for fresh headlines…</p></div><h3 class="sm" style="margin:14px 0 6px">Earlier coverage</h3><div class="newsgrid">${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>${n.summary ? `<p class="nsum" tabindex="0">${esc(n.summary)}</p>` : ''}<div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}</div>${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>`;
+  liveNewsInto($('#slive'), 6, t, d.n);
   balanceCols();
   $$('.jump a').forEach(a => a.onclick = () => { const s = document.getElementById(a.dataset.j); if (!s) return; s.classList.remove('shut'); s.scrollIntoView({behavior: 'smooth', block: 'start'}); });
   hideEmpty(main);
@@ -1177,6 +1183,29 @@ function newsBody(n) {
   return `${n.why ? `<div class="sm" style="margin-top:2px">${esc(n.why)}</div>` : ''}${S && S.toLowerCase() !== String(n.title).toLowerCase() ? `<p class="nsum" tabindex="0" title="Tap to read more">${esc(S)}</p>` : ''}${mean ? `<div class="xs" style="margin-top:3px"><b>What it means:</b> ${esc(mean)}.${tone ? ` The tone is ${tone} for them; watch whether today's move holds.` : ''}</div>` : ''}${A.length ? `<div class="xs alsohit" style="margin-top:3px"><b>Could also move:</b> ${A.map(([r, why]) => `<a href="#s-${esc(r.t)}">${esc(r.n)}</a> <span class="mut">(${esc(why)}, ${esc(r.rt)}${r.d1 != null ? `, ${pc(r.d1, 1)} today` : ''})</span>`).join(' · ')}</div>` : ''}`;
 }
 document.addEventListener('click', e => { const s = e.target.closest('.nsum'); if (s) s.classList.toggle('open'); });
+// live headlines from the news service (refreshed every few minutes), tagged with the companies they mention
+let LN = {at: 0, items: [], busy: null}; const LNT = {};
+const NEWS_URL = () => (window.ID_CONFIG?.supabaseUrl || '') + '/functions/v1/news';
+let NAMEIDX = null;
+function tagTickers(title) {
+  if (!NAMEIDX) NAMEIDX = D.scr.filter(r => !isFund(r) && (r.mc || 0) / fx(r.ccy) > 1e10).map(r => [r.t, shortName(r.n)]).filter(([, k]) => k.length >= 4 && !/^(the|first|new|china|japan|bank|united|general|american|national|global)$/i.test(k)).map(([t, k]) => [t, new RegExp('\\b' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b')]);
+  return NAMEIDX.filter(([, re]) => re.test(title)).map(([t]) => t).slice(0, 3);
+}
+const decodeEnt = s => String(s || '').replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#(\d+);/g, (m, c) => String.fromCharCode(+c));
+async function liveNews(t, name) {
+  if (!window.ID_CONFIG?.supabaseUrl) return [];
+  const key = t || '_';
+  const C = t ? LNT[key] : LN; if (C && Date.now() - C.at < 4 * 60e3) return C.items;
+  try { const j = await (await fetch(NEWS_URL() + (t ? `?t=${encodeURIComponent(t)}&n=${encodeURIComponent(shortName(name || ''))}` : ''), {cache: 'no-store'})).json();
+    const items = (j.items || []).map(x => ({...x, title: decodeEnt(x.title), summary: decodeEnt(x.summary), tickers: t ? [t] : tagTickers(decodeEnt(x.title)), live: true}));
+    if (t) LNT[key] = {at: Date.now(), items}; else LN = {at: Date.now(), items}; return items; } catch { return C?.items || []; }
+}
+async function liveNewsInto(el, n, t, name) {
+  if (!el) return; const L = await liveNews(t, name); if (!document.body.contains(el)) return;
+  el.innerHTML = L.slice(0, n).map((x, i) => newsCard(x, t ? 9 : i)).join('') || '<p class="xs mut">No fresh headlines right now.</p>';
+  el.insertAdjacentHTML('beforeend', `<p class="xs mut" style="margin:6px 0 0">Updated ${new Date().toLocaleTimeString('en-SG', {hour: '2-digit', minute: '2-digit'})} · refreshes every 5 minutes</p>`);
+  clearTimeout(el._t); el._t = setTimeout(() => { if (document.body.contains(el)) { if (t) delete LNT[t]; else LN.at = 0; liveNewsInto(el, n, t, name); } }, 5 * 60e3);
+}
 function newsCard(n, i) {
   const big = i === 0 && /^https:/.test(n.img || '');   // lead story gets a full-width picture
   return `<div class="li nli${big ? ' lead' : ''}" style="align-items:start">${thumb(n, big)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">${n.impact === 'up' ? '▲ ' : n.impact === 'down' ? '▼ ' : ''}${esc(n.title)}</a>
@@ -1228,6 +1257,8 @@ ROUTES.news = arg => {
   const B = D.brief || {};
   const topics = ['All', 'Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'];
   main.innerHTML = `<h1>News that moves your money</h1>
+  <section class="card"><h2>Latest headlines <span class="live xs"><i class="dot"></i> live</span></h2><p class="sm mut" style="margin-top:-4px">Straight from CNBC, CNA, Yahoo Finance and Google News as they're published, with the companies they mention.</p><div class="grid g2e" id="livenews"><p class="xs mut">Loading the latest…</p></div></section>
+  <div style="height:12px"></div>
   <section class="card"><h2>Top stories right now</h2><p class="sm mut" style="margin-top:-4px">Ranked by importance: market-moving topics, big companies, trusted sources. Duplicates removed.</p>
    <div class="grid g2e">${(D.newsTop.all || []).slice(0, 12).map(newsCard).join('') || '<div class="empty">Top stories appear after the next update.</div>'}</div></section>
   <div class="grid g2" style="margin-top:12px"><div class="col">
@@ -1248,6 +1279,7 @@ ROUTES.news = arg => {
   $('#ntop').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; NS.topic = b.dataset.k; $$('#ntop button').forEach(x => x.setAttribute('aria-pressed', x === b)); run(); };
   $('#nreg').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; NS.region = b.dataset.k; $$('#nreg button').forEach(x => x.setAttribute('aria-pressed', x === b)); run(); };
   run();
+  liveNewsInto($('#livenews'), 12);
 };
 
 // ------------------------------------------------------------ TRADE TICKET
@@ -1329,7 +1361,8 @@ function ideaCard(r, why) {
    <ul class="ilist">${W.pros.slice(0, 3).map(x => `<li><span class="up">✓</span> ${esc(x.t)}</li>`).join('')}${W.cons.slice(0, 1).map(x => `<li><span class="dn">!</span> ${esc(x.t)}</li>`).join('')}</ul>
    <div class="row" style="gap:6px"><a href="#s-${esc(r.t)}"><button class="ghost" style="min-height:32px">Full analysis</button></a><button class="buy" data-ticket="${esc(r.t)}" data-side="BUY" style="min-height:32px">Buy</button></div></div>`;
 }
-ROUTES.ideas = () => {
+ROUTES.ideas = () => { location.replace('#home=ideas' + (location.hash.split('@')[1] ? '@' + location.hash.split('@')[1] : '')); };
+function ideasRender(main) {
   const S = D.scr.filter(r => r.px && (r.dv || 0) > 1e6 && !avoided(r)), buy = r => ['Strong Buy', 'Buy'].includes(r.rt), nAv = D.scr.filter(avoided).length;
   const div = (L, n, perSec = 2, perMk = 99) => L.filter((r, i, arr) => arr.slice(0, i).filter(x => x.sec === r.sec).length < perSec && arr.slice(0, i).filter(x => x.r === r.r).length < perMk).slice(0, n);
   const top = div(S.filter(r => buy(r) && r.cls !== 'Fund').sort((a, b) => b.sc - a.sc || (b.ml || 0) - (a.ml || 0)), 10, 2, 4);
@@ -1341,7 +1374,7 @@ ROUTES.ideas = () => {
     ['Safest: calm quality', 'Lowest swings among Buy-rated stocks with solid finances.', div(S.filter(r => buy(r) && r.vol != null && r.vol <= 22 && (r.fq ?? 50) >= 55).sort((a, b) => a.vol - b.vol), 6), 'Low-volatility stocks have delivered better returns for the risk taken (the low-vol anomaly).'],
     ['ETFs to build around', 'Highest-scoring ETFs: trend, timing, income and low fees.', S.filter(r => r.cls === 'ETF' && buy(r)).sort((a, b) => b.sc - a.sc).slice(0, 6), 'Low-cost index funds are the most reliable core holding for most investors.']];
   const avoid = S.filter(r => r.rt === 'Strong Sell' && r.cls === 'Stock' && (r.dv || 0) > 2e7).sort((a, b) => a.sc - b.sc).slice(0, 6);
-  main.innerHTML = `<h1>Best ideas right now</h1>
+  main.innerHTML = `<h2 class="ptitle">Best ideas right now</h2>
   <p class="mut" style="margin-top:-4px">Where I'd put money today across every market I cover, each with the evidence behind it. Practice them in your simulator before using real money.${nAv ? ` <span class="avtag">filtered</span> Leaving out ${nAv.toLocaleString('en-US')} stocks on <a href="#me">your avoid list</a>.` : ''}</p>
   <section class="card"><h2>Why trust these picks</h2>
    <div class="kv"><div><div class="k">Top-ranked stocks beat the market</div><div class="val">${Y.length ? `${beat} of ${Y.length} years` : '–'}</div></div>
@@ -1658,11 +1691,10 @@ function megaMenu() {
   const nav = $('nav.tabs'); if (!nav || nav.dataset.mega) return; nav.dataset.mega = 1;
   const mk = Object.entries(REG);
   const M = {
-    '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Top picks by market'], ['#home=news', 'Key headlines'], ['#home=watch', 'Watch out: what to avoid']]],
+    '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=ideas', 'Best ideas'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Screens and top picks'], ['#home=news', 'Latest headlines'], ['#home=watch', 'Watch out: what to avoid']]],
+      ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n]), ['#home=ideas@i-avoid', 'Avoid or take profit']]],
+      ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]],
       ['Your stuff', [['#sim', 'My portfolio'], ['#sim=auto', 'My autopilot'], ['#me', 'My preferences'], ['#me@avoid', 'My avoid list']]]],
-    '#ideas': [['Best ideas', [['#ideas@i-top', 'Top 10 across all markets'], ['#ideas@i-avoid', 'Avoid or take profit']]],
-      ['Best in each market', mk.map(([k, n]) => ['#ideas@i-' + k, n])],
-      ['By strategy', [['#ideas@i-g0', 'Income: dependable dividends'], ['#ideas@i-g1', 'Value: cheap and solid'], ['#ideas@i-g2', 'Momentum: winners still rated Buy'], ['#ideas@i-g3', 'Safest: calm quality'], ['#ideas@i-g4', 'ETFs to build around']]]],
     '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#explore@h-short', 'Avoid / short ideas']]],
       ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
       ['Tools', [['#compare', 'Compare stocks'], ['#markets=sectors', 'Sector map'], ['#me@avoid', 'Filters: things I avoid']]]],
@@ -1672,13 +1704,13 @@ function megaMenu() {
     '#news': [['News', [['#news', 'Top stories'], ['#home=news', "Today's key headlines"]]],
       ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
     '#sim': [['Simulator', [['#sim', 'My portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],
-      ['Set up', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#ideas', 'Ideas to practise with']]],
+      ['Set up', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#home=ideas', 'Ideas to practise with']]],
       ['Learn', [['#help@j-g9', 'Simulator terms'], ['#help@j-g8', 'Options terms'], ['#help@j-g5', 'Risk terms']]]],
     '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
       ['Glossary', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
       ['More terms', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
       ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help@j-me', 'Methods and research']]]]};
-  const CTA = {'#home': ['Live prices are on', '#markets=macro', 'See all markets'], '#ideas': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'],
+  const CTA = {'#home': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'],
     '#help': ['Stuck? Ask the admin directly', '#help@j-chat', 'Send a message'], '#explore': ['Filter out what you never want to see', '#me@avoid', 'Edit avoid list'], '#markets': ['Tap any sector row to see its stocks', '#markets=sectors', 'Open sector map'],
     '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories']};
   [...nav.querySelectorAll(':scope > a')].forEach(x => {

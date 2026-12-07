@@ -391,3 +391,4 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 .mm.open>a{color:var(--br)}
 @media(max-width:900px){.mmp{display:none!important}}
 .alsohit a{color:var(--br)}
+.ptitle{font-size:22px;margin:4px 0 6px;border:0;color:var(--ink);text-transform:none;letter-spacing:0}
