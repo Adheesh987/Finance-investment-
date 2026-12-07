@@ -477,7 +477,7 @@ async function mEcon() {
     return `<div class="econ"><div class="row between"><span><b>${esc(s.name)}</b> <a class="xs mut" href="${url(s.url)}" target="_blank" rel="noopener">${esc(s.source)}</a></span><span class="n" style="font-size:1.15rem"><b>${s.last}${s.unit === '%' || s.unit === '% a year' ? '%' : ''}</b> <span class="xs mut">${s.unit === 'k' ? 'thousand' : s.unit === 'index' ? 'index' : ''}</span></span></div>
      ${lineSVG([{pts, c: 'var(--br)'}], {zero: true})}
      <div class="row between xs"><span class="mut">${esc(s.why)}</span></div>
-     <div class="row xs" style="gap:12px"><span>Latest: <b>${esc(s.date)}</b>${s.stale ? ' <span class="dn">(old: the source has not updated)</span>' : ''}</span>${ch != null ? `<span>vs previous: <b class="${cls(ch)}">${ch > 0 ? '+' : ''}${ch.toFixed(2)}</b></span>` : ''}${s.year_ago != null ? `<span>a year earlier: <b>${s.year_ago}</b></span>` : ''}</div></div>`;
+     <div class="row xs" style="gap:12px"><span>Latest: <b>${esc(s.date)}</b>${s.stale ? ' <span class="dn">(old: the source has not updated)</span>' : ''}</span>${ch != null ? `<span>vs previous: <b>${ch > 0 ? '+' : ''}${ch.toFixed(2)}</b></span>` : ''}${s.year_ago != null ? `<span>a year earlier: <b>${s.year_ago}</b></span>` : ''}</div></div>`;
   };
   const C = M.curve;
   const cpts = k => (C?.[k] || []).map(([lab, v], i) => [i, v]).filter(p => p[1] != null);
