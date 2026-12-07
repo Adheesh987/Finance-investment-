@@ -89,7 +89,7 @@ def main():
         F.update(ff)
         cov = np.mean([ff["gpa"].notna().mean(axis=1).mean()])
         log(f"fundamental coverage (avg share of stocks with data): {cov:.2f}")
-        have_fund = cov > 0.2
+        have_fund = bool(cov > 0.2)
         ciks = sorted({t2c[c] for c in (str(t).replace(".", "").replace("-", "").upper() for t in close.columns) if c in t2c})
         sic = fundfeat.sic_groups(sc, ciks, log=log)
         for t in close.columns:
@@ -110,7 +110,7 @@ def main():
     report = {"ts": time.time(), "rows": int(len(P)), "dates": int(P["date"].nunique()), "test_years": TEST_YEARS,
               "models": MODELS, "cost_bp": COST_BP, "fund_coverage": have_fund, "groups": len(groups),
               "signals": signal_ic(P, allf), "variants": {}}
-    json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1)
+    json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
     variants = {"A baseline": base, "B +price": plus}
     if have_fund:
         variants["C +fundamentals"] = full
@@ -127,7 +127,7 @@ def main():
         ic = model._daily_ic(O, "r_Nested ensemble")
         res["_yearly_ic"] = {str(y): round(float(v), 4) for y, v in ic.groupby(pd.to_datetime(ic.index).year).mean().items()}
         report["variants"][name] = res
-        json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1)
+        json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
         log(name, "nested:", res["Nested ensemble"])
     log("done")
 
