@@ -1,0 +1,22 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "site/**", "tests/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy scipy scikit-learn lightgbm requests pytest
+      - name: Python checks (no look-ahead, ratios, walk-forward gaps)
+        run: python -m pytest -q tests
+      - name: Front-end syntax check
+        run: for f in site/*.js; do node --check "$f" || exit 1; done
