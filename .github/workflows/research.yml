@@ -1,6 +1,8 @@
 name: Engine research (A/B test of model upgrades)
 
 on:
+  schedule:
+    - cron: "20 18 * * 0"   # every Monday 02:20 Singapore: re-test the live engine against the challengers on fresh data
   workflow_dispatch:
     inputs:
       test_years:
@@ -33,8 +35,8 @@ jobs:
         env:
           CACHE: .rcache
           OUT: research_out
-          TEST_YEARS: ${{ inputs.test_years }}
-          VARIANTS: ${{ inputs.variants }}
+          TEST_YEARS: ${{ inputs.test_years || '12' }}
+          VARIANTS: ${{ inputs.variants || 'ADGS' }}
         run: python scripts/research2.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()

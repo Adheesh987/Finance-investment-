@@ -686,6 +686,52 @@ const foldTog = h => { const s = h.parentElement; if (s?.classList.contains('fol
 document.addEventListener('click', e => { const h = e.target.closest('.fold>h2'); if (h && !e.target.closest('a,button,input,label')) foldTog(h); });
 // ------------------------------------------------------------ left-column section nav
 // grouped section menu: a heading per group that opens and closes, with its sections underneath
+// ---- a stock's own history (up to 20 years): track record, falls, set-ups, seasons, valuation vs its past
+function histHTML(d) {
+  const H = d.hist;
+  if (!H) return '';
+  const P = v => v == null ? '–' : pc(v * 100, 1);
+  const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const Y = H.years || [], mx = Math.max(.05, ...Y.map(y => Math.max(Math.abs(y.r), Math.abs(y.m || 0))));
+  const bar = (v, c) => v == null ? '' : `<i style="display:block;height:6px;border-radius:3px;margin:2px 0;width:${Math.min(100, Math.abs(v) / mx * 100).toFixed(0)}%;background:${c}"></i>`;
+  const N = H.normal_3m || {};
+  const S = H.setups || [], act = S.filter(s => s.active);
+  const ov = H.own_val || {};
+  const nowTxt = act.length ? act.map(s => {
+    if (!s.n) return `<b>${esc(s.name)}</b> (no past cases to learn from)`;
+    const good = s.vs_normal > 0.01, bad = s.vs_normal < -0.01;
+    return `<b>${esc(s.name)}</b>: the last ${s.n} times, 3 months later it was ${P(s.avg3)} on average and up ${(s.pos3 * 100).toFixed(0)}% of the time, ${good ? '<span class="up">better than</span>' : bad ? '<span class="dn">worse than</span>' : 'about the same as'} a normal 3 months for this stock (${P(N.avg)})${s.reliable ? '' : ' <span class="xs mut">(few cases, treat lightly)</span>'}`;
+  }).join('</li><li>') : '';
+  const pe = ov.pe, dy = ov.dy;
+  return `<section class="card" id="j-h" style="margin-top:12px"><h2>Its own history <span class="tag">${H.years_of_data} years of prices</span></h2>
+   <p class="sm mut" style="margin-top:-4px">How this stock has behaved on its own terms since ${esc(H.from)}. Past patterns can repeat, but they are not a promise.</p>
+   ${act.length ? `<div class="callout" style="margin:8px 0"><b>Active now</b><ul class="reasons" style="margin:6px 0 0"><li>${nowTxt}</li></ul></div>` : ''}
+   <div class="kv">${Object.entries(H.cagr || {}).map(([k, v]) => `<div><div class="k">Growth a year, ${k}</div><div class="val ${cls(v)}">${P(v)}</div></div>`).join('')}
+    <div><div class="k">Typical yearly swing</div><div class="val">${(H.vol * 100).toFixed(0)}%</div></div>
+    <div><div class="k">Below its all-time high</div><div class="val ${cls(H.from_ath)}">${P(H.from_ath)}</div></div>
+    ${H.pos_years ? `<div><div class="k">Up years</div><div class="val">${H.pos_years[0]} of ${H.pos_years[1]}</div></div>` : ''}
+    ${H.beat_mkt_years ? `<div><div class="k">Beat its market</div><div class="val">${H.beat_mkt_years[0]} of ${H.beat_mkt_years[1]} years</div></div>` : ''}</div>
+   <div class="grid g2e" style="margin-top:12px">
+    <div><h3>Year by year <span class="xs mut">stock <b style="color:var(--br)">■</b> vs market <b style="color:var(--mut)">■</b></span></h3>
+     <div class="scroll"><table class="sm"><tbody>${Y.slice().reverse().map(y => `<tr><td>${y.y}${y.part ? ' <span class="xs mut">so far</span>' : ''}</td><td class="n ${cls(y.r)}">${P(y.r)}</td><td style="width:45%">${bar(y.r, y.r >= 0 ? 'var(--up)' : 'var(--dn)')}${bar(y.m, 'var(--mut)')}</td><td class="n xs mut">${y.m != null ? P(y.m) : ''}</td></tr>`).join('')}</tbody></table></div>
+     ${H.best_year ? `<p class="xs mut">Best year ${H.best_year.y} (${P(H.best_year.r)}), worst ${H.worst_year.y} (${P(H.worst_year.r)}).</p>` : ''}</div>
+    <div><h3>Its worst falls and recoveries</h3>
+     ${(H.worst_falls || []).length ? `<div class="scroll"><table class="sm"><thead><tr><th>Peak</th><th class="n">Fall</th><th class="n">Took</th><th class="n">Recovered in</th></tr></thead><tbody>${H.worst_falls.map(f => `<tr><td>${esc(f.start)}</td><td class="n dn">${P(f.depth)}</td><td class="n">${Math.round(f.fall_days / 21)} mo</td><td class="n">${f.recovered ? Math.round(f.recover_days / 21) + ' mo' : '<span class="dn">not yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm mut">No fall of more than 15% in the data.</p>'}
+     <p class="xs mut">Months counted in trading time. A fall that has not recovered means the price is still below that old peak.</p></div>
+   </div>
+   <h3 id="j-hs" style="margin-top:14px">What happened next, in this stock's own past</h3>
+   <p class="xs mut" style="margin-top:-4px">Each row is a set-up this stock has had before. A normal 3 months for it: ${P(N.avg)} on average, up ${N.pos != null ? (N.pos * 100).toFixed(0) : '–'}% of the time.</p>
+   ${S.length ? `<div class="scroll"><table class="sm"><thead><tr><th>Set-up</th><th class="n">Times</th><th class="n">1 month later</th><th class="n">3 months later</th><th class="n">Up after 3M</th><th class="n hs">Worst 3M</th><th class="n">vs normal</th></tr></thead><tbody>${S.map(s => `<tr${s.active ? ' style="font-weight:700"' : ''}><td>${esc(s.name)}${s.active ? ' <span class="tag">now</span>' : ''}${s.reliable ? '' : ' <span class="xs mut">few cases</span>'}</td><td class="n">${s.n}</td><td class="n ${cls(s.avg1)}">${P(s.avg1)}</td><td class="n ${cls(s.avg3)}">${P(s.avg3)}</td><td class="n">${s.pos3 != null ? (s.pos3 * 100).toFixed(0) + '%' : '–'}</td><td class="n hs dn">${P(s.worst3)}</td><td class="n ${cls(s.vs_normal)}">${P(s.vs_normal)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sm mut">Not enough history.</p>'}
+   ${H.months ? `<h3 id="j-hm" style="margin-top:14px">Seasons: how each calendar month has gone</h3>
+   <div class="mgrid">${H.months.map(m => `<div class="mcell" style="background:${m.avg >= 0 ? `rgba(22,163,74,${Math.min(.55, Math.abs(m.avg) * 8).toFixed(2)})` : `rgba(220,38,38,${Math.min(.55, Math.abs(m.avg) * 8).toFixed(2)})`}"><b>${MN[m.m - 1]}</b><span>${P(m.avg)}</span><span class="xs">up ${(m.pos * 100).toFixed(0)}%</span></div>`).join('')}</div>
+   <p class="xs mut">Average move in each month over ${H.months[0]?.n || ''} years, and how often it was positive. Research finds some month effects persist, but most are noise.</p>` : ''}
+   ${pe || dy ? `<h3 id="j-hv" style="margin-top:14px">Valuation vs its own past</h3><div class="grid g2e">
+    ${pe ? `<div><p class="sm">P/E now <b>${pe.now}</b> vs its own average of <b>${pe.avg}</b> (range ${pe.lo} to ${pe.hi}). ${pe.cheaper_than >= .75 ? '<span class="up">Cheaper than usual for this company.</span>' : pe.cheaper_than <= .25 ? '<span class="dn">Pricier than usual for this company.</span>' : 'About its usual valuation.'}</p><p class="xs mut">${pe.hist.map(h => `${h.y}: ${h.pe}`).join(' · ')}</p></div>` : ''}
+    ${dy ? `<div><p class="sm">Dividend yield now <b>${(dy.now * 100).toFixed(2)}%</b> vs its own average of <b>${(dy.avg * 100).toFixed(2)}%</b>. ${dy.higher_than >= .75 ? '<span class="up">Higher than usual: cheaper, or the market doubts the payout.</span>' : dy.higher_than <= .25 ? 'Lower than usual: pricier, or the dividend was cut.' : 'About its usual yield.'}</p><p class="xs mut">${dy.hist.map(h => `${h.y}: ${(h.dy * 100).toFixed(1)}%`).join(' · ')}</p></div>` : ''}
+   </div>` : ''}
+  </section>`;
+}
+
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
 }
@@ -804,7 +850,7 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
     <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
@@ -894,6 +940,7 @@ ROUTES.s = async t => {
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
   </div></div>
+   ${histHTML(d)}
    <section class="card" id="j-n" style="margin-top:12px"><h2>News</h2><h3 class="sm" style="margin:0 0 6px">Latest <span class="live xs"><i class="dot"></i> live</span></h3><div class="newsgrid" id="slive"><p class="xs mut">Checking for fresh headlines…</p></div><h3 class="sm" style="margin:14px 0 6px">Earlier coverage</h3><div class="newsgrid">${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>${n.summary ? `<p class="nsum" tabindex="0">${esc(n.summary)}</p>` : ''}<div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}</div>${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>`;
   liveNewsInto($('#slive'), 6, t, d.n);
   balanceCols();

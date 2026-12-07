@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from config import MACRO, SECTORS, REGIONS, FX, ETF_CAT, THEMES
 import fetch, history, model, patterns, fscore, news, brief, sentiment, evidence
 from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS, ENGINE, FUND_FEATS, GROUP_FEATS
-import fundfeat
+import fundfeat, stockhist
 from fetch import log, jload, jsave, clean, CACHE, region_of
 
 OUT = os.environ.get("OUT_DIR", "site/data")
@@ -329,6 +329,25 @@ def main():
                 votes.setdefault(t, {})[k] = round(float(pr[t]) * 100)
     cal = rep.get("calibration", [])
 
+    # deep per-stock history (up to 20 years): own track record, falls, seasonality, set-ups, valuation vs its past
+    hist = {}
+    if not OFFLINE and not os.environ.get("NO_LONG_HIST"):
+        try:
+            idx_syms = [v[0] for v in REGIONS.values()]
+            hl = sorted(t for t in deep if t in close.columns and not (uni.get(t, {}).get("etf") or uni.get(t, {}).get("fund")))
+            LA, LC = stockhist.long_history(hl + idx_syms, CACHE, recent=close, log=log)
+            for t in hl:
+                if t in LA.columns:
+                    try:
+                        ix = REGIONS[region_of(t)][0]
+                        hp = stockhist.profile(LA[t], LA[ix] if ix in LA.columns else None, funds.get(t), LC[t] if t in LC.columns else None)
+                        if hp:
+                            hist[t] = hp
+                    except Exception as e:
+                        log("history profile failed", t, repr(e)[:120])
+            log("deep history profiles:", len(hist))
+        except Exception as e:
+            log("long history unavailable:", repr(e))
     last_px = close.ffill().iloc[-1]
     # fill gaps in Yahoo's summary from the financial statements, so P/E, size, margins and growth are rarely blank
     for t, rec in funds.items():
@@ -757,6 +776,7 @@ def main():
             "summary": info.get("longBusinessSummary"),
             "raw": {k: r2(v, 4) for k, v in raw.get(t, {}).items() if k in ENGINE},
             "check": checks.get(t),
+            "hist": hist.get(t),
         })
         jsave(os.path.join(OUT, "s", t.replace("^", "_") + ".json"), detail)
 

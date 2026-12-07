@@ -449,14 +449,15 @@ def download_prices(tickers, period="5y"):
     return out
 
 
-def _dl(tickers, period):
+def _dl(tickers, period, adjust=True):
+    """adjust=False also returns 'adj' (dividend-adjusted) beside 'close' (split-adjusted only)."""
     import yfinance as yf
-    closes, vols, opens, highs, lows = [], [], [], [], []
+    closes, vols, opens, highs, lows, adjs = [], [], [], [], [], []
     for i in range(0, len(tickers), 80):
         chunk = tickers[i:i + 80]
         for attempt in range(3):
             try:
-                df = yf.download(chunk, period=period, interval="1d", auto_adjust=True, group_by="ticker",
+                df = yf.download(chunk, period=period, interval="1d", auto_adjust=adjust, group_by="ticker",
                                  threads=True, progress=False)
                 break
             except Exception as e:
@@ -466,8 +467,9 @@ def _dl(tickers, period):
             continue
         if not isinstance(df.columns, pd.MultiIndex):  # single ticker
             df.columns = pd.MultiIndex.from_product([[chunk[0]], df.columns])
-        for lst, fld in ((closes, "Close"), (vols, "Volume"), (opens, "Open"), (highs, "High"), (lows, "Low")):
-            lst.append(df.xs(fld, axis=1, level=1, drop_level=True))
+        for lst, fld in ((closes, "Close"), (vols, "Volume"), (opens, "Open"), (highs, "High"), (lows, "Low")) + (() if adjust else ((adjs, "Adj Close"),)):
+            if fld in df.columns.get_level_values(1):
+                lst.append(df.xs(fld, axis=1, level=1, drop_level=True))
         if (i // 80) % 10 == 0:
             log(f"prices {i + len(chunk)}/{len(tickers)} ({period})")
     def cat(lst):
@@ -476,7 +478,7 @@ def _dl(tickers, period):
         x = pd.concat(lst, axis=1)
         x.index = pd.to_datetime(x.index).tz_localize(None)
         return x.loc[:, ~x.columns.duplicated()].sort_index()
-    return {k: cat(v) for k, v in (("close", closes), ("volume", vols), ("open", opens), ("high", highs), ("low", lows))}
+    return {k: cat(v) for k, v in (("close", closes), ("volume", vols), ("open", opens), ("high", highs), ("low", lows), ("adj", adjs))}
 
 
 # ---------------------------------------------------------------- fundamentals
