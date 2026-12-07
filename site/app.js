@@ -1536,9 +1536,9 @@ function newsCard(n, i) {
 
 // ------------------------------------------------------------ COMPARE
 ROUTES.compare = async arg => {
-  let T = (arg ? arg.split(',') : store.get('id_cmp', ['AAPL', 'MSFT'])).filter(t => BY[t]).slice(0, 5);
+  let T = (arg ? arg.split(',') : store.get('id_cmp', ['AAPL', 'MSFT'])).filter(t => BY[t]).slice(0, 10);
   store.set('id_cmp', T);
-  main.innerHTML = `<h1>Compare</h1><p class="mut" style="margin-top:-4px">Put up to 5 stocks side by side. The verdict comes first, then the chart and every number behind it.</p>
+  main.innerHTML = `<h1>Compare</h1><p class="mut" style="margin-top:-4px">Put up to 10 stocks side by side${T.length >= 10 ? ' (full: adding another drops the first)' : ''}. The verdict comes first, then the chart and every number behind it.</p>
    <section class="card"><div class="row">${T.map(t => `<span class="tag" style="font-size:14px">${esc(BY[t].n)} <a href="#compare=${encodeURIComponent(T.filter(x => x !== t).join(','))}" aria-label="Remove">✕</a></span>`).join('')}
     <div class="search" style="max-width:300px"><input id="cadd" placeholder="Add a stock…" autocomplete="off"><div class="sugg" id="caddl" hidden></div></div></div>
     </section>
@@ -1546,10 +1546,10 @@ ROUTES.compare = async arg => {
    <section class="card" style="margin-top:12px"><h2>Price over the last year</h2><div class="fig sm" id="cchart"></div><div class="row xs" id="clegend"></div></section>
    <section class="card" style="margin-top:12px"><h2>Side by side</h2><div class="scroll" id="ctab"></div></section>`;
   const ci = $('#cadd'), cl = $('#caddl');
-  ci.oninput = () => { const s = ci.value.trim().toLowerCase(); if (!s) { cl.hidden = true; return; } cl.innerHTML = D.scr.filter(r => r.t.toLowerCase().startsWith(s) || r.n.toLowerCase().includes(s)).slice(0, 8).map(r => `<a href="#compare=${encodeURIComponent([...T, r.t].slice(-4).join(','))}"><span><b>${esc(r.n)}</b><div class="xs mut">${esc(r.t)}</div></span><span>${pill(r.rt)}</span></a>`).join(''); cl.hidden = false; };
+  ci.oninput = () => { const s = ci.value.trim().toLowerCase(); if (!s) { cl.hidden = true; return; } cl.innerHTML = D.scr.filter(r => r.t.toLowerCase().startsWith(s) || r.n.toLowerCase().includes(s)).slice(0, 8).map(r => `<a href="#compare=${encodeURIComponent([...T, r.t].slice(-10).join(','))}"><span><b>${esc(r.n)}</b><div class="xs mut">${esc(r.t)}</div></span><span>${pill(r.rt)}</span></a>`).join(''); cl.hidden = false; };
   if (!T.length) return;
   const ds = await Promise.all(T.map(t => detail(t).catch(() => null)));
-  const colors = ['var(--br)', '#f59e0b', '#8b7cf6', '#ef4444', '#22c55e'];
+  const colors = ['var(--br)', '#f59e0b', '#8b7cf6', '#ef4444', '#22c55e', '#38bdf8', '#f472b6', '#a3e635', '#e879f9', '#94a3b8'];
   const n = Math.min(...ds.filter(Boolean).map(d => d.ohlc.length), 252);
   Charts.compare($('#cchart'), ds.filter(Boolean).map((d, i) => ({name: d.t, color: colors[i], bold: i === 0, pts: d.ohlc.slice(-n).map(x => [x[0], x[4]])})));
   $('#clegend').innerHTML = ds.filter(Boolean).map((d, i) => `<span style="color:${colors[i]};font-weight:700">━ ${esc(d.n)}</span>`).join('') + '<span class="mut">1-year return, rebased to 0%</span>';
