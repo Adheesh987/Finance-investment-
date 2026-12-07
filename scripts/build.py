@@ -78,7 +78,8 @@ def train_engine():
         rep = {"risk_ic": risk_ic, "horizon": "3 months (63 trading days)","ts": time.time(), "date": str(datetime.now(timezone.utc).date()), "weights": w,
                "metrics": {k: {kk: vv for kk, vv in v.items()} for k, v in metrics.items()},
                "calibration": cal, "yearly": yearly, "patterns": pat,
-               "models": {k: {"family": v[2], "desc": v[3], "kind": v[0]} for k, v in zoo.items()},
+               "models": {**{k: {"family": v[2], "desc": v[3], "kind": v[0]} for k, v in zoo.items()},
+                          "Nested ensemble": {"family": "Blend (honest test)", "desc": "Each year's blend weights chosen only from earlier years, so its score is not flattered by hindsight.", "kind": "blend"}},
                "n_rows": int(len(P)), "n_dates": int(P["date"].nunique()),
                "period": [str(pd.Timestamp(P["date"].min()).date()), str(pd.Timestamp(P["date"].max()).date())]}
         jsave(rep_path, rep)
