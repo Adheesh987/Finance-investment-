@@ -371,7 +371,7 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 .htabs button{flex:1 0 auto;font-weight:700}
 .hpanel>.grid{margin-top:0}
 .autoform label.row{display:flex!important;align-items:center;gap:8px;color:var(--ink);font-weight:400;font-size:14px}
-#avoid .chips,.autoform .chips{flex-wrap:wrap!important;overflow:visible!important}
+#avoid .chips,.autoform .chips,.chips.wrap{flex-wrap:wrap!important;overflow:visible!important}
 /* mega menu (desktop) */
 .mm{position:static;display:flex}
 .mmp{display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--th,64px) - 6px);width:min(1120px,96vw);background:var(--card);border:1px solid var(--ln);border-top:3px solid var(--br);border-radius:0 0 12px 12px;box-shadow:0 24px 48px rgba(0,0,0,.55);z-index:60;padding:22px 26px 0}
@@ -400,3 +400,5 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 .econ{border:1px solid var(--ln);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:4px}
 @media print{header,nav,.tabs,.btab,.jump,#ticker,footer,.act,button,.strip{display:none!important}body{background:#fff;color:#000}.card{break-inside:avoid;border:1px solid #ccc}}
 #ctab td:first-child,#ctab th:first-child{position:sticky;left:0;background:var(--card);z-index:1;min-width:130px}
+#j-rep h3,#j-lab h3,#j-vm h3,#j-ta h3,#j-h h3{margin-top:14px}
+@media (max-width:600px){.vhow{display:none}}
