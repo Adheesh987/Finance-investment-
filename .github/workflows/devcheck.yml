@@ -18,4 +18,4 @@ jobs:
             "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv" \
             "https://api.bls.gov/publicAPI/v1/timeseries/data/LNS14000000" \
             "https://tablebuilder.singstat.gov.sg/api/table/tabledata/M212881" ; do
-            echo "== $u"; curl -s -m 25 -A "InvestDesk research" -o /tmp/o -w "%{http_code} %{time_total}s %{size_download}B\n" "$u"; head -c 300 /tmp/o; echo; done
+            echo "== $u"; curl --http1.1 -s -m 25 -A "InvestDesk research" -o /tmp/o -w "%{http_code} %{time_total}s %{size_download}B\n" "$u" || echo "curl exit $?"; head -c 300 /tmp/o; echo; done
