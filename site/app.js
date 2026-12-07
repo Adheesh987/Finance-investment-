@@ -441,7 +441,7 @@ function mStocks() {
     <select id="msort" aria-label="Sort">${[['sc', 'Best score'], ['dv', 'Most traded today'], ['d1', 'Top gainers today'], ['d1a', 'Top losers today'], ['m1', '1-month return'], ['ytd', 'Year to date'], ['mc', 'Largest'], ['dy', 'Highest dividend'], ['pe', 'Lowest P/E'], ['vr', 'Volume surge']].map(([k, l]) => `<option value="${k}" ${MS.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <input id="mq" type="search" placeholder="Filter by name or sector" value="${esc(MS.q)}" style="flex:1 1 200px">
    </div>
-   <div class="xs mut" id="mcount"></div><div id="mlist"></div><div style="text-align:center;margin-top:10px"><button id="mmore" class="ghost">Show more</button></div></div>`;
+   <div class="xs mut" id="mcount"></div><p class="xs mut" style="margin:2px 0 6px">Need exact rules (P/E under 15, yield over 4% and so on)? Use the <a href="#scan">opportunity scanner</a>.</p><div id="mlist"></div><div style="text-align:center;margin-top:10px"><button id="mmore" class="ghost">Show more</button></div></div>`;
   const run = () => {
     let r = D.scr.filter(x => (MS.reg === 'All' || x.r === MS.reg) && (MS.idx === 'All' || x.idx.includes(MS.idx)) && (MS.strat === 'All' || x.tags.includes(MS.strat)) && (MS.rt === 'All' || x.rt === MS.rt));
     if (MS.q) { const q = MS.q.toLowerCase(); r = r.filter(x => x.n.toLowerCase().includes(q) || x.t.toLowerCase().includes(q) || (x.sec || '').toLowerCase().includes(q) || (x.ind || '').toLowerCase().includes(q)); }
@@ -505,7 +505,7 @@ async function fillRegime() {
    ${R.map(r => { const H = (r.history || []).find(x => x.state === r.state); return `<div><h3>Market regime: ${esc(r.name)}</h3><p class="sm"><b class="${tone(r)}">${esc(r.trend)}</b>, volatility in the <b>${Math.round(r.vol_pctile * 100)}th</b> percentile of ${r.years} years (${(r.vol * 100).toFixed(0)}% a year). Statistical state: <b>${esc(r.state)}</b> (${Math.round((r.prob[r.state] || 0) * 100)}% likely) since ${esc(r.since)}.</p>
      ${H ? `<p class="xs mut">In past "${esc(r.state)}" periods the index rose over the next 3 months ${Math.round(H.pos_3m * 100)}% of the time (average ${pc(H.avg_3m * 100)}). A description of conditions, not a forecast.</p>` : ''}</div>`; }).join('')}
    ${eco.length ? `<div><h3>Economy</h3><div class="scroll"><table class="sm"><tbody>${eco.map(s => `<tr><td>${esc(s.region === 'US' ? 'US' : 'SG')} ${esc(s.name)}</td><td class="n"><b>${s.last}${s.unit.startsWith('%') ? '%' : ''}</b></td><td class="xs mut">${esc(s.date.slice(0, 7))}${s.stale ? ' (old)' : ''}</td></tr>`).join('')}</tbody></table></div><a class="xs" href="#markets=econ">All economic data →</a></div>` : ''}
-  </div><p class="xs mut">Regime: a 3-state Gaussian mixture on daily returns and 21-day volatility, plus price vs its 200-day average. Economy: official sources, latest release.</p></section>`;
+  </div><p class="xs mut">The note above sums conditions up in one word (${esc(D.brief?.regime || '')}): risk-on needs a rising trend and a calm fear gauge (VIX under 18), defensive a falling trend and VIX over 25, anything in between is balanced. This card gives the detail: trend vs the 200-day average, and a 3-state statistical model of returns and volatility over 20 years. Economy: official sources, latest release.</p></section>`;
 }
 
 function mMacro() {
@@ -905,14 +905,17 @@ function wireVal(d) {
 
 // ---- ML forecasts by horizon (from the ML lab) and a GARCH price band
 function labHTML(d) {
-  const Z = d.lab, Gb = d.hist?.garch;
-  if (!Z && !Gb) return '';
+  const Z0 = d.lab, Gb = d.hist?.garch;
+  if (!Z0 && !Gb) return '';
+  // the 3-month row uses the main engine (the same view as the verdict above), so the page never shows two different 3-month forecasts
+  const Z = Z0 ? {...Z0} : null;
+  if (Z && d.calib) Z['60'] = {p_cal: d.calib.beat_median, e: d.calib.avg_excess, lo: Z0['60']?.lo, hi: Z0['60']?.hi, main: true}; else if (Z) delete Z['60'];
   const HN = {1: '1 day', 5: '5 days', 20: '1 month', 60: '3 months', 90: '90 days', 180: '9 months'};
   const P = v => v == null ? '–' : (v * 100).toFixed(1) + '%';
   return `<section class="card" id="j-lab" style="margin-top:12px"><h2>Model forecasts by horizon <span class="tag">estimates</span></h2>
    <p class="sm mut" style="margin-top:-4px">Separate models for each horizon, each tested on history before use. "Chance to beat" is the share of stocks with similar forecasts that really beat the median stock in testing, not the model's raw output. Ranges show where 80% of those stocks ended up. All relative to the median stock in its market, not absolute returns.</p>
    ${Z ? `<div class="scroll"><table class="sm"><thead><tr><th>Horizon</th><th class="n">Chance to beat the median stock</th><th class="n">Expected vs median</th><th class="n">80% of similar cases</th><th>How good this horizon's model is</th></tr></thead><tbody>
-    ${Object.keys(Z).sort((x, y) => x - y).map(h => { const z = Z[h]; return `<tr><td>${HN[h] || h + ' days'}</td><td class="n ${z.p_cal >= .53 ? 'up' : z.p_cal <= .47 ? 'dn' : ''}">${P(z.p_cal)}</td><td class="n ${cls(z.e)}">${z.e > 0 ? '+' : ''}${P(z.e)}</td><td class="n">${P(z.lo)} to ${P(z.hi)}</td><td class="lgrade" data-h="${h}"><span class="xs mut">…</span></td></tr>`; }).join('')}</tbody></table></div>
+    ${Object.keys(Z).sort((x, y) => x - y).map(h => { const z = Z[h]; return `<tr><td>${HN[h] || h + ' days'}${z.main ? '<div class="xs mut">main engine, as in the verdict</div>' : ''}</td><td class="n ${z.p_cal >= .53 ? 'up' : z.p_cal <= .47 ? 'dn' : ''}">${P(z.p_cal)}</td><td class="n ${cls(z.e)}">${z.e > 0 ? '+' : ''}${P(z.e)}</td><td class="n">${P(z.lo)} to ${P(z.hi)}</td><td class="lgrade" data-h="${z.main ? 'main' : h}"><span class="xs mut">…</span></td></tr>`; }).join('')}</tbody></table></div>
     <p class="xs mut">A near-50% chance means the models see nothing unusual. Never treat a forecast alone as a reason to buy. <a href="#lab">See every model's test results</a>.</p>` : ''}
    ${Gb ? `<h3 style="margin-top:10px">Volatility band (GARCH)</h3><p class="sm">Over the next ${Gb.days} trading days, a GARCH(1,1) model expects swings of about <b>±${(Gb.sigma * 100).toFixed(1)}%</b> (${Gb.ann}% a year; the last 3 months ran at ±${(Gb.hist_sigma * 100).toFixed(1)}%). On that basis the price would stay between <b>${px(d.px * (1 + Gb.lo), d.ccy)}</b> and <b>${px(d.px * (1 + Gb.hi), d.ccy)}</b> about 80% of the time.</p>
     <p class="xs mut">GARCH forecasts the size of moves, not their direction. Real markets have more surprises than the model assumes, especially around earnings.</p>` : ''}
@@ -921,7 +924,9 @@ function labHTML(d) {
 async function fillLabGrades() {
   const cells = $$('.lgrade'); if (!cells.length || !window.IDK.loadLab) return;
   const L = await window.IDK.loadLab();
-  cells.forEach(c => { const m = L?.horizons?.[c.dataset.h], g = window.IDK.labGrade(m); c.innerHTML = m ? `<span class="${g[1]}">${g[0]}</span> <span class="xs mut">IC ${m.ic.toFixed(3)}, t ${m.ic_t ?? '–'}</span>` : '<span class="xs mut">not tested</span>'; });
+  const E = D.model?.metrics?.Ensemble;
+  cells.forEach(c => { if (c.dataset.h === 'main') { c.innerHTML = E ? `<span class="${E.ic_t >= 2 ? 'up' : ''}">${E.ic_t >= 2 ? 'Real but small edge' : 'Weak edge'}</span> <span class="xs mut">IC ${(E.ic || 0).toFixed(3)}, t ${(E.ic_t || 0).toFixed(1)}</span>` : ''; return; }
+    const m = L?.horizons?.[c.dataset.h], g = window.IDK.labGrade(m); c.innerHTML = m ? `<span class="${g[1]}">${g[0]}</span> <span class="xs mut">IC ${m.ic.toFixed(3)}, t ${m.ic_t ?? '–'}</span>` : '<span class="xs mut">not tested</span>'; });
 }
 
 // ---- extra risk measures from the daily bars: VaR, CVaR, Sortino, gaps, earnings-day moves, liquidity
@@ -953,7 +958,7 @@ function reportHTML(d) {
   if (d.cls && d.cls !== 'Stock') return '';
   const rows = (d.ohlc || []).filter(r => r[4] != null), T = window.TA && rows.length >= 60 ? TA.reading(rows) : null;
   let V = null, vmid = null; try { const I = window.VAL ? VAL.inputs(d, D) : null; if (I?.ok) { V = {I, R: VAL.ranges(d, D, I.inp, I.meta)}; vmid = VAL.med(V.R.list.filter(x => x.name !== 'Analyst targets').map(x => x.base)); } } catch {}
-  const L60 = d.lab?.['60'], L180 = d.lab?.['180'], fr = d.f_reasons || [], I = d.info || {}, gb = d.hist?.garch;
+  const L60 = d.calib ? {p_cal: d.calib.beat_median, lo: d.lab?.['60']?.lo, hi: d.lab?.['60']?.hi} : null, L180 = d.lab?.['180'], fr = d.f_reasons || [], I = d.info || {}, gb = d.hist?.garch;
   const good = fr.filter(x => x.effect === 'up').map(x => x.text), bad = fr.filter(x => x.effect === 'down').map(x => x.text);
   const bull = /Buy/.test(d.rt || ''), bear = /Sell/.test(d.rt || '');
   const contra = [];
@@ -993,7 +998,7 @@ function reportHTML(d) {
    <div class="grid g2e"><div><h3>Technical position</h3><p class="sm">${T ? `${esc(T.label)}: ${T.up} bullish and ${T.dn} bearish readings. ${esc(T.conflicts[0] || '')}` : 'Not enough price history.'}</p></div>
     <div><h3>Sentiment</h3><p class="sm">${d.ns != null ? `News tone ${d.ns}/100 from ${d.nc || 0} recent stories.` : 'No recent news scored.'} ${d.an != null ? `Analyst view ${d.an}/100.` : ''} ${d.short != null ? `Short interest ${d.short}%.` : ''}</p></div></div>
    <div class="grid g2e"><div><h3>Valuation</h3><p class="sm">${V ? V.R.list.map(x => `${x.name}: ${px(x.base, d.ccy)}`).join(' · ') : 'Not enough data to value.'}</p></div>
-    <div><h3>Model forecasts</h3><p class="sm">${L60 ? `3 months: ${(L60.p_cal * 100).toFixed(0)}% chance to beat, typical range ${pc(L60.lo * 100, 0)} to ${pc(L60.hi * 100, 0)} vs the median stock.` : 'Not available.'} ${L180 ? `9 months: ${(L180.p_cal * 100).toFixed(0)}% chance.` : ''} ${gb ? `Next ${gb.days} days, 80% band ${px(d.px * (1 + gb.lo), d.ccy)} to ${px(d.px * (1 + gb.hi), d.ccy)}.` : ''}</p></div></div>
+    <div><h3>Model forecasts</h3><p class="sm">${L60 ? `3 months (main engine): ${(L60.p_cal * 100).toFixed(0)}% chance to beat the median stock${L60.lo != null ? `, typical range ${pc(L60.lo * 100, 0)} to ${pc(L60.hi * 100, 0)}` : ''}.` : 'Not available.'} ${L180 ? `9 months: ${(L180.p_cal * 100).toFixed(0)}% chance.` : ''} ${gb ? `Next ${gb.days} days, 80% band ${px(d.px * (1 + gb.lo), d.ccy)} to ${px(d.px * (1 + gb.hi), d.ccy)}.` : ''}</p></div></div>
    <div class="grid g2e"><div><h3>Potential catalysts</h3>${li(cat)}</div><div><h3>Key risks</h3>${li(risks)}</div></div>
    ${sc ? `<h3>Scenarios (value per share)</h3><div class="kv">${sc.map(([k, v]) => `<div><div class="k">${esc(k)}</div><div class="val">${px(v, d.ccy)}</div><div class="xs ${cls(v / d.px - 1)}">${v ? pc((v / d.px - 1) * 100, 0) : ''}</div></div>`).join('')}</div>` : ''}
    <div class="grid g2e"><div><h3>Contradictory evidence</h3>${li(contra)}</div><div><h3>Missing information</h3>${li(miss.map(m => m[0].toUpperCase() + m.slice(1)))}</div></div>
@@ -1118,7 +1123,7 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Forecasts', [['lab', 'By horizon']]], ['Valuation', [['vm', 'Valuation models']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Key stats and ratios'], ['vm', 'Valuation models'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Forecasts', [['lab', 'By horizon']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
     <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y'], ['y5', '5Y'], ['max', 'Max']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
@@ -1202,7 +1207,7 @@ ROUTES.s = async t => {
      <div><div class="k">Analyst target upside</div><div class="val ${cls(d.up)}">${d.up != null ? pc(d.up, 0) : '–'}</div></div></div>
     <p class="sm" style="margin-bottom:0">${vr > 1.1 && (d.m1 || 0) > 0 ? 'Rising volume with a rising price: buyers are stepping in.' : vr > 1.1 && (d.m1 || 0) < 0 ? 'Heavy volume on a falling price: investors are selling.' : vr < 0.85 ? 'Interest is fading; moves on low volume are less reliable.' : 'Normal trading activity.'} ${info.recommendationKey ? `Analyst consensus: <b>${esc(String(info.recommendationKey).replace('_', ' '))}</b>.` : ''}</p>
    </section>
-   <section class="card" id="j-k"><h2>Valuation and key stats</h2><div class="kv">
+   <section class="card" id="j-k"><h2>Key stats and ratios</h2><div class="kv">
     ${[['Market cap', big(d.mc, d.ccy)], ['P/E', num(d.pe, 1)], ['Forward P/E', num(d.fpe, 1)], ['Price / book', num(info.priceToBook, 2)], ['EV / EBITDA', num(info.enterpriseToEbitda, 1)], ['Dividend yield', d.dy != null ? num(d.dy, 2) + '%' : '–'],
        ['Return on equity', info.returnOnEquity != null ? pc(info.returnOnEquity * 100, 0).replace('+', '') : '–'], ['Profit margin', info.profitMargins != null ? (info.profitMargins * 100).toFixed(1) + '%' : '–'], ['Revenue growth', info.revenueGrowth != null ? pc(info.revenueGrowth * 100, 0) : '–'],
        ['EPS growth', info.earningsGrowth != null ? pc(info.earningsGrowth * 100, 0) : '–'], ['52W high', px(info.fiftyTwoWeekHigh, d.ccy)], ['52W low', px(info.fiftyTwoWeekLow, d.ccy)], ['Next earnings', d.ed || '–'], ['Employees', info.fullTimeEmployees ? info.fullTimeEmployees.toLocaleString() : '–']]
@@ -1575,7 +1580,7 @@ ROUTES.compare = async arg => {
     ['Revenue growth', d => d.info?.revenueGrowth != null ? pc(d.info.revenueGrowth * 100, 0) : '–'], ['Volatility', d => d.vol != null ? d.vol + '%' : '–'], ['Beta', d => num(d.beta, 2)],
     ['Volume vs normal', d => d.vr != null ? num(d.vr, 2) + 'x' : '–'], ['Analyst upside', d => d.up != null ? pc(d.up, 0) : '–', 'up'], ['Piotroski F-score', d => d.fs != null ? d.fs + '/9' : '–', 'fs'],
     ['Price/book', d => num(d.pb, 2)], ['Price/sales', d => num(d.ps, 2)], ['EV/EBITDA', d => num(d.evx, 1)],
-    ['Model: chance to beat, 3M', d => d.lab?.['60'] ? (d.lab['60'].p_cal * 100).toFixed(0) + '%' : '–'], ['Model: expected vs median, 3M', d => d.lab?.['60'] ? pc(d.lab['60'].e * 100) : '–'],
+    ['Model: chance to beat, 3M', d => d.calib ? (d.calib.beat_median * 100).toFixed(0) + '%' : '–'], ['Model: expected vs median, 3M', d => d.calib ? pc(d.calib.avg_excess * 100) : '–'],
     ['Model: chance to beat, 9M', d => d.lab?.['180'] ? (d.lab['180'].p_cal * 100).toFixed(0) + '%' : '–'],
     ['Middle of valuation models', d => { try { if (!window.VAL) return '–'; const I = VAL.inputs(d, D); if (!I.ok) return '–'; const L = VAL.ranges(d, D, I.inp, I.meta).list.filter(x => x.name !== 'Analyst targets'); const m = VAL.med(L.map(x => x.base)); return m ? `${px(m, d.ccy)} <span class="xs ${cls(m / d.px - 1)}">${pc((m / d.px - 1) * 100, 0)}</span>` : '–'; } catch { return '–'; } }],
     ['News tone', d => d.ns ?? '–', 'ns'], ['1-day VaR 95%', d => { const R = (d.ohlc || []).slice(-253).map(r => r[4]).filter(Boolean); if (R.length < 120) return '–'; const s = R.slice(1).map((c, i) => c / R[i] - 1).sort((x, y) => x - y); return (-s[Math.floor(s.length * .05)] * 100).toFixed(1) + '%'; }]];

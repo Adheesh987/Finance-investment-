@@ -248,7 +248,7 @@
       <section class="card"><h2>What the ${esc(HN[sel] || sel)} model relies on</h2><div class="bars">${Object.entries(imp).map(([k, v]) => `<div class="b"><span class="xs">${esc(labels[k]?.[0] || k)}</span><span class="t"><i style="width:${Math.min(100, v / Math.max(...Object.values(imp)) * 100).toFixed(0)}%"></i></span></div>`).join('') || '<p class="mut sm">Appears after the next update.</p>'}</div>
        <p class="xs mut">Share of the classifier's tree splits per input. Importance is not direction: it says the model uses an input, not whether high values are good.</p></section></div>
      ${(L.versions || []).length ? `<section class="card" style="margin-top:12px"><h2>Model versions</h2><div class="scroll"><table class="sm"><thead><tr><th>Version</th><th>Trained</th>${H.map(h => `<th class="n">IC ${h}d</th>`).join('')}</tr></thead><tbody>${L.versions.slice().reverse().map(v => `<tr><td>${esc(v.version)}</td><td>${esc(v.date)}</td>${H.map(h => `<td class="n">${N(v.ic?.[h])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
-     <p class="xs mut">The 3-month score on each stock page also uses 13 other models and an honest nested blend; see <a href="#help=j-ab">the engine tests</a>. ARIMA-style models were not added for returns: daily stock returns have almost no linear autocorrelation, so they forecast close to zero. GARCH is used where it does work, for volatility: see the price bands on each stock page.</p>`;
+     <p class="xs mut">The 3-month view on stock pages, in the verdict and in the scanner comes from the main engine (13 models and an honest nested blend), not from the 60-day model above, which is tested here for comparison; see <a href="#help=j-ab">the engine tests</a>. ARIMA-style models were not added for returns: daily stock returns have almost no linear autocorrelation, so they forecast close to zero. GARCH is used where it does work, for volatility: see the price bands on each stock page.</p>`;
   };
 })();
 
@@ -260,7 +260,7 @@
     pe: ['P/E', '×'], fpe: ['Forward P/E', '×'], pb: ['Price/book', '×'], ps: ['Price/sales', '×'], evx: ['EV/EBITDA', '×'], dy: ['Dividend yield', '%'],
     m1: ['1-month return', '%'], m3: ['3-month return', '%'], y1: ['1-year return', '%'], rsi: ['RSI (14)', ''], vr: ['Volume vs normal', '×'],
     vol: ['Volatility', '%'], beta: ['Beta', ''], em: ['Earnings momentum', '/100'], an: ['Analyst view', '/100'], ns: ['News tone', '/100'],
-    p60: ['Model chance to beat (3M)', ''], up: ['Analyst upside', '%'], short: ['Short interest', '%'], mcb: ['Market cap (US$ bn)', 'bn'],
+    p60: ['Engine chance to beat (3M)', ''], up: ['Analyst upside', '%'], short: ['Short interest', '%'], mcb: ['Market cap (US$ bn)', 'bn'],
   };
   const val = (r, k) => k === 'mcb' ? (r.mc != null ? r.mc / 1e9 / (G.fx(r.ccy) || 1) : null) : k === 'p60' ? (r.p60 != null ? r.p60 * 100 : null) : r[k];
   const PRE = {
