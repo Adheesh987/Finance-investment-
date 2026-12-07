@@ -11,3 +11,4 @@ html5lib>=1.1
 transformers>=4.44
 openpyxl>=3.1
 lightgbm>=4.3
+arch>=7.0

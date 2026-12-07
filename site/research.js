@@ -218,3 +218,36 @@
     $('#btrun').onclick = () => go(false); $('#btopt').onclick = () => go(true);
   };
 })();
+
+// ================================================================ ML LABORATORY
+(() => {
+  const G = window.IDK, {$, $$, esc, px, pc, cls, D, ROUTES, main} = G;
+  let LABD = null;
+  const loadLab = async () => LABD = LABD || await fetch('data/lab.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null);
+  const HN = {1: '1 day', 5: '5 days', 20: '20 days (1 month)', 60: '60 days (3 months)', 90: '90 days', 180: '180 days (9 months)'};
+  const grade = m => !m ? ['–', 'mut'] : m.ic_t >= 2 && m.ic > 0 ? ['Real but small edge', 'up'] : m.ic > 0 && m.ic_t >= 1 ? ['Weak edge', ''] : ['No reliable edge', 'dn'];
+  G.loadLab = loadLab; G.labGrade = grade;
+  const P = v => v == null ? '–' : (v * 100).toFixed(1) + '%', N = (v, d = 3) => v == null ? '–' : (+v).toFixed(d);
+  ROUTES.lab = async arg => {
+    main.innerHTML = '<h1>ML laboratory</h1><p class="mut">Loading model results…</p>';
+    const L = await loadLab();
+    if (!L || !L.horizons) { main.innerHTML = '<h1>ML laboratory</h1><section class="card"><p class="mut">The first multi-horizon test runs with the next weekly retrain. Until then, see the 3-month engine\'s results under <a href="#help=j-bt">Help → Back-tested evidence</a>.</p></section>'; return; }
+    const H = Object.keys(L.horizons).sort((a, b) => a - b), sel = arg && L.horizons[arg] ? arg : '60';
+    const labels = D.model?.labels || {};
+    const m = L.horizons[sel], cal = m.cal || [], imp = (L.importance || {})[sel] || {};
+    main.innerHTML = `<h1>ML laboratory</h1>
+     <p class="sm mut">One classifier and one return model per forecast horizon, each trained only on data before its test period and scored on ${esc(L.universe)}. Version <b>${esc(L.version)}</b>, last trained ${esc(L.date)}, training data ${esc(L.train_from)} to ${esc(L.train_to)} (${(L.rows || 0).toLocaleString()} stock-weeks), ${L.features.length} inputs. Results are out-of-sample tests, not live trading, and past accuracy does not guarantee future accuracy.</p>
+     <section class="card"><h2>Every horizon, tested</h2><div class="scroll"><table class="sm"><thead><tr><th>Horizon</th><th>Verdict</th><th class="n">Rank IC (t)</th><th class="n">Direction right</th><th class="n">AUC</th><th class="n">Brier (base)</th><th class="n">MAE (predict 0)</th><th class="n hs">RMSE (predict 0)</th><th class="n">Top−bottom 20%</th><th class="n hs">Momentum IC</th><th class="n">Live IC (n)</th></tr></thead><tbody>
+      ${H.map(h => { const x = L.horizons[h], g = grade(x), lv = (L.live || {})[h]; return `<tr${h === sel ? ' style="font-weight:700"' : ''}><td><a href="#lab=${h}">${esc(HN[h] || h + ' days')}</a></td><td class="${g[1]}">${g[0]}</td><td class="n">${N(x.ic)} (${N(x.ic_t, 1)})</td><td class="n">${P(x.hit)}</td><td class="n">${N(x.auc)}</td><td class="n">${N(x.brier, 4)} (${N(x.brier_base, 4)})</td><td class="n">${P(x.mae)} (${P(x.mae_zero)})</td><td class="n hs">${P(x.rmse)} (${P(x.rmse_zero)})</td><td class="n ${cls(x.spread)}">${P(x.spread)}</td><td class="n hs">${N(x.mom_ic)}</td><td class="n">${lv ? `${N(lv.ic)} (${lv.n_forecasts})${lv.drift ? ' <span class="dn">drift</span>' : ''}` : '<span class="xs mut">collecting</span>'}</td></tr>`; }).join('')}</tbody></table></div>
+      <p class="xs mut">Rank IC: correlation between the forecast order and the real order of returns (0 = none; 0.03-0.05 is typical of real-world signals). t over 2 = unlikely to be luck. Brier score: lower is better; the number in brackets is always guessing the average, so a model must beat it. MAE/RMSE in brackets: forecasting zero excess return for everyone. Momentum IC: a simple 12-month-return baseline. Live IC: forecasts saved by the site and checked once the horizon has passed; "drift" flags a model whose last 8 live checks averaged below zero.</p></section>
+     <div class="grid g2e" style="margin-top:12px">
+      <section class="card"><h2>Calibration, ${esc(HN[sel] || sel)}</h2><p class="sm mut" style="margin-top:-4px">Stocks grouped by forecast probability, from least to most likely to beat the median. A well-calibrated model's bars climb from left to right.</p>
+       <svg viewBox="0 0 400 170" width="100%">${cal.map((c, i) => { const x = 10 + i * 38, y = v => 150 - (v - .35) / .3 * 140; return `<rect x="${x}" y="${Math.min(y(c.p_real), y(.5))}" width="28" height="${Math.abs(y(c.p_real) - y(.5))}" fill="${c.p_real >= .5 ? 'var(--up)' : 'var(--dn)'}" opacity=".7"/><circle cx="${x + 14}" cy="${y(c.p_pred)}" r="3" fill="var(--br)"/><text x="${x + 14}" y="166" font-size="9" text-anchor="middle" fill="var(--mut)">${c.bin}</text>`; }).join('')}<line x1="0" x2="400" y1="${150 - (.5 - .35) / .3 * 140}" y2="${150 - (.5 - .35) / .3 * 140}" stroke="var(--ln)" stroke-dasharray="3 3"/></svg>
+       <p class="xs mut">Bars: share that really beat the median (dashed line = 50%). Dots: the model's own average probability.</p>
+       <div class="scroll"><table class="sm"><thead><tr><th>Group</th><th class="n">Forecast</th><th class="n">Really beat</th><th class="n">80% of outcomes between</th></tr></thead><tbody>${cal.map(c => `<tr><td>${c.bin}</td><td class="n">${P(c.p_pred)}</td><td class="n ${c.p_real >= .5 ? 'up' : 'dn'}">${P(c.p_real)}</td><td class="n">${P(c.lo)} to ${P(c.hi)}</td></tr>`).join('')}</tbody></table></div></section>
+      <section class="card"><h2>What the ${esc(HN[sel] || sel)} model relies on</h2><div class="bars">${Object.entries(imp).map(([k, v]) => `<div class="b"><span class="xs">${esc(labels[k]?.[0] || k)}</span><span class="t"><i style="width:${Math.min(100, v / Math.max(...Object.values(imp)) * 100).toFixed(0)}%"></i></span></div>`).join('') || '<p class="mut sm">Appears after the next update.</p>'}</div>
+       <p class="xs mut">Share of the classifier's tree splits per input. Importance is not direction: it says the model uses an input, not whether high values are good.</p></section></div>
+     ${(L.versions || []).length ? `<section class="card" style="margin-top:12px"><h2>Model versions</h2><div class="scroll"><table class="sm"><thead><tr><th>Version</th><th>Trained</th>${H.map(h => `<th class="n">IC ${h}d</th>`).join('')}</tr></thead><tbody>${L.versions.slice().reverse().map(v => `<tr><td>${esc(v.version)}</td><td>${esc(v.date)}</td>${H.map(h => `<td class="n">${N(v.ic?.[h])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>` : ''}
+     <p class="xs mut">The 3-month score on each stock page also uses 13 other models and an honest nested blend; see <a href="#help=j-ab">the engine tests</a>. ARIMA-style models were not added for returns: daily stock returns have almost no linear autocorrelation, so they forecast close to zero. GARCH is used where it does work, for volatility: see the price bands on each stock page.</p>`;
+  };
+})();

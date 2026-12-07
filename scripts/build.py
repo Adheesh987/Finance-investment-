@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from config import MACRO, SECTORS, REGIONS, FX, ETF_CAT, THEMES
 import fetch, history, model, patterns, fscore, news, brief, sentiment, evidence
 from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS, ENGINE, FUND_FEATS, GROUP_FEATS
-import fundfeat, stockhist, macro
+import fundfeat, stockhist, macro, mlab
+LAB = {}
 from fetch import log, jload, jsave, clean, CACHE, region_of
 
 OUT = os.environ.get("OUT_DIR", "site/data")
@@ -48,6 +49,20 @@ def train_engine():
         except Exception as e:
             log("SEC fundamentals unavailable, those inputs count as neutral:", repr(e))
     P = panel(F, close, dates, horizon=63, member=member, groups=groups, feats=ENGINE)
+    LAB["close"] = close
+    lab_path = os.path.join(STATE, "mlab.json")
+    lab = jload(lab_path, {})
+    if time.time() - lab.get("ts", 0) > 6 * 86400 or lab.get("features") != ENGINE or os.environ.get("FULL_RETRAIN"):
+        log("ML lab: walk-forward for every horizon")
+        try:
+            lab = mlab.evaluate(P, close, ENGINE, log=log)
+            vers = jload(os.path.join(STATE, "lab_versions.json"), [])
+            vers.append({"version": lab["version"], "date": lab["date"], "ic": {h: v["ic"] for h, v in lab["horizons"].items()}})
+            jsave(os.path.join(STATE, "lab_versions.json"), vers[-52:])
+            jsave(lab_path, lab)
+        except Exception as e:
+            log("ML lab evaluation failed", repr(e))
+    LAB["report"] = lab
     rep_path = os.path.join(STATE, "model_report.json")
     rep = jload(rep_path, {})
     age = time.time() - rep.get("ts", 0)
@@ -318,6 +333,14 @@ def main():
     # final model fit on history, score today's cross-section in every region
     X, raw = live_features(px, uni, funds)
     ens, preds, importance, coef = model.train_final(P, rep["weights"], X, log=log, feats=ENGINE)
+    lab_pred, lab_imp, lab_live = {}, {}, {}
+    if LAB.get("report", {}).get("horizons"):
+        try:
+            lab_pred, lab_imp = mlab.predict(P, LAB["close"], ENGINE, X, LAB["report"], log=log)
+            mlab.snapshot(lab_pred, os.path.join(CACHE, "preds"))
+            lab_live = mlab.track(os.path.join(CACHE, "preds"), px["close"], log=log)
+        except Exception as e:
+            log("ML lab prediction failed", repr(e))
     ml = pd.Series(index=X.index, dtype=float)
     votes = {}
     for reg in X["region"].unique():
@@ -349,6 +372,10 @@ def main():
                         if hp:
                             wk = LA[t].dropna().resample("W-FRI").last().dropna()
                             hp["weekly"] = [[str(d_.date()), round(float(v_), 4)] for d_, v_ in wk.items()]
+                            try:
+                                hp["garch"] = mlab.garch_band(LA[t].pct_change(fill_method=None))
+                            except Exception:
+                                pass
                             hist[t] = hp
                     except Exception as e:
                         log("history profile failed", t, repr(e)[:120])
@@ -732,7 +759,7 @@ def main():
         item = {"t": t, "n": name, "r": reg, "web": _web, "idx": list(dict.fromkeys(u.get("idx", []))), "sec": sectors[t], "ind": info.get("industry") or u.get("industry"),
                 "ccy": info.get("currency") or REGIONS[reg][1], "px": r2(s.iloc[-1], 4), "d1": chg(t, 1), "w1": chg(t, 5), "m1": chg(t, 21),
                 "m3": chg(t, 63), "y1": chg(t, 252), "ytd": ytd(t), "mc": info.get("marketCap"), "pe": r2(info.get("trailingPE"), 1),
-                "fpe": r2(info.get("forwardPE"), 1), "pb": r2(info.get("priceToBook"), 2), "ps": r2(info.get("priceToSalesTrailing12Months"), 2), "evx": r2(info.get("enterpriseToEbitda"), 1), "dy": r2(m.get("dy") * 100, 2) if m.get("dy") and m.get("dy") < 0.15 else None,   # >15% is almost always a one-off special payout
+                "fpe": r2(info.get("forwardPE"), 1), "pb": r2(info.get("priceToBook"), 2), "ps": r2(info.get("priceToSalesTrailing12Months"), 2), "evx": r2(info.get("enterpriseToEbitda"), 1), "p60": (lab_pred.get(t) or {}).get("60", {}).get("p_cal"), "e60": (lab_pred.get(t) or {}).get("60", {}).get("e"), "dy": r2(m.get("dy") * 100, 2) if m.get("dy") and m.get("dy") < 0.15 else None,   # >15% is almost always a one-off special payout
                 "sc": r2(total.get(t), 0), "rt": rating.get(t, "Hold"), "ml": r2(ml.get(t), 0),
                 "fv": r2(sc.get("value"), 0), "fq": r2(sc.get("quality"), 0), "fg": r2(sc.get("growth"), 0),
                 "an": r2(sc.get("analyst"), 0), "st": r2(stab.get(t), 0), "fs": m.get("fscore"),
@@ -784,6 +811,7 @@ def main():
             "raw": {k: r2(v, 4) for k, v in raw.get(t, {}).items() if k in ENGINE},
             "check": checks.get(t),
             "hist": hist.get(t),
+            "lab": lab_pred.get(t),
         })
         jsave(os.path.join(OUT, "s", t.replace("^", "_") + ".json"), detail)
 
@@ -831,6 +859,14 @@ def main():
     now = datetime.now(timezone.utc)
     jsave(os.path.join(OUT, "screener.json"), {"asof": str(close.index[-1].date()), "rows": scr})
     jsave(os.path.join(OUT, "markets.json"), {"board": board, "sectors": sectors_out, "fx": fx})
+    try:
+        L = dict(LAB.get("report") or {})
+        L["importance"] = lab_imp
+        L["live"] = lab_live
+        L["versions"] = jload(os.path.join(STATE, "lab_versions.json"), [])
+        jsave(os.path.join(OUT, "lab.json"), L)
+    except Exception as e:
+        log("lab.json failed", repr(e))
     if not OFFLINE:
         try:
             M = macro.fetch(log=log)

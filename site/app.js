@@ -875,6 +875,27 @@ function wireVal(d) {
   draw();
 }
 
+// ---- ML forecasts by horizon (from the ML lab) and a GARCH price band
+function labHTML(d) {
+  const Z = d.lab, Gb = d.hist?.garch;
+  if (!Z && !Gb) return '';
+  const HN = {1: '1 day', 5: '5 days', 20: '1 month', 60: '3 months', 90: '90 days', 180: '9 months'};
+  const P = v => v == null ? '–' : (v * 100).toFixed(1) + '%';
+  return `<section class="card" id="j-lab" style="margin-top:12px"><h2>Model forecasts by horizon <span class="tag">estimates</span></h2>
+   <p class="sm mut" style="margin-top:-4px">Separate models for each horizon, each tested on history before use. "Chance to beat" is the share of stocks with similar forecasts that really beat the median stock in testing, not the model's raw output. Ranges show where 80% of those stocks ended up. All relative to the median stock in its market, not absolute returns.</p>
+   ${Z ? `<div class="scroll"><table class="sm"><thead><tr><th>Horizon</th><th class="n">Chance to beat the median stock</th><th class="n">Expected vs median</th><th class="n">80% of similar cases</th><th>How good this horizon's model is</th></tr></thead><tbody>
+    ${Object.keys(Z).sort((x, y) => x - y).map(h => { const z = Z[h]; return `<tr><td>${HN[h] || h + ' days'}</td><td class="n ${z.p_cal >= .53 ? 'up' : z.p_cal <= .47 ? 'dn' : ''}">${P(z.p_cal)}</td><td class="n ${cls(z.e)}">${z.e > 0 ? '+' : ''}${P(z.e)}</td><td class="n">${P(z.lo)} to ${P(z.hi)}</td><td class="lgrade" data-h="${h}"><span class="xs mut">…</span></td></tr>`; }).join('')}</tbody></table></div>
+    <p class="xs mut">A near-50% chance means the models see nothing unusual. Never treat a forecast alone as a reason to buy. <a href="#lab">See every model's test results</a>.</p>` : ''}
+   ${Gb ? `<h3 style="margin-top:10px">Volatility band (GARCH)</h3><p class="sm">Over the next ${Gb.days} trading days, a GARCH(1,1) model expects swings of about <b>±${(Gb.sigma * 100).toFixed(1)}%</b> (${Gb.ann}% a year; the last 3 months ran at ±${(Gb.hist_sigma * 100).toFixed(1)}%). On that basis the price would stay between <b>${px(d.px * (1 + Gb.lo), d.ccy)}</b> and <b>${px(d.px * (1 + Gb.hi), d.ccy)}</b> about 80% of the time.</p>
+    <p class="xs mut">GARCH forecasts the size of moves, not their direction. Real markets have more surprises than the model assumes, especially around earnings.</p>` : ''}
+  </section>`;
+}
+async function fillLabGrades() {
+  const cells = $$('.lgrade'); if (!cells.length || !window.IDK.loadLab) return;
+  const L = await window.IDK.loadLab();
+  cells.forEach(c => { const m = L?.horizons?.[c.dataset.h], g = window.IDK.labGrade(m); c.innerHTML = m ? `<span class="${g[1]}">${g[0]}</span> <span class="xs mut">IC ${m.ic.toFixed(3)}, t ${m.ic_t ?? '–'}</span>` : '<span class="xs mut">not tested</span>'; });
+}
+
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
 }
@@ -993,7 +1014,7 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Valuation', [['vm', 'Valuation models']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Valuation'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Forecasts', [['lab', 'By horizon']]], ['Valuation', [['vm', 'Valuation models']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
     <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y'], ['y5', '5Y'], ['max', 'Max']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
@@ -1085,6 +1106,7 @@ ROUTES.s = async t => {
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
   </div></div>
+   ${labHTML(d)}
    ${valHTML(d)}
    ${techHTML(d)}
    ${histHTML(d)}
@@ -1140,6 +1162,7 @@ ROUTES.s = async t => {
     if (e.target.id === 'subp') { SUBP = e.target.value; store.set('id_subp', SUBP); }
     drawChart(); };
   try { wireVal(d); } catch (e) { console.warn('valuation', e); }
+  fillLabGrades();
   $('#avoidb').onclick = () => { const on = AV().t.includes(t); setAvoid(v => ({...v, t: on ? v.t.filter(x => x !== t) : [...v.t, t]})); $('#avoidb').textContent = on ? 'Avoid' : 'Avoided';
     toast(on ? `${t} removed from your avoid list` : `${t} won't appear in your picks or autopilot. Undo here or in My preferences.`); };
   $('#watch').onclick = () => { let W = store.get('id_watch', []); W = W.includes(t) ? W.filter(x => x !== t) : [...W, t]; store.set('id_watch', W); $('#watch').textContent = W.includes(t) ? '★ Watching' : '☆ Watch'; };
@@ -1913,7 +1936,7 @@ function megaMenu() {
       ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]]],
     '#news': [['News', [['#news', 'Top stories'], ['#home=news', "Today's key headlines"]]],
       ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
-    '#sim': [['Simulator', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]], ['My money', [['#pf', 'My real portfolio and risk'], ['#bt', 'Strategy backtester']]],
+    '#sim': [['Simulator', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]], ['My money', [['#pf', 'My real portfolio and risk'], ['#bt', 'Strategy backtester']]], ['Models', [['#lab', 'ML laboratory'], ['#help=j-ab', 'Engine upgrade tests']]],
       ['Set up', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#home=ideas', 'Ideas to practise with']]],
       ['Learn', [['#help@j-g9', 'Simulator terms'], ['#help@j-g8', 'Options terms'], ['#help@j-g5', 'Risk terms']]]],
     '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
