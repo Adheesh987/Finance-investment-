@@ -361,7 +361,7 @@ ROUTES.home = arg => {
    <div class="grid g2"><div class="col">
     <section class="card"><h2>Take note</h2>${(B.watch || []).map(w => `<div class="li"><span><div class="nm">${w.t ? `<a href="#s-${esc(w.t)}">${esc(w.h)}</a>` : esc(w.h)}</div><div class="sub" style="white-space:normal;display:block">${esc(w.x)}</div></span></div>`).join('') || '<div class="empty">Nothing unusual flagged.</div>'}</section>
    </div><div class="col">
-    <section class="card"><h2>Avoid for now</h2><p class="sm mut" style="margin-top:-4px">The weakest names the engine sees in each market.</p>${Object.entries(B.avoid || {}).flatMap(([k, a]) => a.slice(0, 2).map(r => ({...r, k}))).slice(0, 10).map(r => `<a class="li" href="#s-${esc(r.t)}"><span><div class="nm">${esc(r.n)}</div><div class="sub">${esc(REG[r.k])} · 1M ${pc(r.m1)}</div></span><span class="r">${pill(r.rt)}</span></a>`).join('') || '<div class="empty">Nothing to flag.</div>'}</section>
+    <section class="card"><h2>Avoid for now</h2><p class="sm mut" style="margin-top:-4px">The weakest names the engine sees in each market, and why.</p>${Object.entries(B.avoid || {}).flatMap(([k, a]) => a.slice(0, 2).map(r => ({...(BY[r.t] || r), k}))).slice(0, 10).map(r => `<a class="li" href="#s-${esc(r.t)}" style="align-items:start"><span><div class="nm">${esc(r.n)} <span class="xs mut">${esc(r.t)} · ${esc(REG[r.k])}</span></div><div class="sm" style="margin-top:3px">${esc(avoidSummary(r))}</div><div class="sub">1M ${pc(r.m1)} · 1Y ${pc(r.y1)}${r.pe ? ` · P/E ${num(r.pe, 1)}` : ''}${r.vol != null ? ` · swings ${r.vol}% a year` : ''}</div></span><span class="r">${pill(r.rt)}<div class="xs mut m">score ${r.sc ?? '–'}</div></span></a>`).join('') || '<div class="empty">Nothing to flag.</div>'}</section>
    </div></div>
   </div>`;
   const showTab = k => { sessionStorage.setItem('id_htab', k); $$('#htabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k)); $$('.hpanel').forEach(p => p.hidden = p.dataset.p !== k); if (k === 'picks') drawTrack(); balanceCols(); };
@@ -371,7 +371,7 @@ ROUTES.home = arg => {
   const drow = (r, extra) => { const e = expOut(r); return `<a class="li" href="#s-${esc(r.t)}"><span><div class="nm">${esc(r.n)} <span class="xs mut">${esc(r.t)}</span></div><div class="sub">${extra || esc(why1(r))}</div></span><span class="r">${pill(r.rt)}<div class="xs m ${cls(e)}">${e != null ? '3M ' + pc(e) + ' vs mkt' : pc(r.d1, 2)}</div></span></a>`; };
   const DB = {
     buy: ['Highest scores in your markets, diversified by sector. 3M figure = how stocks with similar signals did vs the market in testing.', () => myPicks(P.markets, 8).map(r => drow(r)).join('')],
-    sell: ['Weakest large companies. If you own these, consider selling; if not, avoid.', () => inMk.filter(r => r.rt.includes('Sell') && bigM(r)).sort((a, b) => a.sc - b.sc).slice(0, 8).map(r => drow(r)).join('')],
+    sell: ['Weakest large companies. If you own these, consider selling; if not, avoid.', () => inMk.filter(r => r.rt.includes('Sell') && bigM(r)).sort((a, b) => a.sc - b.sc).slice(0, 8).map(r => drow(r, `<span class="dn"><b>Why avoid:</b></span> ${esc(avoidSummary(r))}`)).join('')],
     opt: ['Directional ideas from the trade plans. Check live premiums in Moomoo; options can lose 100% of what you pay.', () => [...inMk.filter(r => r.rt === 'Strong Buy' && bigM(r)).sort((a, b) => b.sc - a.sc).slice(0, 4), ...inMk.filter(r => r.rt === 'Strong Sell' && bigM(r)).sort((a, b) => a.sc - b.sc).slice(0, 4)].map(optPlay).filter(Boolean).map(o => drow(o.r, `<b class="${o.side === 'Long' ? 'up' : 'dn'}">${o.side === 'Long' ? 'Calls / sell puts' : 'Puts / bear spreads'}:</b> ${esc(o.text.split(': ')[1] || o.text)}`)).join('')],
     win: ["Today's biggest gainers among large companies, and whether the move is likely to last.", () => inMk.filter(r => bigM(r) && r.d1 != null).sort((a, b) => b.d1 - a.d1).slice(0, 8).map(r => { const [l, c, x] = moveCall(r); return drow(r, `<b class="${c}">${pc(r.d1, 2)} · ${l}</b> ${esc(x)}`); }).join('')],
     lose: ["Today's biggest losers among large companies: bounce or more pain?", () => inMk.filter(r => bigM(r) && r.d1 != null).sort((a, b) => a.d1 - b.d1).slice(0, 8).map(r => { const [l, c, x] = moveCall(r); return drow(r, `<b class="${c}">${pc(r.d1, 2)} · ${l}</b> ${esc(x)}`); }).join('')],
@@ -1144,7 +1144,7 @@ ROUTES.mk = reg => {
    ${etfs.length ? `<section class="card" id="h-etf"><h2>${esc(REG[reg])} ETFs ranked</h2><p class="sm mut" style="margin-top:-4px">Best value to buy first; stretched ones flagged.</p>${etfs.map(r => rowPlan(r).replace('</summary>', `${r.rsi > 70 ? '<span class="tag dn">Stretched</span>' : r.rsi < 35 ? '<span class="tag up">Oversold</span>' : ''}</summary>`)).join('')}</section>` : ''}
    ${reitsL.length ? `<section class="card" id="h-reit"><h2>${esc(REG[reg])} REITs</h2>${reitsL.slice(0, 12).map(r => rowPlan(r).replace('</summary>', `<span class="xs mut">${esc((r.cat || '').replace('REIT - ', ''))}${r.dy ? ' · yield ' + num(r.dy, 1) + '%' : ''}</span></summary>`)).join('')}</section>` : ''}
   </div><div class="col">
-   <section class="card" id="h-short"><h2>Overpriced or weak: avoid / short</h2>${shorts.map(r => rowPlan({...r, rt: r.rt.includes('Sell') ? r.rt : 'Sell'})).join('') || '<div class="empty">Nothing stretched right now.</div>'}</section>
+   <section class="card" id="h-short"><h2>Overpriced or weak: avoid / short</h2>${shorts.map(r => rowPlan({...r, rt: r.rt.includes('Sell') ? r.rt : 'Sell'}).replace('<details class="pdx">', `<p class="sm" style="margin:2px 4px 6px"><b class="dn">Why avoid:</b> ${esc(avoidSummary(r))}</p><details class="pdx">`)).join('') || '<div class="empty">Nothing stretched right now.</div>'}</section>
    <section class="card" id="h-sec"><h2>Sectors this month</h2><div class="bars">${G.map(g => { const w = Math.min(50, Math.abs(g.m1 || 0) * 3); return `<div class="b"><a class="xs" href="#list=sec:${encodeURIComponent(g.k)}">${esc(g.k)}</a><span class="t"><i style="left:${(g.m1 || 0) < 0 ? 50 - w : 50}%;width:${w}%;background:${(g.m1 || 0) < 0 ? 'var(--dn)' : 'var(--up)'}"></i></span><span class="m xs ${cls(g.m1)}" style="text-align:right">${pc(g.m1)}</span></div>`; }).join('')}</div></section>
    <section class="card" id="h-news"><h2>Key news</h2>${topN.map(newsCard).join('') || '<div class="empty">No market-specific headlines yet.</div>'}</section>
   </div></div>`;
@@ -1152,10 +1152,29 @@ ROUTES.mk = reg => {
   sideNav($('#xnav'));
 };
 // what the story says, then what it means for the stocks it names
+// who else a story can move: same-industry rivals of the named companies, plus groups sensitive to the story's topic
+const TOPIC_HIT = {'Fed & rates': ['Rate-sensitive', r => /bank|reit|real estate|insurance|mortgage|utilities/i.test((r.ind || '') + ' ' + (r.sec || ''))],
+  'Energy & commodities': ['Commodity producers', r => /oil|gas|coal|gold|silver|copper|steel|aluminum|mining|metals/i.test(r.ind || '')],
+  'Tech & AI': ['AI and chip stocks', r => /semiconductor|software|computer hardware|electronic components|information technology/i.test(r.ind || '')],
+  'Crypto': ['Crypto-linked', r => ['COIN', 'MSTR', 'HOOD', 'MARA', 'RIOT', 'CLSK', 'IBIT'].includes(r.t)],
+  'Singapore': ['Singapore heavyweights', r => r.r === 'SG' && (r.mc || 0) > 5e9]};
+const shortName = n => { const w = String(n || '').replace(/,?\s+(inc|corp|corporation|co|ltd|limited|plc|holdings?|group|company|n\.?v|s\.?a|ag|se|lp|llc)\b\.?/gi, '').replace(/[,.]$/, '').trim().split(/\s+/);
+  let k = w.length <= 2 || w[0].length <= 4 || /^(bank|first|united|general|american|national|china|japan|singapore|hong|new|great|global)$/i.test(w[0]) ? 2 : 1; if (/^(of|&|and|de)$/i.test(w[1] || '')) k = 3; return w.slice(0, k).join(' '); };
+function alsoHit(T, topics, n = 4) {
+  const seen = new Set(T.map(r => r.t)), out = [];
+  for (const r of T) {
+    D.scr.filter(x => !seen.has(x.t) && x.ind && x.ind === r.ind && !isFund(x)).sort((a, b) => (b.mc || 0) - (a.mc || 0)).slice(0, 2)
+      .forEach(x => { seen.add(x.t); out.push([x, `rival of ${shortName(r.n)}`]); });
+  }
+  for (const tp of topics || []) { const H = TOPIC_HIT[tp]; if (!H) continue;
+    D.scr.filter(x => !seen.has(x.t) && !isFund(x) && H[1](x)).sort((a, b) => (b.mc || 0) - (a.mc || 0)).slice(0, 2).forEach(x => { seen.add(x.t); out.push([x, H[0].toLowerCase()]); }); }
+  return out.slice(0, n);
+}
 function newsBody(n) {
   const S = String(n.summary || '').replace(/\s+/g, ' ').trim(), T = (n.tickers || []).map(t => BY[t]).filter(Boolean).slice(0, 3);
   const mean = T.map(r => `${r.n} is rated ${r.rt} (score ${r.sc}${r.d1 != null ? `, ${pc(r.d1, 1)} today` : ''})`).join('; ');
-  return `${n.why ? `<div class="sm" style="margin-top:2px">${esc(n.why)}</div>` : ''}${S && S.toLowerCase() !== String(n.title).toLowerCase() ? `<p class="nsum" tabindex="0" title="Tap to read more">${esc(S)}</p>` : ''}${mean ? `<div class="xs" style="margin-top:3px"><b>What it means:</b> ${esc(mean)}.</div>` : ''}`;
+  const tone = n.sent > .2 ? 'good' : n.sent < -.2 ? 'bad' : null, A = alsoHit(T, n.topics);
+  return `${n.why ? `<div class="sm" style="margin-top:2px">${esc(n.why)}</div>` : ''}${S && S.toLowerCase() !== String(n.title).toLowerCase() ? `<p class="nsum" tabindex="0" title="Tap to read more">${esc(S)}</p>` : ''}${mean ? `<div class="xs" style="margin-top:3px"><b>What it means:</b> ${esc(mean)}.${tone ? ` The tone is ${tone} for them; watch whether today's move holds.` : ''}</div>` : ''}${A.length ? `<div class="xs alsohit" style="margin-top:3px"><b>Could also move:</b> ${A.map(([r, why]) => `<a href="#s-${esc(r.t)}">${esc(r.n)}</a> <span class="mut">(${esc(why)}, ${esc(r.rt)}${r.d1 != null ? `, ${pc(r.d1, 1)} today` : ''})</span>`).join(' · ')}</div>` : ''}`;
 }
 document.addEventListener('click', e => { const s = e.target.closest('.nsum'); if (s) s.classList.toggle('open'); });
 function newsCard(n, i) {
@@ -1278,9 +1297,30 @@ function rowWhy(r) {
   if (r.vol != null && r.vol <= 20) add(1, 60, `Calm stock: swings about ${r.vol}% a year`);
   if (r.rsi > 72) add(-1, 65, `RSI ${r.rsi}: has run hot, a pullback is likely`);
   if (r.vol != null && r.vol >= 50) add(-1, 60, `Very volatile: swings about ${r.vol}% a year`);
+  if (r.fq != null && r.fq <= 25) add(-1, 100 - r.fq, `Weaker profits and balance sheet than ${100 - r.fq}% of its sector`);
+  if (r.fg != null && r.fg <= 25) add(-1, 95 - r.fg, `Growing slower than ${100 - r.fg}% of its sector`);
+  if (r.fs != null && r.fs <= 3) add(-1, 72, `Piotroski F-score ${r.fs}/9: financial health deteriorating`);
+  if (r.em != null && r.em <= 25) add(-1, 68, 'Last earnings missed forecasts');
+  if (r.an != null && r.an <= 25) add(-1, 62, 'Analysts are cutting ratings or targets');
+  if (r.short != null && r.short >= 10) add(-1, 58 + Math.min(r.short, 30), `${num(r.short, 1)}% of shares sold short: many investors bet against it`);
+  if (r.ns != null && r.ns <= -0.3) add(-1, 55, 'Recent news tone is negative');
+  if (r.y1 != null && r.y1 <= -30) add(-1, 64, `Down ${(-r.y1).toFixed(0)}% over the past year`);
   return {pros: L.filter(x => x.d > 0).sort((a, b) => b.w - a.w), cons: L.filter(x => x.d < 0).sort((a, b) => b.w - a.w)};
 }
+// a plain-English case against a stock: what's wrong, how weak it ranks, and what to do
+function avoidSummary(r) {
+  const W = rowWhy(r), cons = W.cons.slice(0, 3).map(x => x.t), e = expEx(r), pct = r.sc != null ? Math.max(1, Math.round(100 - r.sc)) : null;
+  const what = cons.length ? cons.join('; ') : 'weak scores across value, quality, growth and trend';
+  const good = W.pros[0] ? ` On the plus side: ${W.pros[0].t.charAt(0).toLowerCase() + W.pros[0].t.slice(1)}.` : '';
+  return `${what}. Score ${r.sc ?? '–'}/100${pct ? `, in the weaker part of ${REG[r.r] || 'its market'}` : ''}; similar setups lagged the market by about ${pc(Math.abs(Math.min(e ?? 0, -0.1)), 1).replace('+', '')} over 3 months in testing.${good} If you own it, consider trimming; if not, wait until the rating improves.`;
+}
 const expEx = r => { let e = (r.sc - 50) * 0.12; const cal = (D.model?.calibration || [])[Math.min(9, Math.floor((r.ml ?? 50) / 10))]; if (cal) e = e * 0.5 + cal.avg_excess * 100 * 0.5; return r.rt.includes('Buy') ? Math.max(e, 0.5) : r.rt.includes('Sell') ? Math.min(e, -0.5) : e; };
+function avoidCard(r) {
+  return `<div class="idea"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><a href="#s-${esc(r.t)}" style="min-width:0;display:flex;gap:10px;align-items:center">${logo(r.n, r.web, 36)}<span style="min-width:0"><div class="nm">${esc(r.n)}</div><div class="xs mut">${esc(r.t)} · ${esc(REG[r.r])} · ${esc(r.sec || '')}</div></span></a><div class="r">${pill(r.rt)}<div class="xs mut">score ${r.sc}</div></div></div>
+   <div class="row" style="gap:14px;margin:6px 0"><span class="m">${px(r.px, r.ccy)}</span><span class="xs">1Y <b class="${cls(r.y1)}">${pc(r.y1)}</b></span><span class="xs">3M <b class="${cls(r.m3)}">${pc(r.m3)}</b></span></div>
+   <p class="sm" style="margin:0"><b class="dn">Why avoid:</b> ${esc(avoidSummary(r))}</p>
+   <div class="row" style="gap:6px;margin-top:6px"><a href="#s-${esc(r.t)}"><button class="ghost" style="min-height:32px">Full analysis</button></a>${SIM.pos[r.t] ? `<button class="sell" data-ticket="${esc(r.t)}" data-side="SELL" style="min-height:32px">Sell</button>` : ''}</div></div>`;
+}
 function ideaCard(r, why) {
   const W = rowWhy(r), e = expEx(r);
   return `<div class="idea"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><a href="#s-${esc(r.t)}" style="min-width:0;display:flex;gap:10px;align-items:center">${logo(r.n, r.web, 36)}<span style="min-width:0"><div class="nm">${esc(r.n)}</div><div class="xs mut">${esc(r.t)} · ${esc(REG[r.r])} · ${esc(isFund(r) ? (r.cat || r.cls) : r.sec || '')}</div></span></a><div class="r">${pill(r.rt)}<div class="xs mut">score ${r.sc}</div></div></div>
@@ -1312,7 +1352,7 @@ ROUTES.ideas = () => {
   <section class="card" style="margin-top:12px" id="i-top"><h2>Top 10 across all markets</h2><p class="sm mut" style="margin-top:-6px">Highest overall scores, max 2 per sector and 4 per market, liquid names only.</p><div class="ideas">${top.map((r, i) => ideaCard(r, `#${i + 1} overall`)).join('')}</div></section>
   ${Object.keys(REG).map(k => { const L = div(S.filter(r => r.r === k && buy(r) && r.cls !== 'Fund').sort((a, b) => b.sc - a.sc), 3); return L.length ? `<section class="card" style="margin-top:12px" id="i-${k}"><h2>Best in ${esc(REG[k])}</h2><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div><p class="xs" style="margin:6px 0 0"><a href="#mk=${k}">Everything in ${esc(REG[k])} →</a></p></section>` : ''; }).join('')}
   ${groups.map((g, i) => [...g, i]).filter(g => g[2].length).map(([h, sub, L, ev, gi]) => `<section class="card" style="margin-top:12px" id="i-g${gi}"><h2>${esc(h)}</h2><p class="sm mut" style="margin-top:-6px">${esc(sub)} <i>${esc(ev)}</i></p><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div></section>`).join('')}
-  ${avoid.length ? `<section class="card" style="margin-top:12px" id="i-avoid"><h2>Avoid or take profit</h2><p class="sm mut" style="margin-top:-6px">Lowest-ranked liquid stocks. If you own one, this is where I'd trim first.</p><div class="ideas">${avoid.map(r => ideaCard(r)).join('')}</div></section>` : ''}`;
+  ${avoid.length ? `<section class="card" style="margin-top:12px" id="i-avoid"><h2>Avoid or take profit</h2><p class="sm mut" style="margin-top:-6px">Lowest-ranked liquid stocks. If you own one, this is where I'd trim first.</p><div class="ideas">${avoid.map(r => avoidCard(r)).join('')}</div></section>` : ''}`;
 };
 // ------------------------------------------------------------ SIMULATOR: two accounts
 function posRows(S) {
@@ -1634,14 +1674,13 @@ function megaMenu() {
     '#sim': [['Simulator', [['#sim', 'My portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],
       ['Set up', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#ideas', 'Ideas to practise with']]],
       ['Learn', [['#help@j-g9', 'Simulator terms'], ['#help@j-g8', 'Options terms'], ['#help@j-g5', 'Risk terms']]]],
-    '#compare': [['Compare', [['#compare', 'Compare up to 4 stocks'], ['#compare=AAPL,MSFT', 'Example: Apple vs Microsoft'], ['#compare=D05.SI,O39.SI,U11.SI', 'Example: Singapore banks']]]],
     '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
       ['Glossary', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
       ['More terms', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
       ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help@j-me', 'Methods and research']]]]};
   const CTA = {'#home': ['Live prices are on', '#markets=macro', 'See all markets'], '#ideas': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'],
     '#help': ['Stuck? Ask the admin directly', '#help@j-chat', 'Send a message'], '#explore': ['Filter out what you never want to see', '#me@avoid', 'Edit avoid list'], '#markets': ['Tap any sector row to see its stocks', '#markets=sectors', 'Open sector map'],
-    '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories'], '#compare': ['The verdict on which one wins comes first', '#compare', 'Start comparing']};
+    '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories']};
   [...nav.querySelectorAll(':scope > a')].forEach(x => {
     const cols = M[x.getAttribute('href')]; if (!cols) return;
     const w = document.createElement('div'); w.className = 'mm'; x.replaceWith(w); w.appendChild(x);

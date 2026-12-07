@@ -390,3 +390,4 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 .mm.open>a::after{transform:rotate(-135deg) translateY(-1px)}
 .mm.open>a{color:var(--br)}
 @media(max-width:900px){.mmp{display:none!important}}
+.alsohit a{color:var(--br)}
