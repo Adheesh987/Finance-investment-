@@ -787,6 +787,9 @@ function histHTML(d) {
 // ---- chart indicators (computed in the browser by ta.js from the daily bars)
 const INDS = [['sma100', 'SMA 100', '#e879f9'], ['ema20', 'EMA 20', '#a78bfa'], ['ema50', 'EMA 50', '#fbbf24'], ['ema100', 'EMA 100', '#f472b6'], ['ema200', 'EMA 200', '#22d3ee'],
   ['bb', 'Bollinger', '#94a3b8'], ['vwap', 'VWAP 20d', '#34d399'], ['ichi', 'Ichimoku', '#60a5fa'], ['fib', 'Fibonacci', '#f59e0b'], ['sr', 'Support / resistance', '#ef4444'], ['vp', 'Volume profile', '#a3a3a3']];
+const INDT = {sma100: 'Average closing price of the last 100 days', ema20: 'Exponential average of 20 days: reacts faster to recent prices', ema50: 'Exponential average of 50 days', ema100: 'Exponential average of 100 days', ema200: 'Exponential average of 200 days: the long-term trend',
+  bb: 'Bollinger Bands: a band 2 standard deviations around the 20-day average. Price near the top band is stretched up, near the bottom stretched down', vwap: 'Average price paid over 20 days, weighted by volume', ichi: 'Ichimoku: Japanese trend system. Price above the cloud = uptrend, below = downtrend',
+  fib: 'Fibonacci levels: 23.6%, 38.2%, 50%, 61.8% pullback points of the last year’s move, where traders often expect pauses', sr: 'Support (green) and resistance (red): prices where the stock turned before', vp: 'Volume profile: how much traded at each price over the last year; the highlighted bar is the most traded price'};
 const SUBS = [['none', 'Lower panel: none'], ['rsi', 'RSI (14)'], ['macd', 'MACD'], ['stoch', 'Stochastic'], ['adx', 'ADX'], ['cci', 'CCI'], ['obv', 'On-balance volume'], ['roc', 'Rate of change (12)']];
 function overlays(rows) {
   if (!window.TA || rows.length < 30) return {over: [], hlines: []};
@@ -1113,7 +1116,7 @@ ROUTES.s = async t => {
      <div class="seg" id="ctype"><button data-c="candle" aria-pressed="${chartType === 'candle'}">Candles</button><button data-c="line" aria-pressed="${chartType === 'line'}">Line</button></div></div>
     <div class="fig" id="chart" style="margin-top:8px"></div>
     <div class="xs mut" id="intranote" style="margin-top:4px"></div>
-    <div class="row xs" style="margin-top:6px;flex-wrap:wrap;gap:6px 10px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">SMA ${n}</span></label>`).join('')}${INDS.map(([k, l, c]) => `<label class="switch"><input type="checkbox" data-i="${k}" ${IND[k] ? 'checked' : ''}><span style="color:${c};font-weight:600">${l}</span></label>`).join('')}
+    <div class="row xs" style="margin-top:6px;flex-wrap:wrap;gap:6px 10px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">SMA ${n}</span></label>`).join('')}${INDS.map(([k, l, c]) => `<label class="switch" title="${esc(INDT[k] || '')}"><input type="checkbox" data-i="${k}" ${IND[k] ? 'checked' : ''}><span style="color:${c};font-weight:600">${l}</span></label>`).join('')}
      <select id="subp" aria-label="Lower panel" style="font-size:.8rem;padding:2px 6px">${SUBS.map(([k, l]) => `<option value="${k}" ${SUBP === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="mut">▲▼ candlestick patterns</span></div>
     <div id="subpane" style="margin-top:4px"></div>
    </section>
