@@ -177,11 +177,10 @@ def live_ratios(funds, prices):
     rows = {}
     for t, f in funds.items():
         A = (f or {}).get("annual") or []
-        if not A:
-            continue
         m = lambda r: {"rev": r.get("revenue"), "cogs": r.get("cogs"), "gross": r.get("gross"), "net": r.get("net"), "cfo": r.get("cfo"),
                        "opinc": r.get("opinc"), "eps": r.get("eps"), "shares": r.get("shares"), "assets": r.get("assets"), "equity": r.get("equity")}
-        cur, prev = m(A[-1]), (m(A[-2]) if len(A) > 1 else None)
+        cur = m(A[-1]) if A else {}
+        prev = m(A[-2]) if len(A) > 1 else None
         R = ratios(cur, prev, prices.get(t))
         info = (f or {}).get("info") or {}
         inv = lambda k: (1 / float(info[k])) if isinstance(info.get(k), (int, float)) and info.get(k) not in (0, None) and np.isfinite(info[k]) else None
@@ -189,5 +188,6 @@ def live_ratios(funds, prices):
             v = inv(ik)
             if v is not None and abs(v) < 50:
                 R[k] = v
-        rows[t] = R
+        if any(v is not None for v in R.values()):
+            rows[t] = R
     return pd.DataFrame.from_dict(rows, orient="index")

@@ -10,7 +10,8 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(__file__))
 from config import MACRO, SECTORS, REGIONS, FX, ETF_CAT, THEMES
 import fetch, history, model, patterns, fscore, news, brief, sentiment, evidence
-from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS
+from features import build_raw, panel, FEATURES, LABELS, MARKET_FEATS, ENGINE, FUND_FEATS, GROUP_FEATS
+import fundfeat
 from fetch import log, jload, jsave, clean, CACHE, region_of
 
 OUT = os.environ.get("OUT_DIR", "site/data")
@@ -26,19 +27,34 @@ def r2(x, n=2):
 # ------------------------------------------------------------------ 1. engine training on point-in-time history
 def train_engine():
     hcache = history.download(os.path.join(CACHE, "hist")) if not OFFLINE else os.environ.get("HIST_DIR", os.path.join(CACHE, "hist"))
-    close, vol, hi, lo, spy, member = history.load(hcache)
+    close, vol, hi, lo, spy, member, rawc = history.load(hcache, with_raw=True)
     log("history", close.shape, "last", close.index[-1].date())
     F = build_raw(close.astype("float32"), vol.astype("float32"), spy, hi.astype("float32"), lo.astype("float32"))
     dates = close.index[260::5]
     dates = dates[dates >= "2005-01-01"]
-    P = panel(F, close, dates, horizon=63, member=member)
+    groups = {}
+    if any(k in FUND_FEATS or k in GROUP_FEATS for k in ENGINE) and not OFFLINE:
+        # point-in-time company fundamentals from SEC filings (cached; each filing used 120 days after year end)
+        try:
+            sc = os.path.join(CACHE, "sec")
+            os.makedirs(sc, exist_ok=True)
+            t2c = fundfeat.ticker_cik(sc)
+            if any(k in FUND_FEATS for k in ENGINE):
+                F.update(fundfeat.fund_frames(fundfeat.sec_history(sc, log=log), t2c, rawc.reindex(columns=close.columns), dates))
+            if any(k in GROUP_FEATS for k in ENGINE):
+                key = lambda t: re.sub(r"[^A-Z0-9]", "", str(t).upper())
+                sic = fundfeat.sic_groups(sc, sorted({t2c[key(t)] for t in close.columns if key(t) in t2c}), log=log)
+                groups = {t: sic.get(str(t2c.get(key(t)))) for t in close.columns if sic.get(str(t2c.get(key(t))))}
+        except Exception as e:
+            log("SEC fundamentals unavailable, those inputs count as neutral:", repr(e))
+    P = panel(F, close, dates, horizon=63, member=member, groups=groups, feats=ENGINE)
     rep_path = os.path.join(STATE, "model_report.json")
     rep = jload(rep_path, {})
     age = time.time() - rep.get("ts", 0)
-    if age > 6 * 86400 or os.environ.get("FULL_RETRAIN"):
+    if age > 6 * 86400 or os.environ.get("FULL_RETRAIN") or rep.get("features", FEATURES) != ENGINE:
         log("running full walk-forward evaluation")
         O, metrics = model.walk_forward(P, test_years=float(os.environ.get("TEST_YEARS", 12)), step=52, embargo=13,
-                                        max_train=80000, log=log)
+                                        max_train=80000, log=log, feats=ENGINE)
         w = model.ensemble_weights(metrics)
         O["ens"] = model.blend(O, w)
         metrics["Ensemble"] = model.evaluate(O, "ens")
@@ -80,7 +96,7 @@ def train_engine():
                "calibration": cal, "yearly": yearly, "patterns": pat,
                "models": {**{k: {"family": v[2], "desc": v[3], "kind": v[0]} for k, v in zoo.items()},
                           "Nested ensemble": {"family": "Blend (honest test)", "desc": "Each year's blend weights chosen only from earlier years, so its score is not flattered by hindsight.", "kind": "blend"}},
-               "n_rows": int(len(P)), "n_dates": int(P["date"].nunique()),
+               "features": ENGINE, "n_rows": int(len(P)), "n_dates": int(P["date"].nunique()),
                "period": [str(pd.Timestamp(P["date"].min()).date()), str(pd.Timestamp(P["date"].max()).date())]}
         jsave(rep_path, rep)
     else:
@@ -89,10 +105,15 @@ def train_engine():
 
 
 # ------------------------------------------------------------------ 2. live features per region
-def live_features(px, uni):
+def live_features(px, uni, funds=None):
     close, volu, hi, lo = px["close"], px["volume"], px["high"], px["low"]
     rows = []
     raw_latest = {}
+    LR = pd.DataFrame()
+    if funds and any(k in FUND_FEATS for k in ENGINE):
+        LR = fundfeat.live_ratios(funds, close.ffill().iloc[-1].to_dict())
+        log("live fundamentals for", len(LR), "stocks")
+    ind = {t: (uni.get(t) or {}).get("industry") or ((funds or {}).get(t) or {}).get("info", {}).get("industry") for t in uni}
     for reg, (idx_sym, _) in REGIONS.items():
         ts = [t for t in uni if region_of(t) == reg and t in close.columns and close[t].notna().sum() > 260]
         if not ts or idx_sym not in close.columns:
@@ -102,9 +123,15 @@ def live_features(px, uni):
         c = close.loc[live, ts].ffill(limit=3)
         F = build_raw(c, volu.loc[live, ts], mkt, hi.loc[live, ts], lo.loc[live, ts])
         d = c.index[-1]
-        X = pd.DataFrame({k: F[k].loc[d] for k in FEATURES})
+        X = pd.DataFrame({k: (F[k].loc[d] if k in F else LR[k].reindex(ts) if k in LR.columns else pd.Series(np.nan, index=ts))
+                          for k in ENGINE if k not in GROUP_FEATS})
+        if any(k in GROUP_FEATS for k in ENGINE):
+            from features import add_group_feats
+            X["ticker"] = X.index; X["date"] = d
+            add_group_feats(X, ind, ENGINE)
+            X = X.drop(columns=["ticker", "date"])
         raw_latest.update({t: X.loc[t].to_dict() for t in X.index})
-        for k in FEATURES:
+        for k in ENGINE:
             if k not in MARKET_FEATS:
                 X[k] = X[k].rank(pct=True) - 0.5
         X = X.fillna(0.0)
@@ -118,7 +145,7 @@ def explain_ml(t, x, raw, coef):
     """Top drivers from the ridge model (coefficient x standardised rank) with plain-English values."""
     if not coef:
         return []
-    contrib = {k: coef[k] * x[k] for k in FEATURES if k not in MARKET_FEATS}
+    contrib = {k: coef[k] * x[k] for k in ENGINE if k not in MARKET_FEATS and k in coef}
     items = sorted(contrib.items(), key=lambda kv: abs(kv[1]), reverse=True)[:5]
     out = []
     for k, v in items:
@@ -136,6 +163,10 @@ def explain_ml(t, x, raw, coef):
             val = f"{rv:.2f}"
         elif k == "maxret21":
             val = f"{rv * 100:+.1f}%"
+        elif k in ("gpa", "roa", "cfoa", "acc", "ag", "sg", "opm", "dgm", "ep"):
+            val = f"{rv * 100:+.1f}%"
+        elif k in ("bm", "sp"):
+            val = f"{rv:.2f}"
         else:
             val = None
         out.append({"factor": name, "value": val, "effect": "up" if v > 0 else "down", "why": LABELS[k][1]})
@@ -270,20 +301,6 @@ def main():
     uni, deep = tier_universe(uni, px)
     close = px["close"] = px["close"].loc[:, [c for c in px["close"].columns if c in uni or c in macro_syms]]
 
-    # final model fit on history, score today's cross-section in every region
-    X, raw = live_features(px, uni)
-    ens, preds, importance, coef = model.train_final(P, rep["weights"], X, log=log)
-    ml = pd.Series(index=X.index, dtype=float)
-    votes = {}
-    for reg in X["region"].unique():
-        ix = X.index[X["region"] == reg]
-        ml.loc[ix] = ens.loc[ix].rank(pct=True) * 100
-        for k, p in preds.items():
-            pr = p.loc[ix].rank(pct=True)
-            for t in ix:
-                votes.setdefault(t, {})[k] = round(float(pr[t]) * 100)
-    cal = rep.get("calibration", [])
-
     # fundamentals
     if not OFFLINE:
         etf_l = [t for t, u in uni.items() if u.get("etf") or u.get("fund")]
@@ -298,6 +315,20 @@ def main():
                                 "surprise": fscore._num(e.get("surprise"))} for e in rec["earnings"] if e.get("date") not in (None, "NaT")]
         if rec and rec.get("info"):
             rec["info"] = {k: (v if k in fscore.TEXT_KEYS else fscore._num(v)) for k, v in rec["info"].items()}
+    # final model fit on history, score today's cross-section in every region
+    X, raw = live_features(px, uni, funds)
+    ens, preds, importance, coef = model.train_final(P, rep["weights"], X, log=log, feats=ENGINE)
+    ml = pd.Series(index=X.index, dtype=float)
+    votes = {}
+    for reg in X["region"].unique():
+        ix = X.index[X["region"] == reg]
+        ml.loc[ix] = ens.loc[ix].rank(pct=True) * 100
+        for k, p in preds.items():
+            pr = p.loc[ix].rank(pct=True)
+            for t in ix:
+                votes.setdefault(t, {})[k] = round(float(pr[t]) * 100)
+    cal = rep.get("calibration", [])
+
     last_px = close.ffill().iloc[-1]
     # fill gaps in Yahoo's summary from the financial statements, so P/E, size, margins and growth are rarely blank
     for t, rec in funds.items():
@@ -724,7 +755,7 @@ def main():
             "recs": (funds.get(t, {}) or {}).get("recs", []),
             "earns": how_it_earns(name, info, rec.get("annual", [])),
             "summary": info.get("longBusinessSummary"),
-            "raw": {k: r2(v, 4) for k, v in raw.get(t, {}).items() if k in FEATURES},
+            "raw": {k: r2(v, 4) for k, v in raw.get(t, {}).items() if k in ENGINE},
             "check": checks.get(t),
         })
         jsave(os.path.join(OUT, "s", t.replace("^", "_") + ".json"), detail)

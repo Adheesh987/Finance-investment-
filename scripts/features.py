@@ -14,7 +14,9 @@ FEATURES = [
 # candidates from the Dec 2026 research review; production switches to them only if the walk-forward test says so
 NEW_PRICE = ["seas", "amihud", "resmom", "mdd252"]
 NEW_GROUP = ["imom", "srel126"]
+# the feature set the live engine trains on (chosen by the A/B test in research2.py)
 FUND_FEATS = ["gpa", "roa", "cfoa", "acc", "ag", "sg", "ep", "bm", "sp", "opm", "dgm"]
+ENGINE = list(FEATURES) + FUND_FEATS   # A/B test Dec 2026: IC 0.026 -> 0.037, t 1.3 -> 2.2, net Sharpe 0.45 -> 0.64
 
 LABELS = {
     "r5": ("1-week return", "Short-term reversal: last week's big movers often give some back"),
