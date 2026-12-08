@@ -299,7 +299,9 @@ ROUTES.home = arg => {
   const best = myPicks(P.markets, 3, held);
   best.slice(0, 3 - moves.length).forEach(r => moves.push({h: `Buy ${r.n}`, t: r.t, x: `${r.rt}, score ${r.sc}/100 in ${REG[r.r]}. ${r.tags.length ? 'Fits: ' + r.tags.slice(0, 3).join(', ') + '.' : ''} 1M ${pc(r.m1)}.`, act: 'buy'}));
   const picksTabs = Object.keys(REG).filter(k => (B.picks?.[k] || []).length);
-  const TABS = [['you', 'For you'], ['ideas', 'Best ideas'], ['move', 'Movers'], ['picks', 'Screens'], ['news', 'News'], ['watch', 'Watch out']];
+  const TABS = [['you', 'For you'], ['ideas', 'Best ideas'], ['move', 'Movers'], ['watch', 'Watch out']];
+  if (arg === 'news') { location.replace('#news'); return; }
+  if (arg === 'picks') arg = 'ideas';
   const tab0 = TABS.some(t => t[0] === arg) ? arg : sessionStorage.getItem('id_htab') || 'you';
   main.innerHTML = `
   <section class="card note">
@@ -308,7 +310,6 @@ ROUTES.home = arg => {
    ${(B.lead || []).slice(0, 2).map(l => `<p class="lead">${esc(l)}</p>`).join('')}
    <div class="stance"><b>What I'd do:</b> ${esc(B.stance || '')}</div>
   </section>
-  <div class="strip" style="margin-top:10px">${pulse.map(tileOf).join('')}</div>
   <div id="regbox"></div>
   <div class="seg htabs" id="htabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-k="${k}" aria-pressed="${k === tab0}">${l}</button>`).join('')}</div>
   <div class="hpanel" data-p="you">
@@ -323,7 +324,7 @@ ROUTES.home = arg => {
      <p class="xs mut" id="dnote" style="margin:0 0 4px"></p><div id="dlist"></div></section>
    </div></div>
   </div>
-  <div class="hpanel" data-p="ideas" hidden><div id="ideasbox"></div></div>
+  <div class="hpanel" data-p="ideas" hidden><div id="ideasbox"></div><div style="margin-top:12px">${trackCard()}</div></div>
   <div class="hpanel" data-p="move" hidden>
    <div class="grid g2"><div class="col">
     <section class="card"><h2>What's moving and what to do</h2>
@@ -339,29 +340,6 @@ ROUTES.home = arg => {
      <div id="alist" style="margin-top:8px"></div></section>
    </div></div>
   </div>
-  <div class="hpanel" data-p="picks" hidden>
-   <div class="grid g2"><div class="col">
-    <section class="card"><h2>Top picks by market</h2>
-     <div class="seg" id="ptabs">${picksTabs.map((k, i) => `<button data-k="${k}" aria-pressed="${i === 0}">${esc(REG[k])}</button>`).join('')}</div>
-     <div id="plist" style="margin-top:8px"></div>
-    </section>
-    ${trackCard()}
-   </div><div class="col">
-    <section class="card"><h2>Strategy shelves</h2><p class="sm mut" style="margin-top:-4px">Stocks that pass each classic investing screen, ranked by overall score.</p>
-     <div class="chips" id="stabs">${Object.keys(B.strategies || {}).map((k, i) => `<button data-k="${esc(k)}" aria-pressed="${i === 0}">${esc(k)}</button>`).join('')}</div>
-     <p class="sm mut" id="sdesc"></p><div id="slist"></div>
-    </section>
-   </div></div>
-  </div>
-  <div class="hpanel" data-p="news" hidden>
-   <div class="grid g2"><div class="col">
-    <section class="card"><h2><a href="#news" style="color:inherit">Latest headlines</a> <span class="live xs"><i class="dot"></i> live</span> <a class="xs" href="#news" style="font-weight:400">All news →</a></h2><div id="livehome"><p class="xs mut">Loading the latest…</p></div></section>
-    <section class="card"><h2>Biggest stories of the day</h2>${(D.newsTop.all || []).slice(0, 6).map(newsCard).join('') || '<div class="empty">Headlines appear after the next update.</div>'}</section>
-   </div><div class="col">
-    <section class="card"><h2>Most talked about</h2>${(B.buzz || []).slice(0, 8).map(b => `<a class="li" href="#s-${esc(b.t)}"><span><div class="nm">${esc(b.n)} <span class="xs mut">${b.count} stories</span></div><div class="sub">${esc(b.news?.title || '')}</div></span><span class="r">${pill(b.rt)}<div class="xs m ${cls(b.d1)}">${pc(b.d1)}</div></span></a>`).join('') || '<div class="empty">No buzz data.</div>'}</section>
-    ${D.ai ? `<section class="card"><h2>Weekly AI deep-dive <span class="xs mut" style="font-weight:400">${esc(D.ai.date || '')}</span></h2><div class="sm" style="white-space:pre-wrap">${esc(D.ai.text || '')}</div></section>` : ''}
-   </div></div>
-  </div>
   <div class="hpanel" data-p="watch" hidden>
    <div class="grid g2"><div class="col">
     <section class="card"><h2>Take note</h2>${(B.watch || []).map(w => `<div class="li"><span><div class="nm">${w.t ? `<a href="#s-${esc(w.t)}">${esc(w.h)}</a>` : esc(w.h)}</div><div class="sub" style="white-space:normal;display:block">${esc(w.x)}</div></span></div>`).join('') || '<div class="empty">Nothing unusual flagged.</div>'}</section>
@@ -371,7 +349,7 @@ ROUTES.home = arg => {
   </div>`;
   let ideasDone = false;
   const showTab = k => { sessionStorage.setItem('id_htab', k); $$('#htabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k)); $$('.hpanel').forEach(p => p.hidden = p.dataset.p !== k);
-    if (k === 'ideas' && !ideasDone) { ideasDone = true; ideasRender($('#ideasbox')); } if (k === 'picks') drawTrack(); if (k === 'news') liveNewsInto($('#livehome'), 8); balanceCols();
+    if (k === 'ideas' && !ideasDone) { ideasDone = true; ideasRender($('#ideasbox')); } if (k === 'ideas') drawTrack(); balanceCols();
     if (location.hash.split('@')[0] !== '#home=' + k) history.replaceState(null, '', '#home=' + k); };
   $('#htabs').onclick = e => { const b = e.target.closest('[data-k]'); if (b) showTab(b.dataset.k); };
   const inMk = D.scr.filter(r => P.markets.includes(r.r) && r.cls !== 'Fund');
@@ -387,11 +365,11 @@ ROUTES.home = arg => {
   const showD = k => { $('#dnote').textContent = DB[k][0]; $('#dlist').innerHTML = DB[k][1]() || '<div class="empty">Nothing qualifies today.</div>'; };
   $('#dtabs').onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; $$('#dtabs button').forEach(x => x.setAttribute('aria-pressed', x === b)); showD(b.dataset.k); };
   showD('buy');
-  const showP = k => { $('#plist').innerHTML = (B.picks?.[k] || []).map(r => BY[r.t] || r).filter(r => !avoided(r)).map(quoteRow).join('') || '<div class="empty">Everything here is on your avoid list.</div>'; };
+  const showP = k => { if (!$('#plist')) return; $('#plist').innerHTML = (B.picks?.[k] || []).map(r => BY[r.t] || r).filter(r => !avoided(r)).map(quoteRow).join('') || '<div class="empty">Everything here is on your avoid list.</div>'; };
   $('#ptabs')?.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; $$('#ptabs button').forEach(x => x.setAttribute('aria-pressed', x === b)); showP(b.dataset.k); });
   if (picksTabs[0]) showP(picksTabs.find(k => P.markets.includes(k)) || picksTabs[0]);
   const SD = {'Value': 'Cheap versus sector peers on earnings, cash flow and book value (Fama-French value).', 'Momentum': 'Top 20% 12-month momentum and above the 200-day average.', 'Quality': 'High profitability, strong margins, low debt (quality-minus-junk style).', 'Growth': 'Revenue and earnings growing faster than peers.', 'Blue chip': 'Largest companies with solid quality and below-average volatility.', 'Dividend': 'Top-quartile dividend yield with acceptable quality.', 'Magic formula': "Greenblatt's formula: high earnings yield + high return on capital.", 'Piotroski 7+': 'F-score of 7-9: financial health improving on most of 9 accounting tests.', 'Low volatility': 'The calmest 20% of stocks.', 'Oversold': 'RSI below 32 but the engine still scores it well: possible bounce.'};
-  const showS = k => { $('#sdesc').textContent = SD[k] || ''; $('#slist').innerHTML = (B.strategies?.[k] || []).map(r => BY[r.t] || r).filter(r => !avoided(r)).map(quoteRow).join('') || '<div class="empty">No stocks pass this screen today.</div>'; };
+  const showS = k => { if (!$('#slist')) return; $('#sdesc').textContent = SD[k] || ''; $('#slist').innerHTML = (B.strategies?.[k] || []).map(r => BY[r.t] || r).filter(r => !avoided(r)).map(quoteRow).join('') || '<div class="empty">No stocks pass this screen today.</div>'; };
   $('#stabs')?.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; $$('#stabs button').forEach(x => x.setAttribute('aria-pressed', x === b)); showS(b.dataset.k); });
   const fk = Object.keys(B.strategies || {})[0]; if (fk) showS(fk);
   let aReg = $('#atabs button')?.dataset.k, aKind = 'active';
@@ -501,7 +479,7 @@ async function fillRegime() {
   const el = $('#regbox'); if (!el) return;
   try { MACRO = MACRO || await j('data/macro.json'); } catch { return; }
   const R = MACRO.regimes || [], S = Object.fromEntries((MACRO.series || []).map(s => [s.key, s]));
-  const eco = ['us_cpi', 'us_unemp', 'us_ffr', 'us_2s10s', 'sg_cpi', 'sg_gdp'].map(k => S[k]).filter(Boolean);
+  const eco = [];   // economy figures live on Markets > Economy
   if (!R.length && !eco.length) return;
   const tone = r => /Strong uptrend|^Uptrend/.test(r.trend) ? 'up' : /Downtrend/.test(r.trend) ? 'dn' : '';
   el.innerHTML = `<section class="card" style="margin-top:10px"><div class="grid g2e">
@@ -1166,15 +1144,15 @@ function learnMark() {
     let hit = M.get(txt);
     if (!hit) for (const [k, v] of M) { if (k.length >= 3 && (txt.startsWith(k + ' ') || txt.startsWith(k + ',') || txt === k + 's')) { hit = v; break; } }
     el.dataset.lrn = 1;
-    if (hit) { el.classList.add('lrn'); el.title = `${hit[0]}: ${hit[1]}`; el.dataset.def = el.title; }
+    if (hit) { el.classList.add('lrn'); el.title = `${hit[0]}: ${hit[1]}`; el.dataset.def = el.title; const ex = (window.GLX || {})[hit[0]]; if (ex) el.dataset.ex = ex; }
   });
 }
 document.addEventListener('click', e => {
   const el = e.target.closest('.learn .lrn'); if (!el || e.target.closest('a,button')) return;
   let pop = $('#lrnpop'); if (!pop) { pop = document.createElement('div'); pop.id = 'lrnpop'; document.body.appendChild(pop); }
-  pop.innerHTML = `${esc(el.dataset.def)} <a href="#help" class="xs">Glossary ›</a>`; const r = el.getBoundingClientRect();
+  pop.innerHTML = `${esc(el.dataset.def)}${el.dataset.ex ? `<div class="glex" style="margin-top:6px"><b>Example:</b> ${esc(el.dataset.ex)}</div>` : ''} <a href="#help" class="xs">Glossary ›</a>`; clearTimeout(pop._t); const r = el.getBoundingClientRect();
   pop.style.left = Math.min(innerWidth - 300, Math.max(8, r.left)) + 'px'; pop.style.top = (r.bottom + scrollY + 6) + 'px'; pop.hidden = false;
-  clearTimeout(pop._t); pop._t = setTimeout(() => pop.hidden = true, 8000);
+  pop._t = setTimeout(() => pop.hidden = true, 12000);
 });
 document.addEventListener('scroll', () => { const p = $('#lrnpop'); if (p) p.hidden = true; }, {passive: true});
 
@@ -1623,7 +1601,7 @@ ROUTES.explore = () => {
   ${Object.keys(fcat).length ? `<h2 style="margin-top:18px">Funds by type</h2><div class="xgrid">${Object.entries(fcat).map(([k, n]) => card(`#list=cat:${encodeURIComponent(k)}`, k, `${n} funds`)).join('')}</div>` : ''}
   <h2 style="margin-top:18px">Themes</h2><div class="xgrid">${Object.entries(th).sort((a, b) => b[1] - a[1]).map(([k, n]) => card(`#list=th:${encodeURIComponent(k)}`, k, `${n} stocks`)).join('')}</div>
   <h2 style="margin-top:18px">Sectors</h2><div class="xgrid">${[...new Set(D.scr.filter(r => r.cls === 'Stock').map(r => r.sec))].filter(Boolean).sort().map(k => card(`#list=sec:${encodeURIComponent(k)}`, k, `${cnt(r => r.sec === k)} stocks`)).join('')}${card('#sectors', 'Sector heatmap', 'Performance map & pie chart')}</div>
-  <h2 style="margin-top:18px">Strategies</h2><div class="xgrid">${['Value', 'Momentum', 'Quality', 'Growth', 'Blue chip', 'Dividend', 'Magic formula', 'Piotroski 7+', 'Low volatility', 'Oversold'].map(k => card(`#list=tag:${encodeURIComponent(k)}`, k, `${cnt(r => r.tags.includes(k))} pass`)).join('')}</div>`;
+  <p class="sm mut" style="margin-top:18px">Looking for picks by strategy (income, value, momentum)? They're on <a href="#home=ideas">Today › Best ideas</a>.</p>`;
 };
 
 // ------------------------------------------------------------ GENERIC RANKED LIST (buy now vs stretched)
@@ -1912,7 +1890,7 @@ function ideasRender(main) {
   <section class="card" style="margin-top:12px" id="i-top"><h2>Top 10 across all markets</h2><p class="sm mut" style="margin-top:-6px">Highest overall scores, max 2 per sector and 4 per market, liquid names only.</p><div class="ideas">${top.map((r, i) => ideaCard(r, `#${i + 1} overall`)).join('')}</div></section>
   ${Object.keys(REG).map(k => { const L = div(S.filter(r => r.r === k && buy(r) && r.cls !== 'Fund').sort((a, b) => b.sc - a.sc), 3); return L.length ? `<section class="card" style="margin-top:12px" id="i-${k}"><h2>Best in ${esc(REG[k])}</h2><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div><p class="xs" style="margin:6px 0 0"><a href="#mk=${k}">Everything in ${esc(REG[k])} →</a></p></section>` : ''; }).join('')}
   ${groups.map((g, i) => [...g, i]).filter(g => g[2].length).map(([h, sub, L, ev, gi]) => `<section class="card" style="margin-top:12px" id="i-g${gi}"><h2>${esc(h)}</h2><p class="sm mut" style="margin-top:-6px">${esc(sub)} <i>${esc(ev)}</i></p><div class="ideas">${L.map(r => ideaCard(r)).join('')}</div></section>`).join('')}
-  ${avoid.length ? `<section class="card" style="margin-top:12px" id="i-avoid"><h2>Avoid or take profit</h2><p class="sm mut" style="margin-top:-6px">Lowest-ranked liquid stocks. If you own one, this is where I'd trim first.</p><div class="ideas">${avoid.map(r => avoidCard(r)).join('')}</div></section>` : ''}`;
+  `;
 };
 // ------------------------------------------------------------ SIMULATOR: two accounts
 function posRows(S) {
@@ -2226,6 +2204,13 @@ const GL = [
     ['CVaR (conditional VaR)', 'The average loss on the worst 5% of days. Shows how bad the bad days were.'],
     ['Sharpe ratio', 'Return per unit of total volatility. Higher is better; above 1 is good over long periods.'],
     ['Sortino ratio', 'Like Sharpe, but only counts downside swings as risk.'],
+    ['Treynor ratio', 'Return above the risk-free rate per unit of market risk (beta), instead of total volatility. Useful for comparing holdings inside a diversified portfolio.'],
+    ["Jensen's alpha", 'The return a fund or stock made above what CAPM says it should have made for its beta. Positive means it beat the market on a risk-adjusted basis.'],
+    ['Information ratio', 'How much a fund beats its benchmark per unit of tracking error. Shows whether outperformance was consistent or a few lucky bets.'],
+    ['Calmar ratio', 'Yearly return divided by the worst drawdown. Shows how much return you got for the worst pain you sat through.'],
+    ['Alpha', 'Return above what the market exposure alone would explain: the part credited to skill (or luck).'],
+    ['Standard deviation', 'How spread out returns are around their average. Volatility is the yearly standard deviation of returns.'],
+    ['R-squared', 'How much of a fund\'s moves are explained by its benchmark, from 0 to 1. Close to 1 means it behaves like the index.'],
     ['GARCH', 'A statistical model that forecasts how big price swings will be soon, based on how volatile the stock has been recently. Forecasts size, not direction.'],
     ['Correlation', 'How closely two prices move together, from −1 (opposite) to +1 (in step). High correlation means less diversification.'],
     ['Concentration (HHI)', 'A measure of how concentrated a portfolio is. "Effective number of stocks" turns it into how many equal holdings it behaves like.'],
@@ -2281,11 +2266,11 @@ ROUTES.help = arg => {
   <section class="card" id="j-start"><h2>How to use the site</h2><ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">
    <li><b>Today</b>: the day's story, your moves, and what's moving, in tabs.</li><li><b>Best ideas</b>: the strongest picks with the evidence for each.</li>
    <li><b>Any stock</b>: search it. The page opens with the chart, then what the company does, then the verdict and the call.</li>
-   <li><b>Markets</b> and <b>Explore</b>: sectors, indices and screens. Tap a sector row to see its stocks right there.</li>
+   <li><b>Markets</b>: every market, ETF, REIT, sector, index, rate and the economy, plus the research tools (Radar, scanner, backtester). On a phone or tablet, tap a bottom tab to see its sections.</li>
    <li><b>Simulator</b>: practise with US$1M. Signed-in users also get their own autopilot with adjustable rules.</li>
    <li><b>My preferences</b> (in More or My account): your investor type and your avoid list.</li></ol></section>
   <section class="card" style="margin-top:12px"><h2>Glossary <span class="xs mut" style="font-weight:400">${nTerms} terms</span></h2><input id="gq" type="search" placeholder="Search terms, e.g. yield, RSI, stop-loss" style="width:100%"></section>
-  ${GL.map(([g, L], i) => `<section class="card gl" id="j-g${i}" style="margin-top:12px"><h2>${esc(g)}</h2>${L.map(([k, v]) => `<div class="li gt"><span><div class="nm">${esc(k)}</div><div class="sub" style="white-space:normal;-webkit-line-clamp:unset;display:block">${esc(v)}</div></span></div>`).join('')}</section>`).join('')}
+  ${GL.map(([g, L], i) => `<section class="card gl" id="j-g${i}" style="margin-top:12px"><h2>${esc(g)}</h2>${L.map(([k, v]) => `<div class="li gt"><span><div class="nm">${esc(k)}</div><div class="sub" style="white-space:normal;-webkit-line-clamp:unset;display:block">${esc(v)}</div>${(window.GLX || {})[k] ? `<div class="glex"><b>Example:</b> ${esc(window.GLX[k])}</div>` : ''}</span></div>`).join('')}</section>`).join('')}
   <h2 style="margin:20px 0 8px">How the verdicts work, and how far to trust them</h2>
   ${evidenceHTML()}
   <section class="card" id="j-chat" style="margin-top:12px"><h2>Message the admin</h2><p class="sm mut" style="margin-top:-4px">Questions, a stock you want covered, something not working: write here and the reply appears below.</p><div id="chatbox"><p class="mut sm">Loading…</p></div></section>`;
@@ -2314,27 +2299,25 @@ function megaMenu() {
   const nav = $('nav.tabs'); if (!nav || nav.dataset.mega) return; nav.dataset.mega = 1;
   const mk = Object.entries(REG);
   const M = {
-    '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=ideas', 'Best ideas'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Screens and top picks'], ['#news', 'Latest headlines'], ['#home=watch', 'Watch out: what to avoid']]],
-      ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n]), ['#home=ideas@i-avoid', 'Avoid or take profit']]],
-      ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]],
-      ['Your stuff', [['#radar', 'Opportunity Radar'], ['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
-    '#markets': [['Browse', [['#markets', 'Markets overview'], ['#markets=stocks', 'All stocks and screener'], ['#explore@h-etf', 'ETFs by category'], ['#explore@h-reit', 'REITs by property type'], ['#home=ideas@i-avoid', 'Avoid / short ideas']]],
+    '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=ideas', 'Best ideas'], ['#home=move', "Movers: what's moving and why"], ['#home=watch', 'Watch out: what to avoid']]],
+      ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n])]],
+      ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]]],
+    '#markets': [['Browse', [['#markets', 'Markets overview'], ['#markets=stocks', 'All stocks and screener'], ['#explore@h-etf', 'ETFs by category'], ['#explore@h-reit', 'REITs by property type']]],
       ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
       ['Big picture', [['#markets=macro', 'Rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries'], ['#markets=econ', 'Economy: US & Singapore'], ['#calendar', 'Earnings calendar']]],
       ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]],
-      ['Research tools', [['#radar', 'Opportunity Radar'], ['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#bt', 'Strategy backtester']]]],
-    '#news': [['News', [['#news', 'Top stories'], ['#home=news', "Today's key headlines"]]],
+      ['Research tools', [['#radar', 'Opportunity Radar'], ['#scan', 'Opportunity scanner'], ['#bt', 'Strategy backtester']]]],
+    '#news': [['News', [['#news', 'Top stories']]],
       ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
-    '#sim': [['Practice with paper money', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],
-      ['Test ideas first', [['#bt', 'Strategy backtester'], ['#home=ideas', 'Ideas to practise with']]]],
+    '#sim': [['Practice with paper money', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]]],
     '#desk': [['My money', [['#desk', 'My desk overview'], ['#pf', 'My real portfolio'], ['#pf@pfrisk', 'Portfolio risk analysis']]],
-      ['My research', [['#journal', 'Research journal'], ['#alerts', 'Price and verdict alerts'], ['#scan', 'My saved scans']]],
+      ['My research', [['#journal', 'Research journal'], ['#alerts', 'Price and verdict alerts']]],
       ['My settings', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#account', 'Account and security']]]],
     '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
-      ['Glossary', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
-      ['More terms', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
+      ['Glossary: the basics', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
+      ['Glossary: income, funds, markets', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
       ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help=j-ab', 'Engine upgrade tests'], ['#lab', 'Forecast model tests'], ['#help@j-me', 'Methods and research']]],
-      ['New terms', [['#help@j-g11', 'Charts and indicators'], ['#help@j-g12', 'Valuation models'], ['#help@j-g13', 'Risk measures'], ['#help@j-g14', 'Forecasts and testing'], ['#help@j-g15', 'Economy'], ['#help@j-g16', 'Backtesting and portfolio']]]]};
+      ['Glossary: advanced', [['#help@j-g11', 'Charts and indicators'], ['#help@j-g12', 'Valuation models'], ['#help@j-g13', 'Risk measures'], ['#help@j-g14', 'Forecasts and testing'], ['#help@j-g15', 'Economy'], ['#help@j-g16', 'Backtesting and portfolio']]]]};
   const CTA = {'#home': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'], '#desk': ['Everything you track, on one page', '#desk', 'Open my desk'],
     '#help': ['Stuck? Ask the admin directly', '#help@j-chat', 'Send a message'], '#explore': ['Filter out what you never want to see', '#me@avoid', 'Edit avoid list'], '#markets': ['Tap any sector row to see its stocks', '#markets=sectors', 'Open sector map'],
     '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories']};
@@ -2345,13 +2328,32 @@ function megaMenu() {
     const c = null;   // menu footer promos removed: the menus list pages only
     w.insertAdjacentHTML('beforeend', `<div class="mmp" role="menu"><div class="mmc">${cols.map(([h, L]) => `<div class="mcol"><div class="mh">${esc(h)}</div>${L.map(([href, l]) => `<a role="menuitem" href="${esc(href)}">${esc(l)}</a>`).join('')}</div>`).join('')}</div>${c ? `<div class="mcta"><span>${esc(c[0])}</span><a href="${esc(c[1])}" class="mbtn">${esc(c[2])}</a></div>` : ''}</div>`);
     const open = v => { if (v) $$('.mm.open').forEach(m => { if (m !== w) { m.classList.remove('open'); m.firstChild.setAttribute('aria-expanded', 'false'); } }); w.classList.toggle('open', v); x.setAttribute('aria-expanded', v); };
-    let t; w.addEventListener('mouseenter', () => { clearTimeout(t); t = setTimeout(() => open(true), 90); }); w.addEventListener('mouseleave', () => { clearTimeout(t); t = setTimeout(() => open(false), 160); });
-    w.addEventListener('focusin', () => open(true)); w.addEventListener('focusout', e => { if (!w.contains(e.relatedTarget)) open(false); });
+    let t; w.addEventListener('mouseenter', () => { if (TOUCH()) return; clearTimeout(t); t = setTimeout(() => open(true), 90); }); w.addEventListener('mouseleave', () => { if (TOUCH()) return; clearTimeout(t); t = setTimeout(() => open(false), 160); });
+    w.addEventListener('focusin', () => { if (!TOUCH()) open(true); }); w.addEventListener('focusout', e => { if (!TOUCH() && !w.contains(e.relatedTarget)) open(false); });
     w.addEventListener('keydown', e => { if (e.key === 'Escape') { open(false); x.focus(); } });
     w.querySelector('.mmp').addEventListener('click', e => { if (e.target.closest('a')) open(false); });
+    // touch screens (iPad, phones in landscape): the first tap opens the menu, a second tap on the same tab goes to its page
+    x.addEventListener('pointerdown', () => { x._was = w.classList.contains('open'); });
+    x.addEventListener('click', e => { if (TOUCH() && !x._was) { e.preventDefault(); open(true); x._was = true; } });
   });
+  document.addEventListener('click', e => { if (TOUCH() && !e.target.closest('.mm')) $$('.mm.open').forEach(m => { m.classList.remove('open'); m.firstChild.setAttribute('aria-expanded', 'false'); }); });
+  // phones and narrow tablets: bottom tabs open a sheet with the same sections as the desktop menus
+  const NAMES = {'#home': 'Today', '#markets': 'Markets', '#news': 'News', '#sim': 'Simulator', '#desk': 'My desk', '#help': 'Help'};
+  let sheet = $('#msheet'); if (!sheet) { sheet = document.createElement('div'); sheet.id = 'msheet'; sheet.hidden = true; document.body.appendChild(sheet); }
+  const closeSheet = () => { sheet.hidden = true; sheet.dataset.k = ''; document.body.classList.remove('sheet-open'); };
+  sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('a') || e.target.closest('.shx')) closeSheet(); });
+  $$('.btab a').forEach(b => b.addEventListener('click', e => {
+    const h = b.getAttribute('href'), cols = M[h]; if (!cols) { closeSheet(); return; }
+    if (!sheet.hidden && sheet.dataset.k === h) { closeSheet(); return; }   // second tap: go to the page itself
+    e.preventDefault(); sheet.dataset.k = h;
+    sheet.innerHTML = `<div class="shp" role="dialog" aria-label="${esc(NAMES[h] || '')} sections"><div class="row between" style="margin-bottom:8px"><b style="font-size:17px">${esc(NAMES[h] || '')}</b><button type="button" class="ghost shx" aria-label="Close">✕</button></div>
+      <a class="pri shgo" href="${esc(h)}">Open ${esc(NAMES[h] || 'page')} ›</a>${cols.map(([hd, L]) => `<div class="shh">${esc(hd)}</div><div class="shl">${L.map(([href, l]) => `<a href="${esc(href)}">${esc(l)}</a>`).join('')}</div>`).join('')}</div>`;
+    sheet.hidden = false; document.body.classList.add('sheet-open');
+  }));
+  window.addEventListener('hashchange', closeSheet);
   window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
 }
+const TOUCH = () => matchMedia('(hover: none), (pointer: coarse)').matches;
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
 window.IDK = {$, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();

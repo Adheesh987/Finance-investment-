@@ -80,7 +80,7 @@
     if (IDX) return IDX;
     IDX = [];
     (KB.CONCEPTS || []).forEach(c => c.k.forEach(k => IDX.push({k, kind: 'kb', c})));
-    (G.GL || []).forEach(([grp, terms]) => terms.forEach(([t, d]) => { const ks = [t, t.split(' (')[0], ...((t.match(/\(([^)]+)\)/) || []).slice(1))].map(x => x.toLowerCase().trim()); [...new Set(ks)].forEach(k => IDX.push({k, kind: 'gl', c: {t, simple: d, cat: grp}})); }));
+    (G.GL || []).forEach(([grp, terms]) => terms.forEach(([t, d]) => { const ks = [t, t.split(' (')[0], ...((t.match(/\(([^)]+)\)/) || []).slice(1))].map(x => x.toLowerCase().trim()); [...new Set(ks)].forEach(k => IDX.push({k, kind: 'gl', c: {t, simple: d, cat: grp, ex: (window.GLX || {})[t]}})); }));
     Object.entries(G.INDT || {}).forEach(([, d]) => IDX.push({k: d.split(':')[0].toLowerCase(), kind: 'gl', c: {t: d.split(':')[0], simple: d}}));
     Object.entries(G.SMAT || {}).forEach(([k, d]) => IDX.push({k: 'sma ' + k, kind: 'gl', c: {t: 'SMA ' + k, simple: d}}));
     Object.entries(G.TYPED || {}).forEach(([k, d]) => IDX.push({k: k.toLowerCase() + ' stock', kind: 'gl', c: {t: k + ' (stock type)', simple: d}}));
@@ -433,7 +433,7 @@
   }
   function avoid(q) {
     const mk = marketIn(q), L = (D.scr || []).filter(r => r.cls === 'Stock' && /Sell/.test(r.rt || '') && (!mk || r.r === mk) && (r.mc || 0) > 2e9 * fx1(r)).sort((a, b) => a.sc - b.sc).slice(0, 8);
-    return R(P(`Lowest-rated sizeable stocks${mk ? ' in ' + esc(REG[mk]) : ''}: weak fundamentals, weak models or both.`) + `<ol class="sm" style="padding-left:18px;margin:4px 0">${L.map(r => `<li>${sl(r)} ${G.pill(r.rt)} <span class="xs mut">score ${r.sc} · 1 yr ${pc(r.y1, 0)}</span></li>`).join('')}</ol>` + P('Also avoid: putting more than about 10% in one stock, money you need within 3 years in shares, and very high yields with weak quality (yield traps).') + `<p class="xs">${link('#home=watch', 'Watch out')} · ${link('#home=ideas@i-avoid', 'avoid / short ideas')}</p>` + asof(), L[0] ? [`Why is ${nm(L[0])} rated ${L[0].rt}?`] : []);
+    return R(P(`Lowest-rated sizeable stocks${mk ? ' in ' + esc(REG[mk]) : ''}: weak fundamentals, weak models or both.`) + `<ol class="sm" style="padding-left:18px;margin:4px 0">${L.map(r => `<li>${sl(r)} ${G.pill(r.rt)} <span class="xs mut">score ${r.sc} · 1 yr ${pc(r.y1, 0)}</span></li>`).join('')}</ol>` + P('Also avoid: putting more than about 10% in one stock, money you need within 3 years in shares, and very high yields with weak quality (yield traps).') + `<p class="xs">${link('#home=watch', 'Watch out')} · ${link('#home=watch', 'avoid / short ideas')}</p>` + asof(), L[0] ? [`Why is ${nm(L[0])} rated ${L[0].rt}?`] : []);
   }
   function etfList(q) {
     const s = q.toLowerCase(), k = [[/japan/, /japan|nikkei|topix/i], [/china|hong kong/, /china|hong kong|hang seng|csi/i], [/singapore|\bsti\b/, /singapore|\bsti\b|straits/i], [/india/, /india/i], [/europe/, /europe|stoxx/i], [/emerging/, /emerging/i], [/global|world/, /world|global|acwi/i], [/bond|fixed income|treasur/, /bond|treasur|fixed/i], [/gold/, /gold/i], [/reit|property/, /reit|real estate|property/i], [/dividend|income/, /dividend|income|yield/i], [/tech|nasdaq/, /tech|nasdaq|qqq/i], [/s&p|sp500/, /s&p 500/i]].find(([re]) => re.test(s));
