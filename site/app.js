@@ -220,6 +220,8 @@ function route() {
   if (v.startsWith('s-')) { arg = v.slice(2); v = 's'; }
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
+  { const h = location.hash, base = h.split('@')[0];   // highlight the current page inside the drop-down menus too
+    $$('.mmp a').forEach(a => { const x = a.getAttribute('href'); a.classList.toggle('here', x === h || (x === base && !$$('.mmp a').some(y => y.getAttribute('href') === h))); }); }
   $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'bt'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me', 'pf'].includes(v) && m === 'desk') || (v === 'lab' && m === 'help') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;

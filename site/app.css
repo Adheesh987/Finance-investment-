@@ -403,3 +403,4 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 #ctab td:first-child,#ctab th:first-child{position:sticky;left:0;background:var(--card);z-index:1;min-width:130px}
 #j-rep h3,#j-lab h3,#j-vm h3,#j-ta h3,#j-h h3{margin-top:14px}
 @media (max-width:600px){.vhow{display:none}}
+.mmp a.here{color:var(--br);font-weight:700}.mmp a.here::before{content:'● ';color:var(--br)}
