@@ -2298,7 +2298,7 @@ function megaMenu() {
     const cols = M[x.getAttribute('href')]; if (!cols) return;
     const w = document.createElement('div'); w.className = 'mm'; x.replaceWith(w); w.appendChild(x);
     x.setAttribute('aria-haspopup', 'true'); x.setAttribute('aria-expanded', 'false');
-    const c = CTA[x.getAttribute('href')];
+    const c = null;   // menu footer promos removed: the menus list pages only
     w.insertAdjacentHTML('beforeend', `<div class="mmp" role="menu"><div class="mmc">${cols.map(([h, L]) => `<div class="mcol"><div class="mh">${esc(h)}</div>${L.map(([href, l]) => `<a role="menuitem" href="${esc(href)}">${esc(l)}</a>`).join('')}</div>`).join('')}</div>${c ? `<div class="mcta"><span>${esc(c[0])}</span><a href="${esc(c[1])}" class="mbtn">${esc(c[2])}</a></div>` : ''}</div>`);
     const open = v => { if (v) $$('.mm.open').forEach(m => { if (m !== w) { m.classList.remove('open'); m.firstChild.setAttribute('aria-expanded', 'false'); } }); w.classList.toggle('open', v); x.setAttribute('aria-expanded', v); };
     let t; w.addEventListener('mouseenter', () => { clearTimeout(t); t = setTimeout(() => open(true), 90); }); w.addEventListener('mouseleave', () => { clearTimeout(t); t = setTimeout(() => open(false), 160); });
