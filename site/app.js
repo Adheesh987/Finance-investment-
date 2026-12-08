@@ -220,7 +220,7 @@ function route() {
   if (v.startsWith('s-')) { arg = v.slice(2); v = 's'; }
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
-  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list'].includes(v) && m === 'explore') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'lab', 'bt'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me'].includes(v) && m === 'pf') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
@@ -2031,7 +2031,12 @@ ROUTES.help = arg => {
   if (arg) setTimeout(() => document.getElementById(arg)?.scrollIntoView({block: 'start'}), 50);
 };
 ROUTES.more = () => {
-  main.innerHTML = `<h1>More</h1><section class="card">${[['#account', window.ACCT?.stage === 'in' ? 'My account' : 'Sign in (optional)', window.ACCT?.stage === 'in' ? 'Favourites, portfolios, password, two-step sign-in' : 'Save your favourites and portfolios to an account'], ...(window.ACCT?.stage === 'in' ? [['#signout', 'Sign out', 'Sign out of your account on this device']] : []), ...(window.ACCT?.owner ? [['#admin', 'Admin inbox', 'Approve new accounts, answer messages, manage people']] : []), ['#me', 'My preferences', 'Investor type and the things you want to avoid'], ['#markets', 'Markets and screener', 'All stocks, indices, rates, FX, commodities, crypto'], ['#compare', 'Compare stocks', 'Side by side with a verdict on which wins'], ['#scan', 'Opportunity scanner', 'Value, growth, dividend, momentum, quality, contrarian and your own rules'], ['#pf', 'My real portfolio', 'Holdings, profit and loss, risk'], ['#bt', 'Strategy backtester', 'Test trading rules on any stock'], ['#lab', 'ML laboratory', 'Every forecast model and how it tested'], ['#journal', 'Research journal', 'Your theses and reviews'], ['#alerts', 'Alerts', 'Price and verdict alerts'], ['#calendar', 'Calendar', 'Earnings and economic releases'], ['#markets=econ', 'Economy', 'Inflation, jobs, rates, yield curve, US and Singapore'], ['#sectors', 'Sectors and industries', 'Which industries are leading in each market'], ['#help', 'Help, glossary and messages', 'Every term explained, how verdicts work, message the admin']].map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>${watchCard()}`;
+  const signed = window.ACCT?.stage === 'in';
+  const G = [['My desk', [['#pf', 'My real portfolio', 'Holdings, profit and loss, risk'], ['#journal', 'Research journal', 'Your theses and reviews'], ['#alerts', 'Alerts', 'Price and verdict alerts'], ['#me', 'My preferences', 'Investor type and the things you want to avoid']]],
+    ['Research tools', [['#scan', 'Opportunity scanner', 'Value, growth, dividend, momentum, quality, contrarian and your own rules'], ['#compare', 'Compare stocks', 'Up to 10 side by side'], ['#bt', 'Strategy backtester', 'Test trading rules on any stock'], ['#lab', 'ML laboratory', 'Every forecast model and how it tested']]],
+    ['Markets', [['#markets', 'Markets and screener', 'All stocks, indices, rates, FX, commodities, crypto'], ['#markets=econ', 'Economy', 'Inflation, jobs, rates, yield curve, US and Singapore'], ['#calendar', 'Calendar', 'Earnings and economic releases'], ['#sectors', 'Sectors and industries', 'Which industries are leading in each market']]],
+    ['Account and help', [['#account', signed ? 'My account' : 'Sign in (optional)', signed ? 'Favourites, portfolios, password, two-step sign-in' : 'Save your favourites and portfolios to an account'], ...(signed ? [['#signout', 'Sign out', 'Sign out of your account on this device']] : []), ...(window.ACCT?.owner ? [['#admin', 'Admin inbox', 'Approve new accounts, answer messages, manage people']] : []), ['#help', 'Help, glossary and messages', 'Every term explained, how verdicts work, message the admin']]]];
+  main.innerHTML = `<h1>More</h1>${G.map(([g, L]) => `<section class="card" style="margin-bottom:10px"><h2>${g}</h2>${L.map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>`).join('')}${watchCard()}`;
 };
 (async () => { try { const v = document.documentElement.dataset.v; if (!v) return;
   const now = (await (await fetch('version.txt', {cache: 'no-store'})).text()).trim();
@@ -2044,23 +2049,25 @@ function megaMenu() {
     '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=ideas', 'Best ideas'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Screens and top picks'], ['#home=news', 'Latest headlines'], ['#home=watch', 'Watch out: what to avoid']]],
       ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n]), ['#home=ideas@i-avoid', 'Avoid or take profit']]],
       ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]],
-      ['Your stuff', [['#sim', 'My portfolio'], ['#sim=auto', 'My autopilot'], ['#me', 'My preferences'], ['#me@avoid', 'My avoid list']]]],
+      ['Your stuff', [['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
     '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#explore@h-short', 'Avoid / short ideas']]],
       ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
-      ['Tools', [['#compare', 'Compare stocks'], ['#markets=sectors', 'Sector map'], ['#me@avoid', 'Filters: things I avoid']]]],
-    '#markets': [['Markets', [['#markets=stocks', 'All stocks and screener'], ['#markets=macro', 'Indices, rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries']]],
+      ['Research tools', [['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#markets=sectors', 'Sector map'], ['#bt', 'Strategy backtester'], ['#lab', 'ML laboratory: forecast models']]]],
+    '#markets': [['Markets', [['#markets=stocks', 'All stocks and screener'], ['#markets=macro', 'Indices, rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries'], ['#markets=econ', 'Economy: US and Singapore'], ['#calendar', 'Earnings and economic calendar']]],
       ['Market pages', mk.map(([k, n]) => ['#mk=' + k, n])],
       ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]]],
     '#news': [['News', [['#news', 'Top stories'], ['#home=news', "Today's key headlines"]]],
       ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
-    '#sim': [['Simulator', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]], ['My money', [['#pf', 'My real portfolio and risk'], ['#bt', 'Strategy backtester']]], ['Models', [['#lab', 'ML laboratory'], ['#help=j-ab', 'Engine upgrade tests']]], ['Research tools', [['#scan', 'Opportunity scanner'], ['#journal', 'Research journal'], ['#alerts', 'Alerts'], ['#calendar', 'Earnings and economic calendar']]],
-      ['Set up', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#home=ideas', 'Ideas to practise with']]],
-      ['Learn', [['#help@j-g9', 'Simulator terms'], ['#help@j-g8', 'Options terms'], ['#help@j-g5', 'Risk terms']]]],
+    '#sim': [['Practice with paper money', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],
+      ['Test ideas first', [['#bt', 'Strategy backtester'], ['#home=ideas', 'Ideas to practise with']]]],
+    '#pf': [['My money', [['#pf', 'My real portfolio'], ['#pf@pfrisk', 'Portfolio risk analysis']]],
+      ['My research', [['#journal', 'Research journal'], ['#alerts', 'Price and verdict alerts'], ['#scan', 'My saved scans']]],
+      ['My settings', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#account', 'Account and security']]]],
     '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
       ['Glossary', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
       ['More terms', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
-      ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help@j-me', 'Methods and research']]]]};
-  const CTA = {'#home': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'],
+      ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help=j-ab', 'Engine upgrade tests'], ['#help@j-me', 'Methods and research']]]]};
+  const CTA = {'#home': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'], '#pf': ['Track what you really own, with its risks', '#pf', 'Open my portfolio'],
     '#help': ['Stuck? Ask the admin directly', '#help@j-chat', 'Send a message'], '#explore': ['Filter out what you never want to see', '#me@avoid', 'Edit avoid list'], '#markets': ['Tap any sector row to see its stocks', '#markets=sectors', 'Open sector map'],
     '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories']};
   [...nav.querySelectorAll(':scope > a')].forEach(x => {
