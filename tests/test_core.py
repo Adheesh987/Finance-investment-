@@ -54,3 +54,14 @@ def test_walk_forward_gap():
     emb = int(np.ceil(20 / 5)) + 1
     i = len(dates) - 30
     assert dates[i - emb] + pd.Timedelta(days=28) <= dates[i], "train window must end at least the horizon before testing"
+
+
+def test_long_history_top_up_handles_duplicate_dates(tmp_path):
+    import stockhist
+    idx = pd.bdate_range("2020-01-01", periods=600)
+    A = pd.DataFrame({"X": np.linspace(10, 20, 600).astype("float32")}, index=idx)
+    pd.to_pickle({"adj": A, "close": A}, tmp_path / "long.pkl")
+    r = pd.DataFrame({"X": np.linspace(15, 30, 110)}, index=pd.bdate_range(idx[-100], periods=110))
+    r = pd.concat([r, r.iloc[-1:]])
+    LA, _ = stockhist.long_history(["X"], str(tmp_path), recent=r, log=lambda *a: None)
+    assert LA.index.is_unique and LA["X"].iloc[-1] > 20

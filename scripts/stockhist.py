@@ -30,22 +30,26 @@ def long_history(tickers, cache, recent=None, log=print, max_age_days=6):
         for k in ("adj", "close"):
             g = got.get(k, pd.DataFrame())
             o = old[k]
-            old[k] = (g if o.empty else pd.concat([o.drop(columns=[c for c in g.columns if c in o.columns]), g], axis=1)).sort_index().astype("float32")
+            m_ = (g if o.empty else pd.concat([o.drop(columns=[c for c in g.columns if c in o.columns]), g], axis=1)).sort_index()
+            old[k] = m_[~m_.index.duplicated(keep="last")].astype("float32")
         if old["adj"].shape[1] > 10:
             pd.to_pickle(old, path)
     cols = [t for t in tickers if t in old["adj"].columns]
     A, C = old["adj"].reindex(columns=cols), old["close"].reindex(columns=cols)
     if recent is not None and not A.empty:
+        A = A[~A.index.duplicated(keep="last")].astype("float64")
         r = recent.reindex(columns=cols)
+        r = r[~r.index.duplicated(keep="last")]
         A = A.reindex(A.index.union(r.index))
         for t in cols:
             a, b = A[t].dropna(), r[t].dropna()
             if a.empty or b.empty:
                 continue
             ov = a.index.intersection(b.index)
-            k = float(a.loc[ov[-1]] / b.loc[ov[-1]]) if len(ov) else 1.0
+            k = float(a.loc[ov[-1]]) / float(b.loc[ov[-1]]) if len(ov) and float(b.loc[ov[-1]]) else 1.0
             newer = b.index[b.index > a.index.max()]
-            A.loc[newer, t] = b.loc[newer] * k
+            if len(newer):
+                A.loc[newer, t] = (b.loc[newer].astype("float64") * k).values
     return A, C
 
 
