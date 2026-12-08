@@ -72,9 +72,12 @@ window.VAL = (() => {
   }
   /* Peers: same industry and market (or sector if too few), median multiples */
   function peers(d, D) {
-    let P = (D.scr || []).filter(x => x.t !== d.t && x.cls === 'Stock' && x.ind && x.ind === d.ind && x.r === d.r);
-    let basis = `${d.ind} in the same market`;
-    if (P.length < 5) { P = (D.scr || []).filter(x => x.t !== d.t && x.cls === 'Stock' && x.sec === d.sec && x.r === d.r); basis = `${d.sec} in the same market`; }
+    // similar business AND similar size: tiny firms in the same sector trade on very different multiples
+    const mc = d.mc || (D.scr || []).find(x => x.t === d.t)?.mc, size = x => !mc || !x.mc || (x.mc >= mc / 10 && x.mc <= mc * 10);
+    const pool = [[x => x.ind && x.ind === d.ind && x.r === d.r, `${d.ind}, same market, similar size`], [x => x.ind && x.ind === d.ind, `${d.ind}, any market, similar size`],
+      [x => x.sec === d.sec && x.r === d.r, `${d.sec}, same market, similar size`], [x => x.sec === d.sec, `${d.sec}, any market, similar size`]];
+    let P = [], basis = '';
+    for (const [i, [f, b]] of pool.entries()) { P = (D.scr || []).filter(x => x.t !== d.t && x.cls === 'Stock' && f(x) && size(x)); basis = b; if (P.length >= (i === 0 ? 3 : 5)) break; }
     const pe = med(P.map(x => x.pe > 0 && x.pe < 100 ? x.pe : null)), pb = med(P.map(x => x.pb > 0 && x.pb < 50 ? x.pb : null)),
       ps = med(P.map(x => x.ps > 0 && x.ps < 50 ? x.ps : null)), evx = med(P.map(x => x.evx > 0 && x.evx < 60 ? x.evx : null));
     return {n: P.length, basis, pe, pb, ps, evx, names: P.sort((a, b) => (b.mc || 0) - (a.mc || 0)).slice(0, 6).map(x => x.t)};
@@ -88,7 +91,10 @@ window.VAL = (() => {
     const dd = (payout >= .4 || dyv >= .025) ? ddm(m, p) : null; if (dd) add('Dividend discount', ddm(m, {...p, dg: (p.dg ?? p.tg) - 3, ke: p.ke + 1})?.per, dd.per, ddm(m, {...p, dg: (p.dg ?? p.tg) + 2, ke: Math.max(p.tg + 1, p.ke - 1)})?.per, `Dividend ${m.dps.toFixed(2)} a share growing ${dd.g1.toFixed(1)}% for 5 years, then ${p.tg}%; cost of equity ${p.ke.toFixed(1)}%.`);
     const C = peers(d, D);
     if (m.eps > 0 && C.pe) add('Peer P/E', m.eps * C.pe * .8, m.eps * C.pe, m.eps * C.pe * 1.2, `Trailing EPS ${m.eps.toFixed(2)} × peer median P/E ${C.pe.toFixed(1)} (${C.n} peers: ${C.basis}), ±20%.`);
-    if (m.bvps > 0 && C.pb) add('Peer P/B', m.bvps * C.pb * .8, m.bvps * C.pb, m.bvps * C.pb * 1.2, `Book value ${m.bvps.toFixed(2)} a share × peer median P/B ${C.pb.toFixed(2)}, ±20%.`);
+    if (m.bvps > 0 && C.pb && (m.fin || d.px / m.bvps < 5)) add('Peer P/B', m.bvps * C.pb * .8, m.bvps * C.pb, m.bvps * C.pb * 1.2, `Book value ${m.bvps.toFixed(2)} a share × peer median P/B ${C.pb.toFixed(2)}, ±20%.`);
+    const roe = (d.info || {}).returnOnEquity;
+    if (m.fin && m.bvps > 0 && roe > 0 && p.ke > p.tg + 0.5) { const jpb = (k, g, r) => (r * 100 - g) / (k - g); const v = (k, g, r) => m.bvps * Math.max(0, jpb(k, g, r));
+      add('Justified P/B (ROE-based)', v(p.ke + 1, p.tg, roe * .85), v(p.ke, p.tg, roe), v(Math.max(p.tg + 1, p.ke - 1), p.tg, Math.min(roe * 1.1, .4)), `Book value ${m.bvps.toFixed(2)} × (ROE ${(roe * 100).toFixed(1)}% − growth ${p.tg}%) / (cost of equity ${p.ke.toFixed(1)}% − growth). The standard way to value banks: a high-return bank deserves a price above book.`); }
     if (!m.fin && m.ebitda > 0 && C.evx) { const v = x => (m.ebitda * x - m.debt + m.cash) / m.shares; add('Peer EV/EBITDA', v(C.evx * .8), v(C.evx), v(C.evx * 1.2), `EBITDA × peer median EV/EBITDA ${C.evx.toFixed(1)}, minus net debt, ±20%.`); }
     const ov = d.hist?.own_val?.pe, cpe = m.eps > 0 ? d.px / m.eps : null; if (ov && m.eps > 0 && cpe && ov.avg < cpe * 3 && ov.avg > cpe / 3) add('Its own past P/E', m.eps * ov.lo, m.eps * ov.avg, m.eps * ov.hi, `Trailing EPS × the P/E range it traded at in ${ov.hist[0].y}-${ov.hist[ov.hist.length - 1].y} (average ${ov.avg}).`);
     const I = d.info || {}; if (I.targetLowPrice && I.targetMeanPrice && I.targetHighPrice) add('Analyst targets', I.targetLowPrice, I.targetMeanPrice, I.targetHighPrice, `${I.numberOfAnalystOpinions || 'Several'} analysts' 12-month targets (Yahoo). Opinions, not a model.`);
