@@ -285,7 +285,7 @@
     s.reg = s.reg || 'All';
     let shown = 50;
     const render = () => {
-      const sg = ['pe', 'fpe', 'pb', 'ps', 'evx', 'vol', 'beta', 'short', 'rsi'].includes(s.sort) ? -1 : 1, R = D.scr.filter(r => okRow(r, s)).sort((a, b) => { const x = val(a, s.sort), y = val(b, s.sort); return x == null ? 1 : y == null ? -1 : sg * (y - x); });
+      const sg = ['pe', 'fpe', 'pb', 'ps', 'evx', 'vol', 'beta', 'short', 'rsi'].includes(s.sort) ? -1 : 1, R = D.scr.filter(r => okRow(r, s) && G.prefOK(r)).sort((a, b) => { const x = val(a, s.sort), y = val(b, s.sort); return x == null ? 1 : y == null ? -1 : sg * (y - x); });
       main.innerHTML = `<h1>Opportunity scanner</h1><p class="sm mut">Pick a strategy or build your own rules. Every result lists exactly which rules it meets. A match is a starting point for research, not a buy signal.</p>
        <div class="chips wrap">${!s.key && !s.id ? '<button aria-pressed="true">Your own rules</button>' : ''}${Object.entries(PRE).map(([k, p]) => `<a href="#scan=${k}"><button aria-pressed="${s.key === k}">${esc(p.n)}</button></a>`).join('')}${saved.map(x => `<a href="#scan=${esc(x.id)}"><button aria-pressed="${s.id === x.id}">★ ${esc(x.n)}</button></a>`).join('')}</div>
        <section class="card" style="margin-top:10px"><p class="sm"><b>${esc(!s.key && !s.id ? 'Your own rules' : s.n)}</b>: ${esc(!s.key && !s.id ? 'Edited from ' + s.n + '. Save it to keep it.' : s.d || 'Your own rules.')}</p>

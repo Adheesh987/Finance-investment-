@@ -80,6 +80,13 @@ function avoidWhy(r) {
   return null;
 }
 const avoided = r => !!avoidWhy(r);
+// My preferences reach every list: avoided stocks are hidden (or shown dimmed when you choose 'show them')
+const anyAvoid = () => { const a = AV(); return !!(a.t.length || a.sec.length || a.mk.length || a.th.length); };
+const hideAv = () => anyAvoid() && store.get('id_hideav', true) !== false;
+const prefOK = r => !hideAv() || !avoided(r);
+const prefNote = rows => { if (!anyAvoid()) return ''; const n = rows.filter(avoided).length; if (!n) return '';
+  return `<p class="xs mut prefnote">${hideAv() ? `${n} hidden because of <a href="#me@avoid">My preferences</a>. <a href="javascript:void 0" data-hideav="0">Show them</a>` : `${n} you avoid are shown dimmed. <a href="javascript:void 0" data-hideav="1">Hide them</a>`}</p>`; };
+document.addEventListener('click', e => { const b = e.target.closest('[data-hideav]'); if (!b) return; e.preventDefault(); store.set('id_hideav', b.dataset.hideav === '1'); route(); });
 function setAvoid(f) { PROF = {...(PROF || {}), avoid: f(AV())}; store.set('id_profile', PROF); }
 function ptype() {
   if (!PROF || !PROF.goal) return {...PTYPES[2], markets: ['US', 'SG', 'JP', 'HK', 'CN'], income: false, set: false};
@@ -424,11 +431,11 @@ function mStocks() {
    </div>
    <div class="xs mut" id="mcount"></div><p class="xs mut" style="margin:2px 0 6px">Need exact rules (P/E under 15, yield over 4% and so on)? Use the <a href="#scan">opportunity scanner</a>.</p><div id="mlist"></div><div style="text-align:center;margin-top:10px"><button id="mmore" class="ghost">Show more</button></div></div>`;
   const run = () => {
-    let r = D.scr.filter(x => (MS.reg === 'All' || x.r === MS.reg) && (MS.idx === 'All' || x.idx.includes(MS.idx)) && (MS.strat === 'All' || x.tags.includes(MS.strat)) && (MS.rt === 'All' || x.rt === MS.rt));
+    let r0 = D.scr.filter(x => (MS.reg === 'All' || x.r === MS.reg) && (MS.idx === 'All' || x.idx.includes(MS.idx)) && (MS.strat === 'All' || x.tags.includes(MS.strat)) && (MS.rt === 'All' || x.rt === MS.rt)), r = r0.filter(prefOK);
     if (MS.q) { const q = MS.q.toLowerCase(); r = r.filter(x => x.n.toLowerCase().includes(q) || x.t.toLowerCase().includes(q) || (x.sec || '').toLowerCase().includes(q) || (x.ind || '').toLowerCase().includes(q)); }
     const k = MS.sort, key = {d1a: x => -(x.d1 ?? 0), pe: x => -(x.pe > 0 ? x.pe : 1e9)}[k] || (x => x[k] ?? -1e18);
     r.sort((a, b) => key(b) - key(a));
-    $('#mcount').textContent = `${r.length} stocks`;
+    $('#mcount').innerHTML = `${r.length} stocks` + (r0.length > r.length ? ` <span class="xs mut">(${r0.length - r.length} hidden by <a href="#me@avoid">My preferences</a>, <a href="javascript:void 0" data-hideav="0">show</a>)</span>` : '');
     $('#mlist').innerHTML = r.slice(0, MS.lim).map(quoteRow).join('') || '<div class="empty">No stocks match.</div>';
     $('#mmore').hidden = r.length <= MS.lim;
   };
@@ -538,7 +545,7 @@ function mSectors() {
     <section class="card"><h2>Where the engine sees value</h2><div class="bars">${[...G].filter(g => g.n >= 2).sort((a, b) => b.sc - a.sc).slice(0, 10).map(g => `<div class="b"><span class="xs">${esc(g.k)}</span><span class="t"><i style="width:${g.sc}%;background:${g.sc >= 60 ? 'var(--up)' : g.sc >= 45 ? 'var(--h)' : 'var(--dn)'}"></i></span><span class="m xs" style="text-align:right">${g.sc}</span></div>`).join('')}</div><p class="xs mut">Average stock score in each group.</p></section>
    </div>
   </div>
-  ${SS.sec || SS.ind ? `<section class="card" style="margin-top:12px"><h2>Stocks in ${esc(SS.ind || SS.sec)}</h2>${(SS.ind ? rows.filter(r => r.ind === SS.ind) : rows).sort((a, b) => b.sc - a.sc).slice(0, 40).map(quoteRow).join('')}</section>` : ''}
+  ${SS.sec || SS.ind ? `<section class="card" style="margin-top:12px"><h2>Stocks in ${esc(SS.ind || SS.sec)}</h2>${prefNote(SS.ind ? rows.filter(r => r.ind === SS.ind) : rows)}${(SS.ind ? rows.filter(r => r.ind === SS.ind) : rows).filter(prefOK).sort((a, b) => b.sc - a.sc).slice(0, 40).map(quoteRow).join('')}</section>` : ''}
   ${!SS.sec && (SS.reg === 'US' || SS.reg === 'All') && S.length ? `<section class="card" style="margin-top:12px"><h2>US sector ETFs</h2><div class="scroll"><table><thead><tr><th>ETF</th><th class="n">1D</th><th class="n">1W</th><th class="n">1M</th><th class="n">YTD</th></tr></thead><tbody>${S.map(x => `<tr><td>${esc(x.n)} <span class="xs mut">${esc(x.t)}</span></td><td class="n ${cls(x.d1)}">${pc(x.d1, 2)}</td><td class="n ${cls(x.w1)}">${pc(x.w1)}</td><td class="n ${cls(x.m1)}">${pc(x.m1)}</td><td class="n ${cls(x.ytd)}">${pc(x.ytd)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
   const pick = k => { if (!SS.sec) { SS.sec = k; SS.ind = null; } else SS.ind = k; mSectors(); };
   Charts.treemap($('#tmap'), G.map(g => ({name: g.k, v: g.size, c: g[SS.per]})), {scale: {d1: 2, w1: 4, m1: 8, m3: 15, ytd: 25, y1: 30}[SS.per], click: pick});
@@ -1614,13 +1621,13 @@ let LR = 'All';
 ROUTES.list = arg => {
   const [k, ...rest] = (arg || '').split(':'), v = decodeURIComponent(rest.join(':'));
   const f = {cls: r => r.cls === v, cat: r => r.cat === v, th: r => (r.th || []).includes(v), sec: r => r.sec === v && r.cls !== 'ETF' && r.cls !== 'Fund', tag: r => r.tags.includes(v)}[k] || (() => true);
-  const all = D.scr.filter(f), regs = [...new Set(all.map(r => r.r))];
+  const all0 = D.scr.filter(f), all = all0.filter(prefOK), regs = [...new Set(all.map(r => r.r))];
   const title = {cls: {Stock: 'Stocks', ETF: 'ETFs', REIT: 'REITs', Fund: 'Mutual funds'}[v] || v}[k] || (k === 'cat' ? v.replace('REIT - ', '') + (all[0]?.cls === 'REIT' ? ' REITs' : '') : v);
   const render = () => {
     const rows = all.filter(r => LR === 'All' || r.r === LR).sort((a, b) => b.sc - a.sc);
     const best = rows.filter(r => r.rt.includes('Buy')), stretched = rows.filter(r => r.rt.includes('Sell') || (r.rsi > 72 && r.s50 && r.px > r.s50 * 1.08));
     const m1 = med(rows.map(r => r.m1)), ytd = med(rows.map(r => r.ytd)), dy = med(rows.map(r => r.dy));
-    main.innerHTML = `<button class="ghost" data-back style="padding-left:0">← Back</button><h1>${esc(title)}</h1>
+    main.innerHTML = `<button class="ghost" data-back style="padding-left:0">← Back</button><h1>${esc(title)}</h1>${prefNote(all0)}
      ${regs.length > 1 ? `<div class="chips" id="lreg">${['All', ...regs].map(x => `<button data-k="${x}" aria-pressed="${LR === x}">${x === 'All' ? 'All markets' : esc(REG[x])}</button>`).join('')}</div>` : ''}
      <div class="kv" style="margin:10px 0"><div><div class="k">In this group</div><div class="val">${rows.length}</div></div><div><div class="k">Median 1M</div><div class="val ${cls(m1)}">${pc(m1)}</div></div><div><div class="k">Median YTD</div><div class="val ${cls(ytd)}">${pc(ytd)}</div></div><div><div class="k">Median yield</div><div class="val">${dy != null ? num(dy, 1) + '%' : '–'}</div></div><div><div class="k">Buy-rated</div><div class="val up">${best.length}</div></div><div><div class="k">Stretched / Sell</div><div class="val dn">${stretched.length}</div></div></div>
      <div class="grid g2"><section class="card"><h2>Best value to buy now</h2>${best.slice(0, 15).map(r => `<div class="pd">${quoteRow(r)}<details class="pdx"><summary>Trade plan &amp; options idea</summary>${planHTML(r)}</details></div>`).join('') || '<div class="empty">Nothing rated Buy here today.</div>'}</section>
@@ -1635,8 +1642,8 @@ ROUTES.list = arg => {
 ROUTES.mk = reg => {
   const m = moodOf(reg); if (!m) { location.hash = 'explore'; return; }
   const inReg = D.scr.filter(r => r.r === reg), stocks = inReg.filter(r => r.cls === 'Stock' || r.cls === 'REIT');
-  const buys = myPicks([reg], 8), etfs = inReg.filter(r => r.cls === 'ETF').sort((a, b) => b.sc - a.sc);
-  const reitsL = inReg.filter(r => r.cls === 'REIT').sort((a, b) => b.sc - a.sc);
+  const buys = myPicks([reg], 8), etfs = inReg.filter(r => r.cls === 'ETF' && prefOK(r)).sort((a, b) => b.sc - a.sc);
+  const reitsL = inReg.filter(r => r.cls === 'REIT' && prefOK(r)).sort((a, b) => b.sc - a.sc);
   const shorts = stocks.filter(r => r.rt.includes('Sell') || (r.rsi > 72 && r.s50 && r.px > r.s50 * 1.08)).sort((a, b) => a.sc - b.sc).slice(0, 8);
   const G = groupStats(stocks, 'sec').filter(g => g.n >= 2).sort((a, b) => (b.m1 ?? -99) - (a.m1 ?? -99));
   const nkey = {US: 'US', SG: 'SG', JP: 'Asia', HK: 'Asia', CN: 'Asia'}[reg];
@@ -2360,6 +2367,6 @@ function megaMenu() {
 }
 const TOUCH = () => matchMedia('(hover: none), (pointer: coarse)').matches;
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {typeOf, $, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {typeOf, avoided, avoidWhy, prefOK, prefNote, $, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();

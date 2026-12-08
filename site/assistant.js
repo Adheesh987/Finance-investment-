@@ -10,7 +10,7 @@
   const ctx = {stock: null, list: [], intent: null, last: null};
 
   // ================================================================ helpers
-  const link = (h, t) => `<a href="${esc(h)}">${esc(t)}</a>`, sl = r => link('#s-' + r.t, r.n + ' (' + r.t + ')');
+  const link = (h, t) => `<a href="${esc(h)}">${esc(t)}</a>`, sl = r => link('#s-' + r.t, r.n + ' (' + r.t + ')') + (G.avoidWhy?.(r) ? ` <span class="xs dn">(${esc(G.avoidWhy(r))})</span>` : '');
   const n2 = (v, d = 2) => v == null || !isFinite(v) ? '–' : (+v).toLocaleString('en-US', {maximumFractionDigits: d, minimumFractionDigits: Math.abs(v) < 100 ? d : 0});
   const pct = (x, d = 1) => x == null || !isFinite(x) ? '–' : (x * 100).toFixed(d) + '%';
   const money = v => v == null || !isFinite(v) ? '–' : (v < 0 ? '−' : '') + Math.abs(v).toLocaleString('en-US', {maximumFractionDigits: 2, minimumFractionDigits: Math.abs(v) < 1000 ? 2 : 0});
@@ -423,7 +423,7 @@
     const s = q.toLowerCase(), mk = marketIn(q); let hits = SCREEN.filter(([re]) => re.test(s)); if (hits.length > 1) hits = hits.filter(h => h[1] !== 'best');
     if (!hits.length) return null;
     const reit = /\breits?\b/.test(s), wantEtf = /\betfs?\b/.test(s);
-    let L = (D.scr || []).filter(r => (wantEtf ? r.cls === 'ETF' : reit ? r.cls === 'REIT' : ['Stock', 'REIT'].includes(r.cls)) && (!mk || r.r === mk) && (r.dv ?? 0) >= 1e6 && !/Sell/.test(r.rt || '') && (wantEtf || (!/\b(fund|income trust|closed.end)\b/i.test(r.n || '') && (r.mc || 0) / fx1(r) >= 5e8)));
+    let L = (D.scr || []).filter(r => G.prefOK(r) && (wantEtf ? r.cls === 'ETF' : reit ? r.cls === 'REIT' : ['Stock', 'REIT'].includes(r.cls)) && (!mk || r.r === mk) && (r.dv ?? 0) >= 1e6 && !/Sell/.test(r.rt || '') && (wantEtf || (!/\b(fund|income trust|closed.end)\b/i.test(r.n || '') && (r.mc || 0) / fx1(r) >= 5e8)));
     hits.forEach(([, , f]) => { L = L.filter(r => { try { return f(r); } catch { return false; } }); });
     const [, cat, , key] = hits[0];
     L.sort((a, b) => key(b) - key(a)); const top = L.slice(0, 8); ctx.list = top;
@@ -437,7 +437,7 @@
   }
   function etfList(q) {
     const s = q.toLowerCase(), k = [[/japan/, /japan|nikkei|topix/i], [/china|hong kong/, /china|hong kong|hang seng|csi/i], [/singapore|\bsti\b/, /singapore|\bsti\b|straits/i], [/india/, /india/i], [/europe/, /europe|stoxx/i], [/emerging/, /emerging/i], [/global|world/, /world|global|acwi/i], [/bond|fixed income|treasur/, /bond|treasur|fixed/i], [/gold/, /gold/i], [/reit|property/, /reit|real estate|property/i], [/dividend|income/, /dividend|income|yield/i], [/tech|nasdaq/, /tech|nasdaq|qqq/i], [/s&p|sp500/, /s&p 500/i]].find(([re]) => re.test(s));
-    let L = (D.scr || []).filter(r => r.cls === 'ETF' && (r.dv ?? 0) >= 2e6 && (!k || k[1].test((r.n || '') + ' ' + (r.cat || ''))));
+    let L = (D.scr || []).filter(r => G.prefOK(r) && r.cls === 'ETF' && (r.dv ?? 0) >= 2e6 && (!k || k[1].test((r.n || '') + ' ' + (r.cat || ''))));
     L.sort((a, b) => ((b.sc ?? 0) + ((b.dv ?? 0) > 5e7 ? 5 : 0)) - ((a.sc ?? 0) + ((a.dv ?? 0) > 5e7 ? 5 : 0))); L = L.slice(0, 8);
     return R(P(`${k ? 'ETFs matching that' : 'Large, liquid ETFs'}, ranked by the site's score:`) + `<ol class="sm" style="padding-left:18px;margin:4px 0">${L.map(r => `<li>${sl(r)} ${G.pill(r.rt)} <span class="xs mut">${esc(r.cat || '')} · fee ${r.er != null ? r.er + '%' : '–'} · yield ${n2(r.dy)}% · 1 yr ${pc(r.y1, 0)}</span></li>`).join('')}</ol>`
       + P('For long-term investing, most people start with a cheap, broad index fund (global or S&P 500) plus the STI ETF for Singapore. Singapore investors often prefer Ireland-domiciled versions for lower dividend tax.') + `<p class="xs">${link('#explore@h-etf', 'ETFs by category')}</p>` + asof(), ['What is an expense ratio?', 'Accumulating vs distributing ETFs', 'Compare SPY and QQQ']);
@@ -624,7 +624,7 @@
     const cnt = k => rows.filter(r => r.v.act === k).length, acts = rows.filter(r => /Sell|Trim|Buy more/.test(r.v.act));
     const wk = Date.now() - 7 * 864e5, news = rows.flatMap(({x, d}) => (d.news || []).filter(n => Date.parse(n.ts) > wk).slice(0, 2).map(n => ({x, n}))).sort((a, b) => Math.abs(b.n.sent ?? 0) - Math.abs(a.n.sent ?? 0)).slice(0, 6);
     const earn = rows.filter(({d}) => d.ed && (Date.parse(d.ed) - Date.now()) / 864e5 <= 14 && Date.parse(d.ed) >= Date.now() - 864e5);
-    const held = new Set(L.map(x => x.r.sec)), ideas = (D.scr || []).filter(r => r.cls === 'Stock' && /Strong Buy/.test(r.rt || '') && mcu(r) > 2e10 && !held.has(r.sec) && !L.some(x => x.r.t === r.t)).sort((a, b) => b.sc - a.sc).slice(0, 3);
+    const held = new Set(L.map(x => x.r.sec)), ideas = (D.scr || []).filter(r => G.prefOK(r) && r.cls === 'Stock' && /Strong Buy/.test(r.rt || '') && mcu(r) > 2e10 && !held.has(r.sec) && !L.some(x => x.r.t === r.t)).sort((a, b) => b.sc - a.sc).slice(0, 3);
     const out = [P(`<b>Your ${name}: ${acts.length ? `${acts.length} holding${acts.length > 1 ? 's' : ''} may need action` : 'no urgent changes'}.</b> ${['Sell', 'Trim', 'Buy more', 'Hold', 'Hold, watch closely', 'Hold, don\'t add'].filter(cnt).map(k => `${cnt(k)} ${k.toLowerCase()}`).join(' · ')}.`),
       `<div class="scroll"><table class="sm"><thead><tr><th>Holding</th><th class="n">Weight</th><th>Suggestion</th><th>Main reason</th></tr></thead><tbody>${rows.map(({x, v}) => `<tr><td>${link('#s-' + x.r.t, x.r.t)}</td><td class="n">${pct(x.w, 0)}</td><td><b class="${tone(v.act)}">${esc(v.act)}</b></td><td class="xs">${esc((v.notes[0] || [...v.ev].sort((a, b) => Math.abs(b.v) - Math.abs(a.v))[0]?.txt || '').slice(0, 140))}</td></tr>`).join('')}</tbody></table></div>`];
     if (news.length) out.push(H('Latest news on your holdings (past week)'), ul(news.map(({x, n}) => `<b>${esc(x.r.t)}</b> ${n.sent != null ? `<span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? '▲ positive' : n.sent < -.2 ? '▼ negative' : '● neutral'}</span>` : ''}: ${n.url ? `<a href="${G.url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)} <span class="xs mut">(${esc(n.src || '')}, ${esc((n.ts || '').slice(0, 10))})</span>`)));
