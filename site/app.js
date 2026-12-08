@@ -222,7 +222,7 @@ function route() {
   const fn = ROUTES[v] || ROUTES.home;
   { const dec = x => { try { return decodeURIComponent(x); } catch { return x; } }, h = dec(location.hash), base = h.split('@')[0];   // highlight the current page inside the drop-down menus too
     $$('.mmp a').forEach(a => { const x = dec(a.getAttribute('href')); a.classList.toggle('here', x === h || (x === base && !$$('.mmp a').some(y => dec(y.getAttribute('href')) === h))); }); }
-  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'bt', 'radar'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me', 'pf'].includes(v) && m === 'desk') || (v === 'lab' && m === 'help') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['explore', 'mk', 'list', 'scan', 'bt', 'radar', 'i', 'calendar'].includes(v) && m === 'markets') || (['journal', 'alerts', 'me', 'pf'].includes(v) && m === 'desk') || (v === 'lab' && m === 'help') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
@@ -423,9 +423,10 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-tick
 // ------------------------------------------------------------ MARKETS
 let MS = {view: 'stocks', reg: 'All', idx: 'All', strat: 'All', rt: 'All', sort: 'sc', q: '', lim: 60};
 ROUTES.markets = arg => {
-  if (arg) MS.view = arg;
+  if (!arg || arg === 'home') return ROUTES.explore();
+  MS.view = arg;
   main.innerHTML = `<h1>Markets</h1>
-  <div class="seg" id="mview"><button data-v="stocks">All stocks</button><button data-v="macro">Indices, rates, FX, commodities</button><button data-v="sectors">Sectors &amp; industries</button><button data-v="econ">Economy</button></div>
+  <div class="seg" id="mview"><a href="#markets"><button>Overview</button></a><button data-v="stocks">All stocks</button><button data-v="macro">Indices, rates, FX, commodities</button><button data-v="sectors">Sectors &amp; industries</button><button data-v="econ">Economy</button></div>
   <div id="mbody" style="margin-top:12px"></div>`;
   const setV = v => { MS.view = v; $$('#mview button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); ({stocks: mStocks, macro: mMacro, sectors: mSectors, econ: mEcon})[v](); };
   $('#mview').onclick = e => { const b = e.target.closest('[data-v]'); if (b) setV(b.dataset.v); };
@@ -789,11 +790,48 @@ function histHTML(d) {
 // ---- chart indicators (computed in the browser by ta.js from the daily bars)
 const INDS = [['sma100', 'SMA 100', '#e879f9'], ['ema20', 'EMA 20', '#a78bfa'], ['ema50', 'EMA 50', '#fbbf24'], ['ema100', 'EMA 100', '#f472b6'], ['ema200', 'EMA 200', '#22d3ee'],
   ['bb', 'Bollinger', '#94a3b8'], ['vwap', 'VWAP 20d', '#34d399'], ['ichi', 'Ichimoku', '#60a5fa'], ['fib', 'Fibonacci', '#f59e0b'], ['sr', 'Support / resistance', '#ef4444'], ['vp', 'Volume profile', '#a3a3a3']];
-const INDT = {sma100: 'Average closing price of the last 100 days', ema20: 'Exponential average of 20 days: reacts faster to recent prices', ema50: 'Exponential average of 50 days', ema100: 'Exponential average of 100 days', ema200: 'Exponential average of 200 days: the long-term trend',
-  bb: 'Bollinger Bands: a band 2 standard deviations around the 20-day average. Price near the top band is stretched up, near the bottom stretched down', vwap: 'Average price paid over 20 days, weighted by volume', ichi: 'Ichimoku: Japanese trend system. Price above the cloud = uptrend, below = downtrend',
-  fib: 'Fibonacci levels: 23.6%, 38.2%, 50%, 61.8% pullback points of the last year’s move, where traders often expect pauses', sr: 'Support (green) and resistance (red): prices where the stock turned before', vp: 'Volume profile: how much traded at each price over the last year; the highlighted bar is the most traded price'};
+const INDT = {sma100: 'The average closing price of the last 100 days (about 5 months). Price above the line = the stock has been rising over that time.',
+  ema20: 'A 20-day average that gives more weight to the latest days, so it turns sooner. Good for spotting short-term turns.',
+  ema50: 'A 50-day average weighted to recent days. Price above it = the medium-term trend is up.',
+  ema100: 'A 100-day average weighted to recent days. A slower, steadier trend line.',
+  ema200: 'A 200-day average weighted to recent days: the long-term trend. Many investors only buy when price is above it.',
+  bb: 'Bollinger Bands: a channel around the 20-day average that widens when the price swings a lot. Touching the top band = stretched up; the bottom = stretched down; a narrow channel often comes before a big move.',
+  vwap: 'VWAP: the average price people actually paid over the last 20 days, counting busy days more. Price above it = most recent buyers are in profit.',
+  ichi: 'Ichimoku cloud: a Japanese trend system. Price above the shaded cloud = uptrend, below = downtrend, inside = no clear direction.',
+  fib: 'Fibonacci levels: lines at 23.6%, 38.2%, 50% and 61.8% of the past year\'s big move. When a stock pulls back, traders watch these as places it may pause. A habit, not a law.',
+  sr: 'Support (green) and resistance (red): prices where the stock has turned around several times. Support is where buyers stepped in before; resistance is where sellers did. The number shows how many times.',
+  vp: 'Volume profile: the grey bars on the right show how many shares changed hands at each price over the last year. The longest bar is the price most people paid, which often acts like a magnet or a floor.'};
 const SUBS = [['none', 'Lower panel: none'], ['rsi', 'RSI (14)'], ['macd', 'MACD'], ['stoch', 'Stochastic'], ['adx', 'ADX'], ['cci', 'CCI'], ['obv', 'On-balance volume'], ['roc', 'Rate of change (12)']];
-const SMAT = {20: 'Average closing price of the last 20 days: the short-term trend', 50: 'Average of the last 50 days: the medium-term trend', 200: 'Average of the last 200 days: the long-term trend. Price above it usually means an uptrend'};
+const SUBT = {rsi: 'RSI measures how fast the price has moved over 2 weeks, from 0 to 100. Over 70 = it rose fast and may be stretched (overbought). Under 30 = it fell fast and may bounce (oversold). Around 50 = calm.',
+  macd: 'MACD compares a fast and a slow average. When the orange line is above the blue line, momentum is improving; below, it is fading. Bars above zero = buyers stronger.',
+  stoch: 'Stochastic shows where today\'s price sits within the last 2 weeks\' range, from 0 (bottom) to 100 (top). Over 80 = near the top of its recent range; under 20 = near the bottom.',
+  adx: 'ADX measures how strong the trend is, not its direction. Under 20 = no real trend; over 25 = a clear trend; over 40 = a very strong one. Green above red = the trend is up.',
+  cci: 'CCI shows how far the price is from its usual level. Above +100 = unusually strong; below −100 = unusually weak.',
+  obv: 'On-balance volume adds up volume on up days and subtracts it on down days. A rising line = more trading on up days, a sign buyers are accumulating.',
+  roc: 'Rate of change is simply the % change over the last 12 trading days. Above zero = higher than 12 days ago.'};
+const SMAT = {20: 'The average closing price of the last 20 days (about a month): the short-term trend. Price above it = rising lately.', 50: 'The average of the last 50 days (about 2½ months): the medium-term trend.', 200: 'The average of the last 200 days (about 10 months): the long-term trend. Price above it usually means a long-term uptrend; many investors watch this line most.'};
+// plain-English reading of the price chart, for people new to charts
+function chartRead(d, rows) {
+  if (!rows || rows.length < 60 || !window.TA) return '';
+  const c = rows.map(r => r[4]), p = c[c.length - 1], sma = n => { const v = TA.sma(c, n); return v[v.length - 1]; }, s50 = sma(50), s200 = rows.length >= 200 ? sma(200) : null;
+  const ch = n => c.length > n ? (p / c[c.length - 1 - n] - 1) * 100 : null, m1 = ch(21), m3 = ch(63), y1 = ch(252);
+  const yr = c.slice(-252), lo = Math.min(...yr), hi = Math.max(...yr), pos = hi > lo ? (p - lo) / (hi - lo) : .5;
+  const rsiA = TA.rsi(rows), rsi = rsiA[rsiA.length - 1], vol = rows.slice(-1)[0][5], av = rows.slice(-64, -1).reduce((s, r) => s + (r[5] || 0), 0) / 63, vr = av ? vol / av : null;
+  const L = TA.levels(rows), sup = L.support[0]?.px, res = L.resistance[0]?.px, P = v => px(v, d.ccy);
+  const up = s200 ? p > s50 && p > s200 : p > s50, dn = s200 ? p < s50 && p < s200 : p < s50;
+  const trend = up ? `<b class="up">Uptrend.</b> The price (${P(p)}) is above its 50-day average (${P(s50)})${s200 ? ` and its 200-day average (${P(s200)})` : ''}: buyers have been in control for months.`
+    : dn ? `<b class="dn">Downtrend.</b> The price (${P(p)}) is below its 50-day average (${P(s50)})${s200 ? ` and its 200-day average (${P(s200)})` : ''}: sellers have been in control.`
+    : `<b>No clear trend.</b> The price (${P(p)}) is between its 50-day (${P(s50)}) and 200-day (${s200 ? P(s200) : '–'}) averages: the short and long-term pictures disagree.`;
+  const L2 = [trend,
+    `<b>Recent moves:</b> ${[m1 != null ? `${pc(m1, 1)} in a month` : '', m3 != null ? `${pc(m3, 1)} in 3 months` : '', y1 != null ? `${pc(y1, 1)} in a year` : ''].filter(Boolean).join(', ')}.`,
+    `<b>Where it sits:</b> ${Math.round(pos * 100)}% of the way between its 1-year low (${P(lo)}) and high (${P(hi)})${pos > .9 ? ', close to its high' : pos < .1 ? ', close to its low' : ''}.`,
+    rsi != null ? `<b>Momentum:</b> RSI ${Math.round(rsi)}: ${rsi > 70 ? 'it has risen fast and looks stretched; pauses or pullbacks are common from here' : rsi < 30 ? 'it has fallen fast and looks stretched downwards; bounces are common from here' : rsi >= 55 ? 'buyers slightly stronger, nothing extreme' : rsi <= 45 ? 'sellers slightly stronger, nothing extreme' : 'calm, neither side pushing hard'}.` : '',
+    vr ? `<b>Trading activity:</b> ${big(vol)} shares traded in the latest session, ${vr >= 1.8 ? `${vr.toFixed(1)}× the usual amount: heavy trading, often a sign of news` : vr <= .6 ? 'well below usual: a quiet day' : 'about the usual amount'}.` : '',
+    sup || res ? `<b>Prices to watch:</b> ${sup ? `support near ${P(sup)} (where buyers stepped in before)` : ''}${sup && res ? '; ' : ''}${res ? `resistance near ${P(res)} (where sellers stepped in before)` : ''}.` : ''].filter(Boolean);
+  const bottom = up && rsi < 70 ? 'A healthy uptrend: the chart supports holding, and pullbacks toward the 50-day average have been buying chances.' : up ? 'Strong uptrend, but stretched for now: chasing it here carries more short-term risk.' : dn && rsi < 30 ? 'A downtrend that looks oversold: a bounce is possible, but the trend is still down.' : dn ? 'Downtrend: the chart argues for patience until the price climbs back above its averages.' : 'Mixed picture: the chart alone doesn\'t give a clear signal, so lean on the fundamentals.';
+  return `<div class="readbox"><div class="mh">What this chart is telling you</div><ul>${L2.map(x => `<li>${x}</li>`).join('')}</ul><p class="sm" style="margin:6px 0 0"><b>In short:</b> ${bottom}</p>
+   <details class="xs" style="margin-top:6px"><summary>New to charts? How to read this one</summary><p class="sm">Each <b>candle</b> is one day. Green = it closed higher than it opened; red = lower. The thin lines (wicks) show the day's high and low. The <b>coloured lines</b> are averages that smooth out the noise so you can see the trend. <b>Bars at the bottom</b> are volume: how many shares traded. Hover over or tap the chart to see the numbers for any day. The switches below add extra tools; each is explained in the list under them.</p></details></div>`;
+}
 function indNote(off) {
   const el = $('#indnote'); if (!el) return;
   if (off) { el.innerHTML = '<span class="mut">Indicators show on the 3M to 2Y daily charts.</span>'; return; }
@@ -831,7 +869,7 @@ function drawSub(rows, range) {
   el.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none" style="border-top:1px solid var(--ln)">${lines.map(l => `<line x1="0" x2="${w}" y1="${Y(l)}" y2="${Y(l)}" stroke="var(--ln)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>`).join('')}
     ${S.map(s => s.bars ? sl(s.v).map((v, i) => v == null ? '' : `<rect x="${X(i) - .8}" width="1.6" y="${Math.min(Y(0), Y(v))}" height="${Math.abs(Y(v) - Y(0))}" fill="${v >= 0 ? 'var(--up)' : 'var(--dn)'}" opacity=".5"/>`).join('')
       : `<polyline fill="none" stroke="${s.c}" stroke-width="1.4" vector-effect="non-scaling-stroke" points="${sl(s.v).map((v, i) => v == null ? '' : X(i).toFixed(1) + ',' + Y(v).toFixed(1)).filter(Boolean).join(' ')}"/>`).join('')}</svg>
-    <div class="xs mut">${esc(SUBS.find(x => x[0] === SUBP)[1])}: ${esc(note)}</div>`;
+    <div class="xs mut">${esc(SUBS.find(x => x[0] === SUBP)[1])}: ${esc(SUBT[SUBP] || note)}${(() => { const v = sl(S[0].v).filter(x => x != null).slice(-1)[0]; return v != null ? ` <b style="color:var(--ink)">Now: ${(+v).toFixed(Math.abs(v) < 10 ? 1 : 0)}${SUBP === 'roc' ? '%' : ''}</b>` : ''; })()}</div>`;
 }
 function techHTML(d) {
   const rows = (d.ohlc || []).filter(r => r[4] != null);
@@ -947,6 +985,34 @@ async function fillLabGrades() {
 }
 
 // ---- extra risk measures from the daily bars: VaR, CVaR, Sortino, gaps, earnings-day moves, liquidity
+// "What others think": analysts, the news, big investors, short sellers and how busy trading is
+function opinionHTML(d) {
+  const I = d.info || {}, R = d.recs || [], r0 = R[0], r3 = R[3] || R[R.length - 1], P = v => px(v, d.ccy);
+  const tot = r0 ? r0.strongBuy + r0.buy + r0.hold + r0.sell + r0.strongSell : 0, pos = r0 ? r0.strongBuy + r0.buy : 0, neg = r0 ? r0.sell + r0.strongSell : 0;
+  const cons = !tot ? null : pos / tot >= .6 ? 'Buy' : neg / tot >= .4 ? 'Sell' : pos / tot >= .4 ? 'Lean buy' : 'Hold';
+  const pos3 = r3 ? (r3.strongBuy + r3.buy) / Math.max(1, r3.strongBuy + r3.buy + r3.hold + r3.sell + r3.strongSell) : null;
+  const seg = (n, c, l) => n ? `<span title="${l}: ${n}" style="flex:${n};background:${c};height:100%"></span>` : '';
+  const tgt = I.targetMeanPrice, up = tgt && d.px ? (tgt / d.px - 1) * 100 : null;
+  const news = (d.news || []).filter(n => n.sent != null), np = news.filter(n => n.sent > .2).length, nn = news.filter(n => n.sent < -.2).length;
+  const inst = I.heldPercentInstitutions, ins = I.heldPercentInsiders, sh = d.short ?? (I.shortPercentOfFloat != null ? I.shortPercentOfFloat * 100 : null);
+  const lastVol = (d.ohlc || []).slice(-1)[0]?.[5], av = I.averageVolume || (() => { const v = (d.ohlc || []).slice(-64, -1).map(x => x[5]).filter(Boolean); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; })(), vr = lastVol && av ? lastVol / av : d.vr;
+  const box = (t, body) => `<div class="opbox"><div class="mh">${t}</div>${body}</div>`;
+  return `<h2>What others think</h2><p class="sm mut" style="margin-top:-4px">The site's own verdict is above. Here is what professional analysts, the news, big investors and traders are saying with their money.</p>
+  <div class="grid g2">
+   ${box('Professional analysts', tot ? `<p class="sm" style="margin:0 0 6px"><b style="font-size:18px">${cons}</b> <span class="mut">consensus of ${tot} analyst${tot > 1 ? 's' : ''}</span></p>
+     <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--ln)">${seg(r0.strongBuy, '#16a34a', 'Strong buy')}${seg(r0.buy, '#4ade80', 'Buy')}${seg(r0.hold, '#a3a3a3', 'Hold')}${seg(r0.sell, '#f87171', 'Sell')}${seg(r0.strongSell, '#dc2626', 'Strong sell')}</div>
+     <p class="xs" style="margin:4px 0 6px"><span class="up">${pos} buy</span> · <span class="mut">${r0.hold} hold</span> · <span class="dn">${neg} sell</span>${pos3 != null && Math.abs(pos / tot - pos3) >= .05 ? ` · <b>${pos / tot > pos3 ? 'more positive' : 'less positive'} than 3 months ago</b> (${Math.round(pos3 * 100)}% → ${Math.round(pos / tot * 100)}% buy)` : ''}</p>
+     ${tgt ? `<p class="sm" style="margin:0">Average 12-month price target <b>${P(tgt)}</b>, <b class="${cls(up)}">${pc(up, 0)}</b> from today${I.targetLowPrice ? ` (lowest ${P(I.targetLowPrice)}, highest ${P(I.targetHighPrice)})` : ''}.</p>` : ''}
+     <p class="xs mut" style="margin:6px 0 0">Analysts work for banks and brokers. They are often too optimistic and change their minds slowly, so use this as one opinion, not the answer.</p>` : '<p class="sm mut">No analysts cover this one in our data.</p>')}
+   ${box('In the news', news.length ? `<p class="sm" style="margin:0 0 4px"><b style="font-size:18px">${d.sent > .2 ? 'Positive' : d.sent < -.2 ? 'Negative' : 'Mixed'}</b> <span class="mut">tone across ${news.length} recent headlines</span></p>
+     <p class="xs" style="margin:0 0 6px"><span class="up">${np} positive</span> · <span class="mut">${news.length - np - nn} neutral</span> · <span class="dn">${nn} negative</span></p>
+     ${d.news[0] ? `<p class="sm" style="margin:0">Latest: ${d.news[0].url ? `<a href="${url(d.news[0].url)}" target="_blank" rel="noopener">${esc(d.news[0].title)}</a>` : esc(d.news[0].title)} <span class="xs mut">(${esc(d.news[0].src || '')})</span></p>` : ''}
+     <p class="xs mut" style="margin:6px 0 0">Tone is read by a language model from the headlines. <a href="#s-${esc(d.t)}@j-n">All news</a></p>` : '<p class="sm mut">No recent news found.</p>')}
+   ${box('Big investors and short sellers', `<ul class="sm" style="margin:0;padding-left:16px">${inst != null ? `<li><b>${pct0(inst)}</b> of shares are owned by funds and institutions${inst > .6 ? ': big money is heavily invested' : inst < .2 ? ': mostly owned by individuals or founders' : ''}.</li>` : ''}${ins != null ? `<li><b>${pct0(ins)}</b> owned by insiders (management and founders)${ins > .1 ? ': they have plenty of their own money at stake' : ''}.</li>` : ''}${sh != null ? `<li><b>${(+sh).toFixed(1)}%</b> of shares are sold short (bets the price will fall): ${sh > 10 ? 'high, many traders expect a drop' : sh > 5 ? 'moderate' : 'low, few traders are betting against it'}.</li>` : ''}</ul>${inst == null && ins == null && sh == null ? '<p class="sm mut">Ownership data not available for this market.</p>' : ''}`)}
+   ${box('How busy trading is', `<ul class="sm" style="margin:0;padding-left:16px">${lastVol ? `<li><b>${big(lastVol)}</b> shares traded in the latest session${av ? `, vs <b>${big(av)}</b> on an average day` : ''}.</li>` : ''}${vr ? `<li>That's <b>${vr.toFixed(1)}×</b> normal: ${vr >= 2 ? 'unusually heavy, usually because of news' : vr >= 1.3 ? 'busier than usual' : vr <= .7 ? 'quieter than usual' : 'a normal day'}.</li>` : ''}${lastVol && d.px ? `<li>Roughly <b>${big(lastVol * d.px, d.ccy)}</b> changed hands.</li>` : ''}</ul><p class="xs mut" style="margin:6px 0 0">Heavy trading on a rising day suggests buyers are keen; on a falling day, sellers. <a href="#s-${esc(d.t)}@j-f">Money flow</a></p>`)}
+  </div><p class="xs mut" style="margin:8px 0 0">Sources: analyst ratings and ownership from Yahoo Finance; headlines from the outlets named. Opinions of individual investors on forums and social media aren't tracked.</p>`;
+}
+const pct0 = x => (x * 100).toFixed(0) + '%';
 function riskExtra(d) {
   const R = (d.ohlc || []).filter(r => r[4] != null).slice(-253); if (R.length < 120) return '';
   const ret = R.slice(1).map((r, i) => r[4] / R[i][4] - 1), s = [...ret].sort((x, y) => x - y), k = Math.floor(s.length * .05);
@@ -1118,50 +1184,26 @@ function goTo(el) { if (!el) return; document.querySelectorAll('.tabnav').forEac
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
 }
-// FSMOne-style section tabs: a row of main tabs (Overview, Verdict, Company…) with sub-tabs underneath.
-// Clicking a main tab shows only that tab's sections; a sub-tab jumps to its section. Deep links (#s-X@j-vm) open the right tab.
+// Side bar: the page scrolls continuously; the sticky bar beside it jumps to any section and tracks where you are.
 function sideNav(nav) {
-  if (!nav || nav.dataset.tabs) return;
-  nav.dataset.tabs = 1;
-  const groups = [...nav.querySelectorAll('.sg')].map(g => ({name: g.querySelector('.sgh').textContent.trim(), ids: [...g.querySelectorAll('[data-j]')].map(l => [l.dataset.j, l.textContent.trim()]).filter(([id]) => document.getElementById(id))})).filter(g => g.ids.length);
-  if (!groups.length) {   // a flat list of jump links (market pages): one scrolling tab row
-    nav.classList.add('tabnav', 'tnflat');
-    const links = [...nav.querySelectorAll('[data-j]')];
-    links.forEach(l => l.addEventListener('click', () => { links.forEach(x => x.classList.toggle('on', x === l)); }));
-    return;
+  if (!nav || nav.closest('.withside')) return;
+  const wrap = document.createElement('div'), body = document.createElement('div');
+  wrap.className = 'withside'; body.className = 'sidebody';
+  nav.parentNode.insertBefore(wrap, nav);
+  let n = nav.nextSibling; while (n) { const nx = n.nextSibling; body.appendChild(n); n = nx; }
+  nav.classList.add('side'); wrap.append(nav, body);
+  const links = [...nav.querySelectorAll('[data-j]')];
+  const small = innerWidth < 600;
+  // every group starts open: the whole page scrolls continuously and the bar is for quick jumps
+  nav.addEventListener('click', e => { const h = e.target.closest('.sgh'); if (!h) return; const g = h.parentElement, s = g.classList.toggle('shut'); h.setAttribute('aria-expanded', !s); });
+  const showGroup = l => { const g = l.closest('.sg'); if (g && g.classList.contains('shut')) { g.classList.remove('shut'); g.querySelector('.sgh').setAttribute('aria-expanded', 'true'); } };
+  let hold = 0;
+  links.forEach(l => l.addEventListener('click', () => { hold = Date.now() + 1200; links.forEach(x => x.classList.toggle('on', x === l)); }));
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && Date.now() > hold) links.forEach(l => { const on = l.dataset.j === e.target.id; l.classList.toggle('on', on); if (on && !small) showGroup(l); }); }), {rootMargin: '-25% 0px -65% 0px'});
+    links.forEach(l => { const t = document.getElementById(l.dataset.j); if (t) io.observe(t); });
   }
-  nav.classList.add('tabnav');
-  nav.innerHTML = `<div class="tn-top" role="tablist">${groups.map((g, i) => `<button type="button" role="tab" data-g="${i}">${esc(g.name)}</button>`).join('')}</div><div class="tn-sub"></div>`;
-  const owner = {}; groups.forEach((g, i) => g.ids.forEach(([id]) => owner[id] = i));
-  const extra = groups.map(() => []), all = [...document.querySelectorAll('main section.card')].filter(s => nav.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
-  all.forEach((s, k) => { if (s.id && owner[s.id] != null) return; if (s.closest('section[id]') && owner[s.closest('section[id]').id] != null) return; if ([...s.querySelectorAll('[id]')].some(x => owner[x.id] != null)) return;
-    const nxt = all.slice(k + 1).find(x => x.id && owner[x.id] != null) || all.slice(0, k).reverse().find(x => x.id && owner[x.id] != null); if (nxt) extra[owner[nxt.id]].push(s); });
-  const sub = nav.querySelector('.tn-sub');
-  let cur = -1, hold = 0, io = null;
-  const show = (i, scroll) => {
-    if (i === cur) { if (scroll) toTop(); return; }
-    cur = i;
-    groups.forEach((g, j) => { g.ids.forEach(([id]) => document.getElementById(id)?.classList.toggle('tn-off', j !== i)); extra[j].forEach(s => s.classList.toggle('tn-off', j !== i)); });
-    nav.querySelectorAll('.tn-top button').forEach(b => { const on = +b.dataset.g === i; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({block: 'nearest', inline: 'center'}); });
-    const L = groups[i].ids;
-    sub.innerHTML = L.length > 1 ? L.map(([id, t], k) => `<a role="button" tabindex="0" data-j="${id}"${k ? '' : ' class="on"'}>${esc(t)}</a>`).join('') : '';
-    sub.hidden = L.length < 2;
-    sub.querySelectorAll('[data-j]').forEach(l => l.onclick = () => { hold = Date.now() + 1200; sub.querySelectorAll('[data-j]').forEach(x => x.classList.toggle('on', x === l)); goTo(document.getElementById(l.dataset.j)); });
-    if (typeof balanceCols === 'function') balanceCols();
-    window.dispatchEvent(new Event('resize'));   // charts that were hidden re-measure their width
-    if (io) io.disconnect();
-    if ('IntersectionObserver' in window) {
-      io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting && Date.now() > hold) sub.querySelectorAll('[data-j]').forEach(l => l.classList.toggle('on', l.dataset.j === en.target.id)); }), {rootMargin: '-30% 0px -60% 0px'});
-      L.forEach(([id]) => { const t = document.getElementById(id); if (t) io.observe(t); });
-    }
-    if (scroll) toTop();
-  };
-  const toTop = () => { const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120, y = nav.getBoundingClientRect().top + scrollY - hh; if (scrollY > y) window.scrollTo({top: y}); };
-  nav.querySelector('.tn-top').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) show(+b.dataset.g, true); });
-  // reveal the tab that holds a section (used by goTo and by deep links)
-  nav._reveal = el => { let n = el; while (n && n !== document.body) { if (n.id && owner[n.id] != null) { show(owner[n.id]); sub.querySelectorAll('[data-j]').forEach(l => l.classList.toggle('on', l.dataset.j === n.id)); hold = Date.now() + 1200; return; } n = n.parentElement; } };
-  const want = (location.hash.split('@')[1] || '').trim();
-  show(want && owner[want] != null ? owner[want] : 0);
+  links[0]?.classList.add('on');
 }
 // ------------------------------------------------------------ THE CALL: "based on this, this is likely to happen, so do this"
 function callOf(d, r, x) {
@@ -1258,17 +1300,19 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why'], ['sc', 'Business vs investment'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Key stats and ratios'], ['vm', 'Valuation models'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow'], ['fh', 'Financial health']]], ['Forecasts', [['lab', 'By horizon']]], ['Technicals', [['ta', 'Technical reading'], ['cp', 'Candlestick patterns']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['op', 'What others think'], ['b', 'Score'], ['w', 'Why'], ['sc', 'Business vs investment'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Key stats and ratios'], ['vm', 'Valuation models'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow'], ['fh', 'Financial health']]], ['Forecasts', [['lab', 'By horizon']]], ['Technicals', [['ta', 'Technical reading'], ['cp', 'Candlestick patterns']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
     <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y'], ['y5', '5Y'], ['max', 'Max']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
      <div class="seg" id="ctype"><button data-c="candle" aria-pressed="${chartType === 'candle'}">Candles</button><button data-c="line" aria-pressed="${chartType === 'line'}">Line</button></div></div>
     <div class="fig" id="chart" style="margin-top:8px"></div>
-    <div class="xs mut" id="intranote" style="margin-top:4px"></div>
-    <div class="row xs" style="margin-top:6px;flex-wrap:wrap;gap:6px 10px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">SMA ${n}</span></label>`).join('')}${INDS.map(([k, l, c]) => `<label class="switch" title="${esc(INDT[k] || '')}"><input type="checkbox" data-i="${k}" ${IND[k] ? 'checked' : ''}><span style="color:${c};font-weight:600">${l}</span></label>`).join('')}
-     <select id="subp" aria-label="Lower panel" style="font-size:.8rem;padding:2px 6px">${SUBS.map(([k, l]) => `<option value="${k}" ${SUBP === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="mut">▲▼ candlestick patterns</span></div>
-    <div id="indnote" class="xs" style="margin-top:4px"></div>
     <div id="subpane" style="margin-top:4px"></div>
+    <div class="xs mut" id="intranote" style="margin-top:4px"></div>
+    ${chartRead(d, rows)}
+    <div class="row xs" style="margin-top:6px;flex-wrap:wrap;gap:6px 10px" id="smas">${[[20, '#8b7cf6'], [50, '#f59e0b'], [200, '#38bdf8']].map(([n, c]) => `<label class="switch"><input type="checkbox" data-s="${n}" ${smaOn[n] ? 'checked' : ''}><span style="color:${c};font-weight:600">SMA ${n}</span></label>`).join('')}${INDS.map(([k, l, c]) => `<label class="switch" title="${esc(INDT[k] || '')}"><input type="checkbox" data-i="${k}" ${IND[k] ? 'checked' : ''}><span style="color:${c};font-weight:600">${l}</span></label>`).join('')}
+     <select id="subp" aria-label="Lower panel" style="font-size:.8rem;padding:2px 6px">${SUBS.map(([k, l]) => `<option value="${k}" ${SUBP === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="mut">▲▼ on the chart = candlestick patterns (see Technicals)</span></div>
+    <details class="xs" style="margin-top:6px"><summary><b>What do these switches do?</b> &nbsp;A plain-English guide to every line and panel</summary><div class="indguide">${[[20, 'SMA 20', SMAT[20]], [50, 'SMA 50', SMAT[50]], [200, 'SMA 200', SMAT[200]], ...INDS.map(([k, l]) => [k, l, INDT[k]])].map(([, l, t]) => `<p><b>${esc(l)}:</b> ${esc(t)}</p>`).join('')}<p class="mut" style="margin-top:8px">Lower panel (pick one from the drop-down):</p>${SUBS.slice(1).map(([k, l]) => `<p><b>${esc(l)}:</b> ${esc(SUBT[k])}</p>`).join('')}<p class="mut">Tip: you don't need all of these. Most investors only look at the 50 and 200-day averages, volume, and RSI.</p></div></details></div>
+    <div id="indnote" class="xs" style="margin-top:4px"></div>
    </section>
   <section class="card" id="j-a" style="margin-top:12px">${aboutHTML(d, info)}</section>
   <section class="card" id="j-v" style="margin-top:12px;border-color:${VC[d.rt]};border-width:2px">
@@ -1283,6 +1327,7 @@ ROUTES.s = async t => {
      return `<div class="row" style="margin-top:12px;gap:14px"><span class="tag" style="font-size:14px">Confidence: <b>${conf}</b></span>${exp != null ? `<span class="tag" style="font-size:14px">Expected vs market, 3 months: <b class="${cls(exp)}">${pc(exp)}</b></span>` : ''}${d.up != null ? `<span class="tag" style="font-size:14px">Analyst target: <b class="${cls(d.up)}">${pc(d.up, 0)}</b></span>` : ''}</div>`; })()}
   </section>
   <section class="card call" style="margin-top:12px" id="j-call">${callHTML(C, d)}</section>
+  <section class="card" style="margin-top:12px" id="j-op">${opinionHTML(d)}</section>
   <section class="card" style="margin-top:12px" id="j-b">${scoreHTML(d)}</section>
   <section class="card" style="margin-top:12px" id="j-t"><h2>Trade plan</h2>${planHTML(r) || '<p class="mut">Trade plan not available.</p>'}<p class="xs mut" style="margin:6px 0 0">Levels come from recent support, resistance and daily volatility (ATR). Check live option prices in Moomoo before trading.</p></section>
   <section class="card" style="margin-top:12px" id="j-o">${optionsHTML(d, r)}</section>
@@ -1566,8 +1611,8 @@ ROUTES.explore = () => {
   const th = {}; D.scr.forEach(r => (r.th || []).forEach(x => th[x] = (th[x] || 0) + 1));
   const card = (href, title, sub, extra = '') => `<a class="xcard" href="${href}"><b>${esc(title)}</b><span class="xs mut">${esc(sub)}</span>${extra}</a>`;
   const grp = D.mk.board.reduce((a, b) => (a[b.g] = (a[b.g] || 0) + 1, a), {});
-  main.innerHTML = `<h1>Explore</h1><p class="mut" style="margin-top:-4px">Browse the way broker apps do: by market, asset type, sector, theme or strategy. Every list is ranked best-first with a verdict.</p>
-  <h2>Markets</h2><div class="xgrid">${Object.keys(REG).map(k => { const m = moodOf(k); if (!m) return ''; return `<a class="xcard mk" href="#mk=${k}"><div class="row between"><b>${esc(REG[k])}</b><span class="tag ${m.mood === 'Bullish' ? 'up' : m.mood === 'Bearish' ? 'dn' : ''}">${m.mood}</span></div>
+  main.innerHTML = `<h1>Markets</h1><div class="seg" id="mview" style="margin-bottom:10px"><a href="#markets"><button aria-pressed="true">Overview</button></a><a href="#markets=stocks"><button>All stocks</button></a><a href="#markets=macro"><button>Indices, rates, FX, commodities</button></a><a href="#markets=sectors"><button>Sectors &amp; industries</button></a><a href="#markets=econ"><button>Economy</button></a></div><p class="mut" style="margin-top:-4px">Browse the way broker apps do: by market, asset type, sector, theme or strategy. Every list is ranked best-first with a verdict.</p>
+  <h2>By market</h2><div class="xgrid">${Object.keys(REG).map(k => { const m = moodOf(k); if (!m) return ''; return `<a class="xcard mk" href="#mk=${k}"><div class="row between"><b>${esc(REG[k])}</b><span class="tag ${m.mood === 'Bullish' ? 'up' : m.mood === 'Bearish' ? 'dn' : ''}">${m.mood}</span></div>
      <span class="m ${cls(m.ib?.d1)}">${esc(m.ib?.n || '')} ${pc(m.ib?.d1, 2)}</span><span class="xs mut">${m.rows.length} stocks · <span class="up">${m.buys} Buy</span> · <span class="dn">${m.sells} Sell</span></span></a>`; }).join('')}</div>
   <h2 style="margin-top:18px">Asset types</h2><div class="xgrid">
    ${card('#list=cls:Stock', 'Stocks', `${cnt(r => r.cls === 'Stock')} companies`)}${card('#list=cls:ETF', 'ETFs', `${cnt(r => r.cls === 'ETF')} funds across 5 markets`)}
@@ -2273,12 +2318,11 @@ function megaMenu() {
       ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n]), ['#home=ideas@i-avoid', 'Avoid or take profit']]],
       ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]],
       ['Your stuff', [['#radar', 'Opportunity Radar'], ['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
-    '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#home=ideas@i-avoid', 'Avoid / short ideas']]],
+    '#markets': [['Browse', [['#markets', 'Markets overview'], ['#markets=stocks', 'All stocks and screener'], ['#explore@h-etf', 'ETFs by category'], ['#explore@h-reit', 'REITs by property type'], ['#home=ideas@i-avoid', 'Avoid / short ideas']]],
       ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
-      ['Research tools', [['#radar', 'Opportunity Radar'], ['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#markets=sectors', 'Sector map'], ['#bt', 'Strategy backtester']]]],
-    '#markets': [['Markets', [['#markets=stocks', 'All stocks and screener'], ['#markets=macro', 'Indices, rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries'], ['#markets=econ', 'Economy: US and Singapore'], ['#calendar', 'Earnings and economic calendar']]],
-      ['Market pages', mk.map(([k, n]) => ['#mk=' + k, n])],
-      ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]]],
+      ['Big picture', [['#markets=macro', 'Rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries'], ['#markets=econ', 'Economy: US & Singapore'], ['#calendar', 'Earnings calendar']]],
+      ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]],
+      ['Research tools', [['#radar', 'Opportunity Radar'], ['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#bt', 'Strategy backtester']]]],
     '#news': [['News', [['#news', 'Top stories'], ['#home=news', "Today's key headlines"]]],
       ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
     '#sim': [['Practice with paper money', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],

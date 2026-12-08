@@ -431,6 +431,7 @@
     return {act, S, ev, notes, up, plan, conf, agree: `${pos} of ${ev.length} signals favour it, ${neg} against`};
   }
   const tone = a => /Buy more/.test(a) ? 'up' : /Sell|Trim/.test(a) ? 'dn' : '';
+  G.decideHolding = decide;
   G.reviewHoldings = async (list, el, capPct = 20) => {
     if (!el || !list.length) return;
     el.innerHTML = '<p class="mut sm">Reviewing each holding…</p>';

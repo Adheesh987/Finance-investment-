@@ -98,6 +98,8 @@
     } catch (e) { fails++; }
     timer = setTimeout(tick, fails > 3 ? 120000 : anyOpen ? 15000 : 120000);
   }
+  // on-demand quotes (used by the assistant): updates the shared prices and returns them
+  window.LIVEQ = async syms => { const j = await get('s=' + syms.slice(0, 20).map(encodeURIComponent).join(',')); apply(j.q || {}); return j.q || {}; };
   // first tick soon after each page change, so a newly opened stock goes live straight away
   let seen = null;   // a newly opened stock page goes live straight away
   setInterval(() => { const c = X()?.cur || null; if (c !== seen) { seen = c; lastBars = 0; if (c) tick(); } }, 700);

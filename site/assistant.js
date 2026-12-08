@@ -43,7 +43,7 @@
   const marketIn = q => { const s = q.toLowerCase(); for (const [k, v] of Object.entries(MK)) if (new RegExp('(^|[^a-z.])' + reEsc(k) + '([^a-z]|$)').test(s)) return v; return null; };
   const curStock = () => { const m = location.hash.match(/^#s[-=]([^@]+)/); return m ? G.BY[decodeURIComponent(m[1])] : null; };
   const KNOWN_ABBR = /^(ETF|ETFS|REIT|REITS|CEO|USD|SGD|GDP|CPI|FED|MAS|VIX|EPS|ROE|ROA|PEG|DCF|RSI|MACD|ATR|EMA|SMA|IPO|AI|IRR|NPV|CAGR|WACC|CAPM|FX|OTC|ESG|PB|PE|EV|FCF|YTM|SSB|STI|ATH|TWR|VAR|CVAR|DDM|OBV|ADX|CCI|ROC|VWAP|ROIC|IC|IV|BQ|IA|OK|US|UK|EU|SG|HK|JP|CN|PL|PNL|NAV|DPU|QE|QT|PMI|DCA|DRIP|TER|AUM|ITM|OTM|ATM|BTC|ETH|SRS|CPF|FOMO|ELI5|XIRR|MWR|LTV|EBITDA|DXY|PEG|BETA|RISK|BEST|TOP|BUY|SELL|HOLD|NEWS|WHY|HOW|WHAT|FIVE|NOW|ALL|ONE|CASH|GOLD|OIL|BOND|FUND|REAL|PE|ROI|EBIT|EV|FV|PV)$/;
-  const COMMON = new Set('international general united american first global national public southern eastern western royal energy digital advanced applied home target great new old capital city china singapore japan hong best top well now all key cost net box gap low spot pay fun main path work land hood big run car cars hot cold fast slow yes sky jet shop ship fix act art bill cat dog fly hope life love open play real safe save star sun team true win wish blk cash bond tech dash zip fit form kind next nice note post pick rock roll tap ten two bros crm'.split(' '));
+  const COMMON = new Set('semiconductor semiconductors software mining energy oil gas petroleum steel airline airlines insurance pharma pharmaceutical health healthcare auto power electric chemical chemicals industrial financial technology tech bank banks utilities utility solar gold silver copper shipping logistics media telecom retail food international general united american first global national public southern eastern western royal energy digital advanced applied home target great new old capital city china singapore japan hong best top well now all key cost net box gap low spot pay fun main path work land hood big run car cars hot cold fast slow yes sky jet shop ship fix act art bill cat dog fly hope life love open play real safe save star sun team true win wish blk cash bond tech dash zip fit form kind next nice note post pick rock roll tap ten two bros crm'.split(' '));
   const unknownTickers = [];
   function stocksIn(q) {
     const s = ' ' + q.toLowerCase().replace(/[?!,;:()]/g, ' ').replace(/'s\b/g, ' ') + ' ', found = [];
@@ -210,7 +210,10 @@
       const S = !I.meta.fin ? VAL.scen(I.meta, I.inp) : null; return {fv, M, all: Rg.list, Q, S, inp: I.inp, meta: I.meta, peers: Rg.peers}; } catch (e) { return null; }
   }
   const verdictLine = r => `${G.pill(r.rt)} score ${r.sc}/100 vs other ${esc(REG[r.r] || '')} ${r.cls === 'ETF' ? 'funds' : 'stocks'}`;
-  const head = r => P(`<b>${sl(r)}</b> · ${esc(REG[r.r] || r.r)} · ${esc(r.sec || r.cat || '')}${r.ind ? ' · ' + esc(r.ind) : ''}<br>${px(r.px, r.ccy)} <span class="${cls(r.d1)}">${pc(r.d1, 2)} today</span>, ${pc(r.y1, 0)} over a year.`);
+  const LQ = {};
+  async function liveFetch(ts) { if (!window.LIVEQ || !ts.length) return; try { const q = await Promise.race([window.LIVEQ(ts), new Promise((_, j) => setTimeout(() => j('slow'), 3500))]); Object.entries(q || {}).forEach(([t, v]) => { if (v && v.p != null) LQ[t] = {...v, at: Date.now()}; }); } catch {} }
+  const liveTag = t => { const q = LQ[t]; if (!q) return `<span class="xs mut">last close ${esc(D.meta?.asof || '')}</span>`; const tm = new Date(q.at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); return `<span class="xs ${q.open ? 'up' : 'mut'}">${q.open ? '● live' : 'market closed, latest price'} · checked ${tm}</span>`; };
+  const head = r => P(`<b>${sl(r)}</b> · ${esc(REG[r.r] || r.r)} · ${esc(r.sec || r.cat || '')}${r.ind ? ' · ' + esc(r.ind) : ''}<br>${px(r.px, r.ccy)} <span class="${cls(r.d1)}">${pc(r.d1, 2)} today</span>, ${pc(r.y1, 0)} over a year. ${liveTag(r.t)}`);
   function stockFollow(r, skip) { const n = nm(r); const L = [['val', `What is ${n}'s fair value?`], ['tech', `Is ${n} in an uptrend?`], ['risk', `What could go wrong with ${n}?`], ['fund', `Is ${n} financially healthy?`], ['div', `Is ${n}'s dividend sustainable?`], ['cmp', `Compare ${r.t} with peers`], ['score', `Why is ${n} rated ${r.rt}?`], ['fc', `Where could ${n} be in 12 months?`]]; return L.filter(x => x[0] !== skip && !(x[0] === 'div' && !r.dy)).slice(0, 4).map(x => x[1]); }
 
   async function summary(r, q) {
@@ -368,6 +371,13 @@
       + H('12-month statistical range') + ul([`Assumes ${pct(vol, 0)} yearly volatility and an expected return of ${pct(mu, 1)} (CAPM: risk-free ${pct(rf, 1)} + beta ${n2(r.beta ?? 1)} × 5%).`, `10th percentile ${px(qs[0], r.ccy)} · median ${px(qs[1], r.ccy)} · 90th percentile ${px(qs[2], r.ccy)}.`, `Chance of being lower in a year on these assumptions: about ${pct(pLoss, 0)}.`, V?.fv ? `For comparison, the fair value estimate is ${px(V.fv, r.ccy)}.` : null])
       + P('<span class="xs mut">How reliable: in out-of-sample tests the engine has a small edge at 3-9 months (rank IC about 0.04) and none under 1 month. The 12-month range comes from a lognormal model (the same maths a Monte Carlo simulation converges to), not a prediction of direction.</span>') + `<p class="xs">${link('#s-' + r.t + '@j-lab', 'Forecasts by horizon')} · ${link('#lab', 'model tests')}</p>` + asof(), ['How accurate are the forecasts?', ...stockFollow(r, 'fc').slice(0, 3)]);
   }
+  async function priceAnswer(r) {
+    const d = await det(r), q = LQ[r.t], I = d?.info || {}, rows = d?.ohlc || [], last = rows.slice(-1)[0];
+    const y = rows.slice(-252).map(x => x[4]), lo = y.length ? Math.min(...y) : null, hi = y.length ? Math.max(...y) : null;
+    return R(head(r) + ul([q?.pc ? `Previous close ${px(q.pc, r.ccy)}.` : null, last ? `Latest daily candle: open ${n2(last[1])}, high ${n2(last[2])}, low ${n2(last[3])}, ${big(last[5])} shares traded.` : null,
+      lo != null ? `1-year range ${px(lo, r.ccy)} to ${px(hi, r.ccy)}; it is ${Math.round((r.px - lo) / ((hi - lo) || 1) * 100)}% of the way up.` : null, r.mc ? `Market value ${px(r.mc, r.ccy)}.` : null, `Site verdict: ${verdictLine(r)}.`])
+      + P(`<span class="xs mut">${q ? 'Live prices come from Yahoo Finance and can be delayed up to 15 minutes depending on the exchange.' : 'Live price unavailable right now, so this is the latest close.'}</span>`), stockFollow(r));
+  }
   async function whyMove(r) {
     const d = await det(r), sec = (D.scr || []).filter(x => x.sec === r.sec && x.r === r.r && x.d1 != null && x.cls === 'Stock'), sm = sec.length ? med(sec.map(x => x.d1)) : null;
     const idx = {US: '^GSPC', SG: '^STI', JP: '^N225', HK: '^HSI', CN: '000001.SS'}[r.r], ib = (D.mk?.board || []).find(b => b.t === idx), news = (d?.news || []).slice(0, 3);
@@ -377,7 +387,7 @@
       ...(news.length ? news.map(n => `News ${esc((n.ts || '').slice(0, 10))}: ${n.url ? `<a href="${G.url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)} <span class="xs mut">(${esc(n.src || '')})</span>`) : ['No company-specific news found; the move may be market or sector driven.'])])
       + P('<span class="xs mut">The site can\'t know the true cause; these are the likely contributors from the data.</span>') + asof(), stockFollow(r));
   }
-  const DIM = [[/dividend|yield|income|payout/, 'dy', 'dividend yield', 1, r => `${n2(r.dy)}%`], [/valuation|cheap|value|undervalued|p\/e/, 'fv', 'valuation score', 1, r => r.fv], [/growth|grow/, 'fg', 'growth score', 1, r => r.fg],
+  const DIM = [[/worst|weakest|lowest rated|least attractive/, 'sc', 'overall score, weakest first', -1, r => r.sc], [/dividend|yield|income|payout/, 'dy', 'dividend yield', 1, r => `${n2(r.dy)}%`], [/valuation|cheap|value|undervalued|p\/e/, 'fv', 'valuation score', 1, r => r.fv], [/growth|grow/, 'fg', 'growth score', 1, r => r.fg],
     [/fundamental|quality|profitab|strong(est)? business/, 'fq', 'quality score', 1, r => r.fq], [/balance sheet|health|debt/, 'fs', 'Piotroski F-score', 1, r => `${r.fs}/9`], [/risk(?!.?reward)|safe|stable|volatil/, 'vol', 'volatility (lower is calmer)', -1, r => `${r.vol}%`],
     [/momentum|perform|return|best performer/, 'y1', '1-year return', 1, r => pc(r.y1, 0)], [/attractive|overall|best|rank|risk.?reward|suitable|balanced/, 'sc', 'overall score', 1, r => r.sc]];
   function compare(L, q) {
@@ -438,13 +448,69 @@
     return R(L.length ? P(`Reporting in the next week${mk ? ' in ' + esc(REG[mk]) : ''} (largest first${mine.size ? ', yours on top' : ''}):`) + ul(L.map(r => `${esc(r.ed)} · ${sl(r)} ${G.pill(r.rt)}${mine.has(r.t) ? ' <b>(yours)</b>' : ''}`)) + `<p class="xs">${link('#calendar', 'Full calendar')}</p>` + asof() : P('No earnings dates found for the next week.'), L[0] ? [`${nm(L[0])} earnings history`] : []);
   }
 
+  // ================================================================ best / worst / middle within a group ("worst oil company", "best Singapore bank")
+  const GROUPS = [
+    [/\boil( and gas| & gas)?\b|petroleum|\bcrude\b|\brefin/, 'oil & gas companies', r => /^Oil & Gas/.test(r.ind || '')],
+    [/\benergy\b/, 'energy companies', r => r.sec === 'Energy'], [/\bcoal\b/, 'coal companies', r => /Coal/.test(r.ind || '')], [/uranium|nuclear/, 'uranium companies', r => /Uranium/.test(r.ind || '')],
+    [/\bbanks?\b|banking/, 'banks', r => /^Banks/.test(r.ind || '')], [/insur/, 'insurers', r => /^Insurance/.test(r.ind || '')], [/asset manag|fund manag/, 'asset managers', r => /Asset Management/.test(r.ind || '')],
+    [/payment|fintech/, 'payment companies', r => /Payment|Credit Services/.test(r.ind || '')], [/exchange operator|stock exchange/, 'exchanges', r => /Stock Exchanges/.test(r.ind || '')],
+    [/\breits?\b|property trust/, 'REITs', r => r.cls === 'REIT'], [/property|real estate|developer/, 'property companies', r => r.sec === 'Real Estate' && r.cls !== 'REIT'],
+    [/semiconductor|chip/, 'chip makers', r => /Semiconductor/.test(r.ind || '')], [/software|saas/, 'software companies', r => /^Software/.test(r.ind || '')],
+    [/\btech(nology)?\b/, 'tech companies', r => r.sec === 'Technology'], [/internet|e-?commerce|online retail/, 'internet companies', r => /Internet/.test(r.ind || '')],
+    [/telecom|telco/, 'telecom companies', r => /Telecom/.test(r.ind || '')], [/media|entertainment|streaming/, 'media companies', r => /Entertainment|Broadcasting|Publishing/.test(r.ind || '')],
+    [/biotech/, 'biotech companies', r => /Biotechnology/.test(r.ind || '')], [/pharma|drug ?maker/, 'drug makers', r => /Drug Manufacturers/.test(r.ind || '')], [/health ?care|healthcare|medical|hospital/, 'healthcare companies', r => r.sec === 'Healthcare'],
+    [/airline/, 'airlines', r => /Airlines/.test(r.ind || '')], [/shipping|shipbuild/, 'shipping companies', r => /Marine Shipping/.test(r.ind || '')], [/logistic|freight/, 'logistics companies', r => /Logistics|Trucking|Railroads/.test(r.ind || '')],
+    [/car ?maker|auto(mobile|maker)?s?\b|\bev makers?|electric vehicle/, 'carmakers', r => /Auto Manufacturers/.test(r.ind || '')], [/defen[cs]e|aerospace/, 'defence and aerospace companies', r => /Aerospace/.test(r.ind || '')],
+    [/gold miner|gold compan|\bgold stocks?/, 'gold miners', r => /^Gold$/.test(r.ind || '')], [/\bmin(ing|ers?)\b|metals/, 'mining companies', r => /Mining|Gold|Copper|Silver|Steel|Aluminum/.test(r.ind || '')],
+    [/\bsteel/, 'steel makers', r => /Steel/.test(r.ind || '')], [/chemical/, 'chemical companies', r => /Chemicals/.test(r.ind || '')],
+    [/utilit|power compan|electricity/, 'utilities', r => r.sec === 'Utilities'], [/solar|renewable|clean energy/, 'renewable energy companies', r => /Solar|Renewable/.test(r.ind || '')],
+    [/food|beverage|drinks?\b/, 'food and drink companies', r => /Food|Beverages|Confectioners|Farm Products/.test(r.ind || '')], [/supermarket|grocer/, 'grocers', r => /Grocery|Discount Stores/.test(r.ind || '')],
+    [/retail|shop/, 'retailers', r => /Retail|Stores/.test(r.ind || '')], [/restaurant|fast food/, 'restaurant chains', r => /Restaurants/.test(r.ind || '')],
+    [/casino|gaming|gambling/, 'casino and gaming companies', r => /Casinos|Gambling|Electronic Gaming/.test(r.ind || '')], [/hotel|travel|tourism/, 'travel companies', r => /Lodging|Travel|Resorts/.test(r.ind || '')],
+    [/construction|engineering/, 'construction and engineering firms', r => /Engineering & Construction|Residential Construction|Building/.test(r.ind || '')], [/industrial/, 'industrial companies', r => r.sec === 'Industrials'],
+    [/consumer/, 'consumer companies', r => /^Consumer/.test(r.sec || '')], [/financial|finance/, 'financial companies', r => r.sec === 'Financial Services'],
+    [/\betfs?\b|index funds?/, 'ETFs', r => r.cls === 'ETF']];
+  const SUPER = [
+    [/\b(best|top) perform|\b(biggest|top) (gainers?|winners?)|\bup the most\b|rose the most|risen most/, 'gainer', 'best return', null, -1],
+    [/\b(worst perform|biggest (losers?|fallers?)|down the most|fell the most|dropped the most)/, 'loser', 'worst return', null, 1],
+    [/\b(worst|weakest|lowest[- ]rated|bottom|poorest|least attractive)\b/, 'worst', 'lowest site score', r => r.sc, 1],
+    [/\b(average|middle|medium|mid|typical|median|middling|in between|mediocre)\b/, 'middle', 'scores in the middle', r => r.sc, 0],
+    [/\b(cheapest|lowest (p\/?e|valuation)|best value)\b/, 'cheapest', 'lowest P/E (profitable companies)', r => r.pe > 0 ? r.pe : null, 1],
+    [/\b(most expensive|priciest|highest (p\/?e|valuation))\b/, 'priciest', 'highest P/E', r => r.pe > 0 && r.pe < 300 ? r.pe : null, -1],
+    [/\b(highest (dividend|yield)|best (dividend|yield|income)|most (dividend|income))\b/, 'yield', 'highest dividend yield', r => r.dy > 0 && r.dy < 20 ? r.dy : null, -1],
+    [/\b(biggest|largest)\b/, 'biggest', 'largest by market value', r => mcu(r) || null, -1], [/\b(smallest)\b/, 'smallest', 'smallest by market value', r => mcu(r) || null, 1],
+    [/\b(riskiest|most volatile|most risky)\b/, 'riskiest', 'most volatile', r => r.vol, -1], [/\b(safest|least volatile|least risky|most stable|lowest risk)\b/, 'safest', 'least volatile', r => r.vol >= 8 ? r.vol : null, 1],
+    [/\b(fastest[- ]growing|most growth|highest growth)\b/, 'growth', 'highest growth score', r => r.fg, -1], [/\b(most profitable|highest quality|best quality)\b/, 'quality', 'highest quality score', r => r.fq, -1],
+    [/\b(best|top|strongest|highest[- ]rated|leading|number one|no\.? ?1|most attractive|recommended)\b/, 'best', 'highest site score', r => r.sc, -1]];
+  function superlative(q) {
+    const s = q.toLowerCase(), sp = SUPER.find(([re]) => re.test(s)); if (!sp) return null;
+    const g = GROUPS.find(([re]) => re.test(s)), mk = marketIn(q);
+    if (!g && !mk && !['gainer', 'loser'].includes(sp[1]) && !/\b(stocks?|compan(y|ies)|shares?|firms?|businesses|names)\b/.test(s)) return null;
+    if (!g && ['best', 'yield', 'growth', 'quality', 'safest'].includes(sp[1])) return null;   // "best stocks" keeps the ready-made screen with quality filters
+    const per = /today|this session/.test(s) ? 'd1' : /this week|past week/.test(s) ? 'w1' : /this month|past month/.test(s) ? 'm1' : 'y1', perL = {d1: 'today', w1: 'this week', m1: 'this month', y1: 'over a year'}[per];
+    const key = sp[3] || (r => r[per]), dir = sp[4];
+    let L = (D.scr || []).filter(r => (g ? g[2](r) : ['Stock', 'REIT'].includes(r.cls)) && (!mk || r.r === mk) && r.sc != null && (r.dv ?? 0) >= 2e5 && (sp[1] === 'smallest' || mcu(r) >= (['gainer', 'loser'].includes(sp[1]) ? 1e9 : 3e8) || r.cls === 'ETF') && !/\bfund\b/i.test(r.n || '') && (!['gainer', 'loser'].includes(sp[1]) || Math.abs(r[per] ?? 0) < 80));
+    L = L.filter(r => { const v = key(r); return v != null && isFinite(v); });
+    if (!L.length) return R(P(`I couldn't find ${g ? esc(g[1]) : 'stocks'}${mk ? ' in ' + esc(REG[mk]) : ''} with enough data for that.`), ['Best stocks in Singapore']);
+    L.sort((a, b) => (key(a) - key(b)) * (dir || 1));
+    let top = L.slice(0, 8);
+    if (sp[1] === 'middle') { const m = L.length >> 1; top = L.slice(Math.max(0, m - 3), m + 4); }
+    ctx.list = top;
+    const what = `${g ? g[1] : 'stocks'}${mk ? ' in ' + REG[mk] : ''}`, show = r => sp[1] === 'gainer' || sp[1] === 'loser' ? `${pc(r[per], 1)} ${perL}` : sp[1] === 'cheapest' || sp[1] === 'priciest' ? `P/E ${r.pe.toFixed(1)}` : sp[1] === 'yield' ? `yield ${r.dy.toFixed(1)}%` : sp[1] === 'biggest' || sp[1] === 'smallest' ? `${r.ccy} ${big(r.mc)}` : sp[1] === 'riskiest' || sp[1] === 'safest' ? `volatility ${r.vol}%` : sp[1] === 'growth' ? `growth ${r.fg}` : sp[1] === 'quality' ? `quality ${r.fq}` : `score ${r.sc}`;
+    const title = {worst: `Weakest ${what}`, middle: `${what[0].toUpperCase() + what.slice(1)} in the middle of the pack`, best: `Strongest ${what}`}[sp[1]] || `${what[0].toUpperCase() + what.slice(1)}: ${sp[2]}${sp[1] === 'gainer' || sp[1] === 'loser' ? ' ' + perL : ''}`;
+    const how = sp[1] === 'worst' || sp[1] === 'best' || sp[1] === 'middle' ? `Ranked by the site's overall score (fundamentals, price models, analysts, earnings, stability and news), out of ${L.length} ${esc(g ? g[1] : 'stocks')} with enough data.` : `Ranked by ${sp[2]}, out of ${L.length} with enough data.`;
+    const other = sp[1] === 'worst' ? `Best ${g ? g[1] : 'stocks'}${mk ? ' in ' + REG[mk] : ''}` : `Worst ${g ? g[1] : 'stocks'}${mk ? ' in ' + REG[mk] : ''}`;
+    return R(P(`<b>${esc(title)}</b>`) + `<ol class="sm" style="padding-left:18px;margin:4px 0">${top.map(r => `<li>${sl(r)} ${G.pill(r.rt)} <span class="xs mut">${esc(show(r))} · ${esc(REG[r.r])}${sp[1] !== 'best' && sp[1] !== 'worst' && sp[1] !== 'middle' ? ` · score ${r.sc}` : ''}</span></li>`).join('')}</ol>`
+      + P(`<span class="xs mut">${how} Small and thinly traded companies are left out.${sp[1] === 'worst' ? ' "Weakest" means the evidence is poorest today, not that the company will fail.' : ''}</span>`) + asof(), [other, top[0] ? `Why is ${nm(top[0])} rated ${top[0].rt}?` : null, top.length > 2 ? `Compare ${top.slice(0, 3).map(r => r.t).join(', ')}` : null, `Cheapest ${g ? g[1] : 'stocks'}`].filter(Boolean));
+  }
+
   // ================================================================ markets, assets, economy
   let MACRO = null; const macro = async () => MACRO || (MACRO = await fetch('data/macro.json').then(r => r.json()).catch(() => null));
   function boardAnswer(b, q) {
     const c = concept(b.n.toLowerCase()) || concept(q), pos = b.hi52 && b.lo52 ? (b.px - b.lo52) / (b.hi52 - b.lo52) : null, yld = /yield/.test(b.n);
     return R(P(`<b>${esc(b.n)}</b>: ${yld ? n2(b.px, 2) + '%' : n2(b.px, b.px < 10 ? 4 : 2)}${b.u && !['pts', '%'].includes(b.u) && !yld ? ' ' + esc(b.u) : ''} <span class="${cls(b.d1)}">${pc(b.d1, 2)} today</span>`) + ul([`1 week ${pc(b.w1, 1)} · 1 month ${pc(b.m1, 1)} · this year ${pc(b.ytd, 1)} · 1 year ${pc(b.y1, 1)}.`, b.trend ? `Trend: ${esc(b.trend)}.` : null, pos != null ? `52-week range ${n2(b.lo52)} to ${n2(b.hi52)}; it sits ${Math.round(pos * 100)}% of the way up.` : null,
       b.t === '^VIX' ? (b.px < 15 ? 'Calm markets.' : b.px <= 25 ? 'Normal range, a little nervous above 20.' : b.px < 40 ? 'Stressed: elevated fear.' : 'Panic levels.') : null])
-      + (c && c.kind === 'kb' && c.c.cat !== 'Site' ? H('What drives it') + P(esc(c.c.simple)) : '') + `<p class="xs">${link('#markets=macro', 'Markets board')}${/^\^/.test(b.t) ? ' · ' + link('#i-' + b.t, 'index page') : ''}</p>` + P(`<span class="xs mut">Source: Yahoo Finance in the ${esc(D.meta?.asof || '')} update; may be delayed.</span>`), ['How is the market today?', 'Is market sentiment bullish?']);
+      + (c && c.kind === 'kb' && c.c.cat !== 'Site' ? H('What drives it') + P(esc(c.c.simple)) : '') + `<p class="xs">${link('#markets=macro', 'Markets board')}${/^\^/.test(b.t) ? ' · ' + link('#i-' + b.t, 'index page') : ''}</p>` + P(`<span class="xs mut">${LQ[b.t] ? liveTag(b.t) + ' · ' : ''}Source: Yahoo Finance; may be delayed.</span>`), ['How is the market today?', 'Is market sentiment bullish?']);
   }
   async function market(q) {
     const mk = marketIn(q), B = D.brief || {}, board = D.mk?.board || [], pick = t => board.find(b => b.t === t);
@@ -543,6 +609,42 @@
     const F = [['sector', 'What is my sector allocation?'], ['cur', 'What is my currency exposure?'], ['risk', 'What if the market falls 20%?'], ['div', 'What is my dividend income?'], ['bench', 'Compare my portfolio with the STI']].filter(x => x[0] !== pick).slice(0, 4).map(x => sim ? (/market falls/.test(x[1]) ? `What if the market falls 20% for my ${auto ? 'autopilot' : 'practice'} portfolio?` : x[1].replace('my ', `my ${auto ? 'autopilot' : 'practice'} `)) : x[1]);
     return R(out.join(''), F);
   }
+  // ---- "should I change anything in my portfolio?": the same buy more / hold / trim / sell rules as the portfolio page, plus recent news
+  async function portfolioAdvice(q) {
+    const s = q.toLowerCase(), sim = /practi[cs]e|simulat|paper|autopilot/.test(s), auto = /autopilot/.test(s), Pf = sim ? simPositions(auto ? 'auto' : 'me') : realPositions();
+    const name = sim ? (auto ? 'autopilot' : 'practice') + ' portfolio' : 'portfolio';
+    if (!Pf || !Pf.list.some(x => x.q > 1e-9)) return R(P(sim ? `Your ${name} is empty. Open the ${link('#sim', 'Simulator')}, buy a few stocks with paper money, and I can review them.` : `Your real portfolio is empty. Add your holdings in ${link('#pf', 'My real portfolio')} and I can review each one: buy more, hold, trim or sell, and what the latest news means for it.`), sim ? ['Analyse my portfolio'] : ['Review my practice portfolio']);
+    const L = Pf.list.filter(x => x.q > 1e-9), conv = (v, c) => sim ? v : fxTo(v, c, Pf.base);
+    L.forEach(x => x.vb = conv(x.value, x.ccy)); const tot = L.reduce((a, x) => a + x.vb, 0); L.forEach(x => x.w = x.vb / tot); L.sort((a, b) => b.w - a.w);
+    await liveFetch(L.slice(0, 15).map(x => x.r.t));
+    const top = L.slice(0, 12), ds = await Promise.all(top.map(x => det(x.r)));
+    const rows = top.map((x, i) => { const d = ds[i]; if (!d || !G.decideHolding) return null; const cost = x.value - x.unreal; return {x, d, v: G.decideHolding({t: x.r.t, w: x.w, pnlp: cost > 0 ? x.unreal / cost * 100 : null}, d, 20)}; }).filter(Boolean);
+    const order = {'Sell': 0, 'Trim': 1, 'Hold, watch closely': 2, 'Hold, don\'t add': 3, 'Buy more': 4, 'Hold': 5}, tone = a => /Buy more/.test(a) ? 'up' : /Sell|Trim/.test(a) ? 'dn' : '';
+    rows.sort((a, b) => (order[a.v.act] ?? 9) - (order[b.v.act] ?? 9));
+    const cnt = k => rows.filter(r => r.v.act === k).length, acts = rows.filter(r => /Sell|Trim|Buy more/.test(r.v.act));
+    const wk = Date.now() - 7 * 864e5, news = rows.flatMap(({x, d}) => (d.news || []).filter(n => Date.parse(n.ts) > wk).slice(0, 2).map(n => ({x, n}))).sort((a, b) => Math.abs(b.n.sent ?? 0) - Math.abs(a.n.sent ?? 0)).slice(0, 6);
+    const earn = rows.filter(({d}) => d.ed && (Date.parse(d.ed) - Date.now()) / 864e5 <= 14 && Date.parse(d.ed) >= Date.now() - 864e5);
+    const held = new Set(L.map(x => x.r.sec)), ideas = (D.scr || []).filter(r => r.cls === 'Stock' && /Strong Buy/.test(r.rt || '') && mcu(r) > 2e10 && !held.has(r.sec) && !L.some(x => x.r.t === r.t)).sort((a, b) => b.sc - a.sc).slice(0, 3);
+    const out = [P(`<b>Your ${name}: ${acts.length ? `${acts.length} holding${acts.length > 1 ? 's' : ''} may need action` : 'no urgent changes'}.</b> ${['Sell', 'Trim', 'Buy more', 'Hold', 'Hold, watch closely', 'Hold, don\'t add'].filter(cnt).map(k => `${cnt(k)} ${k.toLowerCase()}`).join(' · ')}.`),
+      `<div class="scroll"><table class="sm"><thead><tr><th>Holding</th><th class="n">Weight</th><th>Suggestion</th><th>Main reason</th></tr></thead><tbody>${rows.map(({x, v}) => `<tr><td>${link('#s-' + x.r.t, x.r.t)}</td><td class="n">${pct(x.w, 0)}</td><td><b class="${tone(v.act)}">${esc(v.act)}</b></td><td class="xs">${esc((v.notes[0] || [...v.ev].sort((a, b) => Math.abs(b.v) - Math.abs(a.v))[0]?.txt || '').slice(0, 140))}</td></tr>`).join('')}</tbody></table></div>`];
+    if (news.length) out.push(H('Latest news on your holdings (past week)'), ul(news.map(({x, n}) => `<b>${esc(x.r.t)}</b> ${n.sent != null ? `<span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? '▲ positive' : n.sent < -.2 ? '▼ negative' : '● neutral'}</span>` : ''}: ${n.url ? `<a href="${G.url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)} <span class="xs mut">(${esc(n.src || '')}, ${esc((n.ts || '').slice(0, 10))})</span>`)));
+    else out.push(P('<span class="xs mut">No news on your holdings in the past week.</span>'));
+    if (earn.length) out.push(H('Coming up'), ul(earn.map(({x, d}) => `${esc(x.r.t)} reports earnings on ${esc(d.ed)}: prices often move sharply on results, so consider waiting before adding.`)));
+    if (ideas.length && (L.length < 10 || held.size < 4)) out.push(H('To spread your risk, top-rated names in sectors you don\'t own'), ul(ideas.map(r => `${sl(r)} ${G.pill(r.rt)} <span class="xs mut">${esc(r.sec)} · score ${r.sc}</span>`)));
+    out.push(P(`<span class="xs mut">These are the same fixed rules as the ${sim ? 'simulator' : 'portfolio'} page (verdict, models, valuation, chart, analysts and news), not personal advice. I can't place trades: ${sim ? 'make changes in the Simulator' : 'make any change through your broker, then record it in My real portfolio'}.</span>`), `<p class="xs">${sim ? link('#sim', 'Open the simulator') : link('#pf', 'Full review with reasons for each holding')}</p>`, asof());
+    return R(out.join(''), [acts[0] ? `Why ${acts[0].v.act.toLowerCase()} ${nm(acts[0].x.r)}?` : null, 'What if the market falls 20%?', 'Which stocks are in the news?', sim ? 'Review my real portfolio' : 'Review my practice portfolio'].filter(Boolean).map(x => x.replace(/^Why (\S+) (.+)\?$/, 'What could go wrong with $2?')));
+  }
+  // ---- "which stocks should I take note of based on the news?"
+  function newsWatch(q) {
+    const s = q.toLowerCase(), mk = marketIn(q), since = Date.now() - 4 * 864e5, mine = new Set([...realPositions().list.filter(x => x.q > 1e-9).map(x => x.r.t), ...Object.keys((store.get('id_sim_me', {}) || {}).pos || {}), ...(store.get('id_watch', []) || [])]);
+    const by = {}; (D.news || []).filter(n => Date.parse(n.ts) > since && n.tickers?.length).forEach(n => n.tickers.forEach(t => { const r = G.BY[t]; if (!r || (mk && r.r !== mk)) return; const txt = ' ' + (n.title + ' ' + (n.summary || '')).toLowerCase().replace(/[^a-z0-9& ]/g, ' ') + ' ', SUF = /^(inc|corp|corporation|ltd|limited|plc|co|company|group|holdings?|the|sa|ag|nv|se|class|reit|trust)$/, ws = (r.n || '').toLowerCase().replace(/[^a-z0-9& ]/g, ' ').split(/\s+/).filter(w => w && !SUF.test(w)), key = ws.length >= 2 ? ws.slice(0, 2).join(' ') : ws[0]; if (!((t.length > 2 && !t.includes('.') && txt.includes(' ' + t.toLowerCase() + ' ')) || (key && key.length >= 3 && txt.includes(' ' + key + ' ')))) return; (by[t] = by[t] || {r, n: [], s: 0}).n.push(n); by[t].s += n.sent || 0; }));
+    const L = Object.values(by).map(x => ({...x, avg: x.s / x.n.length, w: Math.abs(x.s) + x.n.length * .3 + (mine.has(x.r.t) ? 5 : 0) + (mcu(x.r) > 5e10 ? 1 : 0)})).sort((a, b) => b.w - a.w).slice(0, 10);
+    if (!L.length) return R(P('No stocks have been named in the news over the last few days.'), ['What are the latest market developments?']);
+    const take = x => { const buy = /Buy/.test(x.r.rt || ''), sell = /Sell/.test(x.r.rt || ''); return x.avg > .2 && buy ? ['up', 'Good news and rated well: worth a closer look'] : x.avg < -.2 && sell ? ['dn', 'Bad news and rated poorly: be careful'] : x.avg < -.2 && buy ? ['', 'Bad news, but the evidence is still positive: a dip could be a chance, check why first'] : x.avg > .2 && sell ? ['', 'Good news, but the evidence is weak: one headline rarely changes the story'] : ['mut', 'Mixed news: watch']; };
+    return R(P(`<b>Stocks in the news${mk ? ' in ' + esc(REG[mk]) : ''} over the last few days</b>${mine.size ? ' (yours and your watchlist first)' : ''}:`) + ul(L.map(x => { const [c, t] = take(x), n0 = [...x.n].sort((a, b) => Math.abs(b.sent || 0) - Math.abs(a.sent || 0))[0];
+      return `${sl(x.r)} ${G.pill(x.r.rt)} <span class="${cls(x.r.d1)}">${pc(x.r.d1, 1)}</span>${mine.has(x.r.t) ? ' <b>(yours)</b>' : ''}<br><span class="${c}"><b>${esc(t)}.</b></span> <span class="xs">${n0.url ? `<a href="${G.url(n0.url)}" target="_blank" rel="noopener">${esc(n0.title)}</a>` : esc(n0.title)} <span class="mut">(${esc(n0.src || '')}${x.n.length > 1 ? `, +${x.n.length - 1} more` : ''})</span></span>`; }))
+      + P('<span class="xs mut">A headline is one input. The verdict already weighs news at 5%, alongside fundamentals, valuation, models and analysts; check the full analysis before buying or selling on news alone.</span>') + asof(), [`Is ${nm(L[0].r)} a buy?`, 'Should I change anything in my portfolio?', 'What are the latest market developments?']);
+  }
   function watchlist() { const W = (store.get('id_watch', []) || []).map(t => G.BY[t]).filter(Boolean); return R(W.length ? P('Your watchlist:') + ul(W.slice(0, 15).map(r => `${sl(r)} ${G.pill(r.rt)} <span class="${cls(r.d1)}">${pc(r.d1, 1)}</span> <span class="xs mut">score ${r.sc}</span>`)) + asof() : P('Your watchlist is empty. Tap the ☆ on any stock page to add it.'), W[0] ? [`Is ${nm(W[0])} a buy?`] : []); }
 
   // ================================================================ quiz
@@ -560,6 +662,7 @@
   const PRONOUN = /\b(it|its|it's|they|them|their|the company|the stock|this stock|this company|this share|this one|that stock|that company|the bank|the reit|the etf)\b|\bis this (a|an|good|worth|cheap|expensive|over|under)|\bthis (a|an) (buy|sell|good)/;
   const LISTY = /\b(stocks|companies|shares|sectors|etfs|reits|markets|which|find|screen|best|top|list|ideas|opportunities)\b/;
   const SUB = [
+    ['price', /\b(price of|share price|stock price|current price|how much is|trading at|quote for|price now|live price|latest price|what('s| is) .* (at|price))\b|^price\b/],
     ['move', /why .*(fall|fell|drop|down|rise|rose|jump|up|move|moving|decline|rally|surge|plunge|crash|soar|tank)|what happened to/],
     ['score', /rank(ed)?|rated|rating|\bscore\b|why .* (a )?(strong )?(buy|sell|hold)\b|calculations? behind|how did you (get|decide)/],
     ['fc', /forecast|predict|12 months|next year|6.?12 months|future|in a year|monte carlo|probability|chance|will it (go|rise|fall)|where could .* be/],
@@ -573,7 +676,7 @@
     ['analyst', /analyst|consensus|target price|price target|recommendation|brokers?/],
     ['earn', /earnings|\beps\b|guidance|beat|miss|quarter|results|report/],
     ['hist', /history|track record|\bpast\b|historical|cagr|best year|worst year|drawdown|all.?time/]];
-  const SUBF = {move: whyMove, score: scoreAnswer, val: valAnswer, tech: techAnswer, div: divAnswer, fund: fundAnswer, biz: bizAnswer, risk: riskAnswer, news: newsAnswer, analyst: analystAnswer, earn: earnAnswer, hist: histAnswer, fc: fcAnswer};
+  const SUBF = {price: priceAnswer, move: whyMove, score: scoreAnswer, val: valAnswer, tech: techAnswer, div: divAnswer, fund: fundAnswer, biz: bizAnswer, risk: riskAnswer, news: newsAnswer, analyst: analystAnswer, earn: earnAnswer, hist: histAnswer, fc: fcAnswer};
   const newsList = (L, title) => P(title) + ul(L.map(n => `${n.url ? `<a href="${G.url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)} <span class="xs mut">(${esc(n.src || '')}, ${esc((n.ts || '').slice(0, 10))})</span>`));
 
   async function answer(q) {
@@ -587,10 +690,14 @@
 
     const c0 = calc(raw); if (c0) return c0;
 
+    const pfWord = /\b(my (real |practice |paper |autopilot )?(portfolio|holdings|positions|investments|stocks|shares)|simulator|practice portfolio|paper portfolio|autopilot|what i (own|hold)|(that |which )?i (own|hold|have bought))\b/.test(s);
+    if (pfWord && /should i|what (to|should i|do i) do|make (any )?changes?|change anything|any changes|rebalance|\b(buy|sell|trim|add|cut|dump|keep)\b|recommend|suggest|advice|review|news|happened|affect|action|what now|anything to do/.test(s)) return portfolioAdvice(raw);
+    if (/(stocks?|shares|anything|companies|names) (to|should i|i should) (take note|note|watch|look at|keep an eye)|based on (the )?(latest |recent |today'?s )?news|stocks? in the news|in the news today|news.*\b(buy|sell)\b|\b(buy|sell)\b.*news|which stocks .*news|news .*which stocks/.test(s)) return newsWatch(raw);
     if (/\bmy (real |practice |paper |autopilot |simulat\w* )?(portfolio|holdings|positions|investments)|what i (own|hold)|\bmy (sector|currency|geographic|dividend income|exposure|allocation|beta|p\/l|profit|loss|drawdown|sharpe|returns?)\b|am i (sufficiently |well )?diversified|practice portfolio|autopilot portfolio|paper portfolio|if (the )?market (falls|drops|crashes|fell)|in a bear market|how much could i lose/.test(s) && !(/^how (should|do|can|to)\b/.test(s) && !/portfolio|holdings/.test(s))) return portfolio(raw);
     if (/my watch ?list/.test(s)) return watchlist();
 
     let L = /sgx (corporate )?(announcement|filing)/.test(s) ? [] : stocksIn(raw);
+    if (!L.length && !/\b(it|its|they|them|these|those)\b/.test(s)) { const sup = superlative(s); if (sup) return sup; }
     const isDef = DEF.test(s) && !/\b(its|it's|this stock|this company|their)\b/.test(s) && !L.length && !/\b(best|top|biggest|which|find|ideas|opportunities|cheapest|strongest|happening|latest|upcoming)\b/.test(s);
     // market-wide questions come before follow-up context, unless the question points back at a stock
     if (/announcement/.test(s)) return R(newsList((L[0] ? ((await det(L[0]))?.news || []) : (D.news || []).filter(n => n.region === 'SG' || /singapore|sgx/i.test(n.title))).slice(0, 5), `The site doesn't carry SGX or SEC filings directly. Here are the latest ${L[0] ? esc(L[0].n) + ' ' : 'Singapore '}headlines instead:`) + P('For official filings, use SGXNet on sgx.com or SEC EDGAR.'));
@@ -617,7 +724,7 @@
 
     // assets on the markets board (gold, bitcoin, USD/SGD, indices, yields)
     const b = boardIn(s);
-    if (b && !L.length && (!isDef || /\b(price|doing|today|now|level|outlook|analy[sz]e|trading at|current|latest|us)\b/.test(s) || /^(what('s| is)|whats) the [a-z0-9/&. -]+\??$/.test(s) && b.g !== 'Commodities') && !/\b(stocks|etfs?|companies|affects?|drives?|work|diversif\w*|why|hedge|explain|mean)\b/.test(s)) return boardAnswer(b, s);
+    if (b && !L.length && (!isDef || /\b(price|doing|today|now|level|outlook|analy[sz]e|trading at|current|latest|us)\b/.test(s) || /^(what('s| is)|whats) the [a-z0-9/&. -]+\??$/.test(s) && b.g !== 'Commodities') && !/\b(stocks|etfs?|companies|affects?|drives?|work|diversif\w*|why|hedge|explain|mean)\b/.test(s)) { await liveFetch([b.t]); return boardAnswer(b, s); }
     // definitions, with the stock's own figure when one is in view
     if (isDef || /\b(mean|meaning|definition|stand for|in simple terms|formula for|how do i calculate|how to calculate|explain)\b/.test(s)) {
       const c = concept(s);
@@ -636,6 +743,7 @@
     }
 
 
+    if (L.length) await liveFetch(L.slice(0, 8).map(r => r.t));
     if (L.length === 1 && /peers?|competitors|rivals|similar companies/.test(s) && /compare|vs|against|with|versus/.test(s)) { ctx.stock = L[0]; return compare([L[0], ...peersOf(L[0])], s); }
     if (L.length >= 2) { ctx.stock = L[0]; ctx.intent = 'cmp'; return compare(L, s); }
     if (!L.length && /^(which|who|rank)|rank (these|them)/.test(s) && ctx.list.length >= 2 && !/\b(stocks|sectors|markets|etfs|reits)\b/.test(s)) return compare(ctx.list, s);
@@ -681,7 +789,7 @@
     const rel = (KB.CONCEPTS || []).filter(x => x.cat === c.cat && x.t !== c.t).sort(() => Math.random() - .5).slice(0, 2).map(ask1);
     return [...(r ? [`Is ${nm(r)} a buy?`] : []), ...rel, 'Quiz me'].slice(0, 4);
   }
-  function starters() { const r = curStock(); return r ? [`Is ${nm(r)} a buy?`, `What is ${nm(r)}'s fair value?`, `Is ${r.t} in an uptrend?`, `What could go wrong with ${nm(r)}?`] : ['Analyse DBS', 'Best dividend stocks in Singapore', 'Analyse my portfolio', 'How is the market today?', 'Explain P/E', 'What does the forecast chart show?']; }
+  function starters() { const r = curStock(); return r ? [`Is ${nm(r)} a buy?`, `What is ${nm(r)}'s fair value?`, `Is ${r.t} in an uptrend?`, `What could go wrong with ${nm(r)}?`] : ['Analyse DBS', 'Should I change anything in my portfolio?', 'Which stocks are in the news today?', 'Worst oil company', 'Best dividend stocks in Singapore', 'Explain P/E']; }
 
   // ================================================================ chat panel
   const css = document.createElement('style');
