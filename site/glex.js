@@ -195,5 +195,17 @@ window.GLX = {
   'Gross profitability': 'Gross profit $40B on total assets $100B: gross profitability = 0.40, high.',
   'Accruals': 'Net profit $10M but operating cash flow only $4M: $6M of profit is accruals, a sign earnings may be lower quality.',
   'Share issuance': 'Shares outstanding rising from 100M to 110M in a year is 10% issuance; each holder owns less.',
-  'Buyback yield': 'A $100B company buying back $3B of its shares a year has a buyback yield of 3%.'
+  'Buyback yield': 'A $100B company buying back $3B of its shares a year has a buyback yield of 3%.',
+  "Stock (share)": "You buy 100 DBS shares at S$40. DBS pays S$2.16 a share in dividends a year: you receive S$216 a year, and if the share rises to S$45 your holding is worth S$4,500.",
+  "Ticker": "Search \"D05.SI\" or just \"DBS\" and the same stock page opens.",
+  "Broker": "You read the DBS page here, decide to buy, then place the order in your broker app.",
+  "Brokerage fee": "A S$10 fee on a S$500 trade is 2% gone before the price moves; on S$5,000 it is 0.2%.",
+  "Portfolio": "S$10,000 spread over an STI ETF, two banks and a REIT is one portfolio of four holdings.",
+  "Bond": "A S$1,000 Singapore Savings Bond paying about 3% a year gives about S$30 a year, and you get the S$1,000 back.",
+  "Mutual fund (unit trust)": "A fund charging 1.5% a year costs S$150 on S$10,000 every year; an index ETF at 0.3% costs S$30.",
+  "Bull market": "The S&P 500 rising from 3,600 in late 2022 to over 4,700 a year later was a bull market.",
+  "Bear market": "In 2022 the Nasdaq fell about 33% from its high: a bear market.",
+  "Capital gain": "Buy at S$20, sell at S$26: a capital gain of S$6 a share.",
+  "Compounding": "S$10,000 growing 7% a year becomes about S$19,700 in 10 years and about S$76,000 in 30 years.",
+  "Limit order": "The stock trades at S$10.20; a buy limit at S$10.00 only fills if the price drops to S$10.00 or lower."
 };

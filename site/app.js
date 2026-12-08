@@ -90,6 +90,39 @@ const THEMES = [['tobacco', 'Tobacco', r => /tobacco/i.test(r.ind || '')], ['gam
   ['fossil', 'Oil, gas and coal', r => /oil & gas|oil and gas|coal/i.test(r.ind || '')], ['penny', 'Penny stocks (under US$1)', r => r.px != null && r.px / fx(r.ccy) < 1],
   ['wild', 'Very volatile (over 60% a year)', r => (r.vol || 0) > 60], ['funds', 'ETFs and funds', r => isFund(r)]];
 const AV = () => ({t: [], sec: [], mk: [], th: [], ...(PROF?.avoid || {})});
+
+// ---- the beginner's guide: shown on Help and used by the chatbot, so both say the same thing
+const GUIDE = {
+  what: 'Invest Desk analyses about 12,000 stocks, ETFs and REITs in the US, Singapore, Japan, Hong Kong and China every day. Each one gets a verdict (Strong Buy to Strong Sell) and a score out of 100, built from its business quality, valuation, price trend, analysts, news and forecasting models, all compared with similar companies in the same market. You can research any stock, get ideas that fit you, practise with paper money, track your real portfolio and get alerts. It never places real trades: you decide, and you buy through your own broker.',
+  begin: [
+    ['Tell the site about you', 'Open My preferences and answer the four quick questions (your goal, time frame and how you would handle a loss). Add anything you never want suggested, like oil companies or a market. Every list, pick and chatbot answer then follows it.', '#me'],
+    ['Switch on Learn mode', 'Tap Learn mode at the top. Financial terms get underlined; tap one for a plain-English meaning and a worked example. Switch it off once you are comfortable.', '#help@j-g0'],
+    ['Start with Today', 'Today shows the market in one paragraph, picks for you, the day\'s biggest movers and what to watch out for. Best ideas lists the strongest picks with the reason for each.', '#home'],
+    ['Open one stock and read it top to bottom', 'Search any name, like DBS or Apple. Read the verdict and score, then "The call" (what to do and why), then "Business vs investment" (is it a good company, and is it a good price). The guide below walks through a stock page in order.', '#s-D05.SI'],
+    ['Compare before you choose', 'Put two to ten stocks side by side on Compare. The verdict, scores, valuation and returns line up so the better option is easy to see.', '#compare'],
+    ['Practise first with paper money', 'The Simulator gives you US$1 million that isn\'t real. Buy what you would buy, watch it for a few weeks, and read the advice on each holding. Mistakes here cost nothing.', '#sim'],
+    ['Track what you own and set alerts', 'Add your real holdings under My desk. The bell at the top then flags big price moves, verdict changes, important news and earnings dates on everything you own or watch.', '#desk'],
+    ['Ask the chatbot anything', 'Tap the orange round button. Ask "Is DBS a buy?", "What is a P/E ratio?", "Best dividend stocks in Singapore" or "Should I change anything in my portfolio?".', null]],
+  analyse: [
+    ['Verdict and score', 'The quick answer: how this stock ranks against similar ones in its market. Top 10% are Strong Buy, bottom 10% Strong Sell.', 'v'],
+    ['The call', 'What to do now (buy, wait, hold, trim) with a suggested entry price, stop-loss and target.', 'call'],
+    ['Business vs investment', 'Two separate scores: is it a good business (profits, growth, debt), and is it a good investment at today\'s price. A great company can still be too expensive.', 'sc'],
+    ['Chart', 'The box under the chart says in plain words what the trend is doing. Price above its 200-day average usually means a healthy long-term trend.', 'c'],
+    ['What others think', 'Analysts\' buy, hold and sell counts, their price targets, and whether trading volume is unusually high.', 'op'],
+    ['Why, and the risks', 'The reasons behind the score, and what could go wrong. Read the risks before you buy, not after.', 'w'],
+    ['Valuation models', 'Fair-value estimates from several methods. If most say the price is above fair value, there is less room for mistakes.', 'vm'],
+    ['Financial health and earnings', 'Debt, cash flow and the last results. Rising earnings with manageable debt is what you want to see.', 'fh'],
+    ['Trade plan', 'How much to buy so that a loss at the stop-loss stays small, and where to take profit.', 't']],
+  routine: ['Check the bell and Today (2 minutes)', 'Read "Watch out" for anything you own (1 minute)', 'Open one idea and read The call and the risks (5 minutes)', 'If you would buy it, try it in the Simulator first, or compare it with what you already own'],
+  mistakes: ['Buying on one headline or one big green day: check the full page first.', 'Putting most of your money in one stock: many investors cap a single holding at 10 to 20%.', 'No exit plan: decide your stop-loss before you buy.', 'Chasing what already jumped 50%: the Movers tab is for awareness, not a shopping list.', 'Skipping the Simulator: a few weeks of paper trading shows how you react to losses.']
+};
+const guideHTML = () => `<section class="card" id="j-begin"><h2>Beginner's guide: start here</h2><p class="sm">${esc(GUIDE.what)}</p>
+  <h3>Your first session, step by step</h3><ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">${GUIDE.begin.map(([t, d, h]) => `<li><b>${h ? `<a href="${h}">${esc(t)}</a>` : esc(t)}</b>: ${esc(d)}</li>`).join('')}</ol>
+  <h3>A 10-minute routine once you're set up</h3><ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">${GUIDE.routine.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+  <h3>Common beginner mistakes</h3><ul class="sm" style="padding-left:18px;margin:0;line-height:1.7">${GUIDE.mistakes.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>
+ <section class="card" id="j-how" style="margin-top:12px"><h2>How to analyse a stock with this site</h2><p class="sm mut" style="margin-top:-4px">Open any stock and read these parts in this order. Example: <a href="#s-D05.SI">DBS</a>. The side bar on a stock page jumps straight to each one.</p>
+  <ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">${GUIDE.analyse.map(([t, d]) => `<li><b>${esc(t)}</b>: ${esc(d)}</li>`).join('')}</ol>
+  <p class="sm" style="margin-top:8px"><b>Rule of thumb:</b> a good candidate has a Buy verdict, a strong business score, a price near or below fair value, an uptrend on the chart, and risks you understand. If two of those are missing, wait or look elsewhere.</p></section>`;
 function avoidWhy(r) {
   if (!r) return null; const a = AV();
   if (a.t.includes(r.t)) return 'you avoid this stock';
@@ -2149,6 +2182,7 @@ function evidenceHTML() {
    <p class="xs mut">Candlestick patterns are shown on charts for learning only. Studies and our own test found little reliable edge, so they carry no weight.</p></section>`;
 }
 const GL = [
+   ['Investing basics', [["Stock (share)", "A small piece of ownership in a company. If the company grows its profits, each share usually becomes worth more, and many pay part of the profit to you as dividends."], ["Ticker", "A stock's short code on its exchange, like AAPL for Apple or D05.SI for DBS. The ending shows the market: .SI Singapore, .HK Hong Kong, .T Tokyo, .SS/.SZ China, no ending for the US."], ["Broker", "The app or company you buy and sell through, such as Moomoo, Tiger, IBKR or a bank. This site analyses; your broker places the trade."], ["Brokerage fee", "What the broker charges per trade. Small trades with a fixed minimum fee lose a bigger share to costs."], ["Portfolio", "Everything you own as investments, taken together. Judge it as a whole: one bad stock matters less if the rest are spread out."], ["Bond", "A loan you make to a government or company. It pays fixed interest and returns your money at the end. Usually steadier than stocks, with lower long-run returns."], ["Mutual fund (unit trust)", "A pooled fund run by a manager who picks the investments. Usually higher fees than an ETF that just follows an index."], ["Bull market", "A long stretch of rising prices, often defined as 20% up from a low."], ["Bear market", "A fall of 20% or more from a high. They happen every few years and have always ended, but they can last months."], ["Capital gain", "Profit from selling something for more than you paid. Singapore does not tax capital gains for most individual investors."], ["Compounding", "Earning returns on your past returns, so growth speeds up over time. It is why starting early matters more than starting big."], ["Limit order", "An order to buy or sell only at your price or better. It may not fill, but you never pay more than you set."]]],
    ['Verdicts and scores', [['Verdict', 'Strong Buy to Strong Sell, based on the overall score versus other stocks in the same market. Top 10% = Strong Buy, next 15% = Buy, middle 50% = Hold, next 15% = Sell, bottom 10% = Strong Sell.'],
     ['Score (0-100)', '40% fundamentals + 20% price models + 15% analysts + 10% earnings momentum + 10% stability + 5% news. "How the verdicts work" below has the research behind each part.'],
     ['Confidence', 'How many of the price models agree with the verdict. High confidence means most models point the same way.'],
@@ -2293,13 +2327,18 @@ const GL = [
 ROUTES.help = arg => {
   const nTerms = GL.reduce((s, g) => s + g[1].length, 0);
   main.innerHTML = `<h1>Help</h1>
-  <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-start', 'How to use the site']]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
-  <section class="card" id="j-start"><h2>How to use the site</h2><ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">
+  <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-begin', "Beginner's guide"], ['j-how', 'How to analyse a stock'], ['j-start', 'Where everything is']]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
+  ${guideHTML()}
+  <section class="card" id="j-start" style="margin-top:12px"><h2>Where everything is</h2><ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">
    <li><b>Today</b>: the day's story, your moves, and what's moving, in tabs.</li><li><b>Best ideas</b>: the strongest picks with the evidence for each.</li>
    <li><b>Any stock</b>: search it. The page opens with the chart, then what the company does, then the verdict and the call.</li>
    <li><b>Markets</b>: every market, ETF, REIT, sector, index, rate and the economy, plus the research tools (Radar, scanner, backtester). On a phone or tablet, tap a bottom tab to see its sections.</li>
    <li><b>Simulator</b>: practise with US$1M. Signed-in users also get their own autopilot with adjustable rules.</li>
-   <li><b>My preferences</b> (in More or My account): your investor type and your avoid list.</li></ol></section>
+   <li><b>News</b>: top stories ranked by importance, by topic, with the companies each story affects.</li>
+   <li><b>My desk</b>: your real portfolio, watchlist, journal and alerts. The <b>bell</b> at the top shows new alerts.</li>
+   <li><b>Compare</b>: up to 10 stocks side by side.</li>
+   <li><b>My preferences</b> (in More or My account): your investor type and your avoid list.</li>
+   <li><b>Chatbot</b>: the orange round button at the bottom right. Ask about any stock, term, your portfolio or how to use the site.</li></ol></section>
   <section class="card" style="margin-top:12px"><h2>Glossary <span class="xs mut" style="font-weight:400">${nTerms} terms</span></h2><input id="gq" type="search" placeholder="Search terms, e.g. yield, RSI, stop-loss" style="width:100%"></section>
   ${GL.map(([g, L], i) => `<section class="card gl" id="j-g${i}" style="margin-top:12px"><h2>${esc(g)}</h2>${L.map(([k, v]) => `<div class="li gt"><span><div class="nm">${esc(k)}</div><div class="sub" style="white-space:normal;-webkit-line-clamp:unset;display:block">${esc(v)}</div>${(window.GLX || {})[k] ? `<div class="glex"><b>Example:</b> ${esc(window.GLX[k])}</div>` : ''}</span></div>`).join('')}</section>`).join('')}
   <h2 style="margin:20px 0 8px">How the verdicts work, and how far to trust them</h2>
@@ -2344,11 +2383,11 @@ function megaMenu() {
     '#desk': [['My money', [['#desk', 'My desk overview'], ['#pf', 'My real portfolio'], ['#pf@pfrisk', 'Portfolio risk analysis']]],
       ['My research', [['#journal', 'Research journal'], ['#alerts', 'Price and verdict alerts']]],
       ['My settings', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#account', 'Account and security']]]],
-    '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
-      ['Glossary: the basics', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
-      ['Glossary: income, funds, markets', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
+    '#help': [['Start here', [['#help@j-begin', "Beginner's guide"], ['#help@j-how', 'How to analyse a stock'], ['#help@j-start', 'Where everything is'], ['#help@j-chat', 'Message the admin']]],
+      ['Glossary: the basics', [['#help@j-g0', 'Investing basics'], ['#help@j-g1', 'Verdicts and scores'], ['#help@j-g2', 'Valuation'], ['#help@j-g3', 'Profitability and growth'], ['#help@j-g4', 'Financial health'], ['#help@j-g5', 'Price, trend and trading'], ['#help@j-g6', 'Risk']]],
+      ['Glossary: income, funds, markets', [['#help@j-g7', 'Dividends and income'], ['#help@j-g8', 'Funds and ETFs'], ['#help@j-g9', 'Options'], ['#help@j-g10', 'Simulator and autopilot'], ['#help@j-g11', 'Markets and the economy']]],
       ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help=j-ab', 'Engine upgrade tests'], ['#lab', 'Forecast model tests'], ['#help@j-me', 'Methods and research']]],
-      ['Glossary: advanced', [['#help@j-g11', 'Charts and indicators'], ['#help@j-g12', 'Valuation models'], ['#help@j-g13', 'Risk measures'], ['#help@j-g14', 'Forecasts and testing'], ['#help@j-g15', 'Economy'], ['#help@j-g16', 'Backtesting and portfolio']]]]};
+      ['Glossary: advanced', [['#help@j-g12', 'Charts and indicators'], ['#help@j-g13', 'Valuation models'], ['#help@j-g14', 'Risk measures'], ['#help@j-g15', 'Forecasts and testing'], ['#help@j-g16', 'Economy'], ['#help@j-g17', 'Backtesting and portfolio']]]]};
   const CTA = {'#home': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'], '#desk': ['Everything you track, on one page', '#desk', 'Open my desk'],
     '#help': ['Stuck? Ask the admin directly', '#help@j-chat', 'Send a message'], '#explore': ['Filter out what you never want to see', '#me@avoid', 'Edit avoid list'], '#markets': ['Tap any sector row to see its stocks', '#markets=sectors', 'Open sector map'],
     '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories']};
@@ -2386,6 +2425,6 @@ function megaMenu() {
 }
 const TOUCH = () => matchMedia('(hover: none), (pointer: coarse)').matches;
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {typeOf, avoided, avoidWhy, prefOK, prefNote, $, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {GUIDE, typeOf, avoided, avoidWhy, prefOK, prefNote, $, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();
