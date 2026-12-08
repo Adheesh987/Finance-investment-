@@ -227,8 +227,8 @@ function route() {
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
   Promise.resolve(fn(arg)).then(() => { hideEmpty(main); autoFold(v, arg); balanceCols(); setTimeout(balanceCols, 900); learnMark(); setTimeout(learnMark, 1500);
-    if (anc) { const go = () => { const t = document.getElementById(anc); if (!t) return; t.classList.remove('shut'); const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120;
-      window.scrollTo({top: t.getBoundingClientRect().top + scrollY - hh - 12}); }; setTimeout(go, 120); setTimeout(go, 700); } main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
+    if (anc) { const go = () => { const t = document.getElementById(anc); if (!t) return; document.querySelectorAll('.tabnav').forEach(n => n._reveal && n._reveal(t)); t.classList.remove('shut');
+      window.scrollTo({top: t.getBoundingClientRect().top + scrollY - topGap()}); }; setTimeout(go, 120); setTimeout(go, 700); } main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
 }
 
 // ------------------------------------------------------------ legal
@@ -1113,29 +1113,55 @@ document.addEventListener('click', e => {
 document.addEventListener('scroll', () => { const p = $('#lrnpop'); if (p) p.hidden = true; }, {passive: true});
 
 // scroll a section to just below the sticky header (scrollIntoView lands too low on phones)
-function goTo(el) { if (!el) return; el.classList.remove('shut'); const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120; window.scrollTo({top: el.getBoundingClientRect().top + scrollY - hh - 12, behavior: 'smooth'}); }
+function topGap() { const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120, t = [...document.querySelectorAll('.tabnav')].find(n => n.offsetParent && getComputedStyle(n).position === 'sticky'); return hh + (t ? t.offsetHeight : 0) + 10; }
+function goTo(el) { if (!el) return; document.querySelectorAll('.tabnav').forEach(n => n._reveal && n._reveal(el)); el.classList.remove('shut'); window.scrollTo({top: el.getBoundingClientRect().top + scrollY - topGap(), behavior: 'smooth'}); }
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
 }
+// FSMOne-style section tabs: a row of main tabs (Overview, Verdict, Company…) with sub-tabs underneath.
+// Clicking a main tab shows only that tab's sections; a sub-tab jumps to its section. Deep links (#s-X@j-vm) open the right tab.
 function sideNav(nav) {
-  if (!nav || nav.closest('.withside')) return;
-  const wrap = document.createElement('div'), body = document.createElement('div');
-  wrap.className = 'withside'; body.className = 'sidebody';
-  nav.parentNode.insertBefore(wrap, nav);
-  let n = nav.nextSibling; while (n) { const nx = n.nextSibling; body.appendChild(n); n = nx; }
-  nav.classList.add('side'); wrap.append(nav, body);
-  const links = [...nav.querySelectorAll('[data-j]')];
-  const small = innerWidth < 600;
-  nav.querySelectorAll('.sg').forEach((g, i) => { if (small && i > 0) { g.classList.add('shut'); g.querySelector('.sgh').setAttribute('aria-expanded', 'false'); } });
-  nav.addEventListener('click', e => { const h = e.target.closest('.sgh'); if (!h) return; const g = h.parentElement, s = g.classList.toggle('shut'); h.setAttribute('aria-expanded', !s); });
-  const showGroup = l => { const g = l.closest('.sg'); if (g && g.classList.contains('shut')) { g.classList.remove('shut'); g.querySelector('.sgh').setAttribute('aria-expanded', 'true'); } };
-  let hold = 0;
-  links.forEach(l => l.addEventListener('click', () => { hold = Date.now() + 1200; links.forEach(x => x.classList.toggle('on', x === l)); }));
-  if ('IntersectionObserver' in window) {
-    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && Date.now() > hold) links.forEach(l => { const on = l.dataset.j === e.target.id; l.classList.toggle('on', on); if (on && !small) showGroup(l); }); }), {rootMargin: '-25% 0px -65% 0px'});
-    links.forEach(l => { const t = document.getElementById(l.dataset.j); if (t) io.observe(t); });
+  if (!nav || nav.dataset.tabs) return;
+  nav.dataset.tabs = 1;
+  const groups = [...nav.querySelectorAll('.sg')].map(g => ({name: g.querySelector('.sgh').textContent.trim(), ids: [...g.querySelectorAll('[data-j]')].map(l => [l.dataset.j, l.textContent.trim()]).filter(([id]) => document.getElementById(id))})).filter(g => g.ids.length);
+  if (!groups.length) {   // a flat list of jump links (market pages): one scrolling tab row
+    nav.classList.add('tabnav', 'tnflat');
+    const links = [...nav.querySelectorAll('[data-j]')];
+    links.forEach(l => l.addEventListener('click', () => { links.forEach(x => x.classList.toggle('on', x === l)); }));
+    return;
   }
-  links[0]?.classList.add('on');
+  nav.classList.add('tabnav');
+  nav.innerHTML = `<div class="tn-top" role="tablist">${groups.map((g, i) => `<button type="button" role="tab" data-g="${i}">${esc(g.name)}</button>`).join('')}</div><div class="tn-sub"></div>`;
+  const owner = {}; groups.forEach((g, i) => g.ids.forEach(([id]) => owner[id] = i));
+  const extra = groups.map(() => []), all = [...document.querySelectorAll('main section.card')].filter(s => nav.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING);
+  all.forEach((s, k) => { if (s.id && owner[s.id] != null) return; if (s.closest('section[id]') && owner[s.closest('section[id]').id] != null) return; if ([...s.querySelectorAll('[id]')].some(x => owner[x.id] != null)) return;
+    const nxt = all.slice(k + 1).find(x => x.id && owner[x.id] != null) || all.slice(0, k).reverse().find(x => x.id && owner[x.id] != null); if (nxt) extra[owner[nxt.id]].push(s); });
+  const sub = nav.querySelector('.tn-sub');
+  let cur = -1, hold = 0, io = null;
+  const show = (i, scroll) => {
+    if (i === cur) { if (scroll) toTop(); return; }
+    cur = i;
+    groups.forEach((g, j) => { g.ids.forEach(([id]) => document.getElementById(id)?.classList.toggle('tn-off', j !== i)); extra[j].forEach(s => s.classList.toggle('tn-off', j !== i)); });
+    nav.querySelectorAll('.tn-top button').forEach(b => { const on = +b.dataset.g === i; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({block: 'nearest', inline: 'center'}); });
+    const L = groups[i].ids;
+    sub.innerHTML = L.length > 1 ? L.map(([id, t], k) => `<a role="button" tabindex="0" data-j="${id}"${k ? '' : ' class="on"'}>${esc(t)}</a>`).join('') : '';
+    sub.hidden = L.length < 2;
+    sub.querySelectorAll('[data-j]').forEach(l => l.onclick = () => { hold = Date.now() + 1200; sub.querySelectorAll('[data-j]').forEach(x => x.classList.toggle('on', x === l)); goTo(document.getElementById(l.dataset.j)); });
+    if (typeof balanceCols === 'function') balanceCols();
+    window.dispatchEvent(new Event('resize'));   // charts that were hidden re-measure their width
+    if (io) io.disconnect();
+    if ('IntersectionObserver' in window) {
+      io = new IntersectionObserver(es => es.forEach(en => { if (en.isIntersecting && Date.now() > hold) sub.querySelectorAll('[data-j]').forEach(l => l.classList.toggle('on', l.dataset.j === en.target.id)); }), {rootMargin: '-30% 0px -60% 0px'});
+      L.forEach(([id]) => { const t = document.getElementById(id); if (t) io.observe(t); });
+    }
+    if (scroll) toTop();
+  };
+  const toTop = () => { const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120, y = nav.getBoundingClientRect().top + scrollY - hh; if (scrollY > y) window.scrollTo({top: y}); };
+  nav.querySelector('.tn-top').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) show(+b.dataset.g, true); });
+  // reveal the tab that holds a section (used by goTo and by deep links)
+  nav._reveal = el => { let n = el; while (n && n !== document.body) { if (n.id && owner[n.id] != null) { show(owner[n.id]); sub.querySelectorAll('[data-j]').forEach(l => l.classList.toggle('on', l.dataset.j === n.id)); hold = Date.now() + 1200; return; } n = n.parentElement; } };
+  const want = (location.hash.split('@')[1] || '').trim();
+  show(want && owner[want] != null ? owner[want] : 0);
 }
 // ------------------------------------------------------------ THE CALL: "based on this, this is likely to happen, so do this"
 function callOf(d, r, x) {
@@ -1232,7 +1258,7 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why'], ['sc', 'Business vs investment'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Key stats and ratios'], ['vm', 'Valuation models'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Forecasts', [['lab', 'By horizon']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why'], ['sc', 'Business vs investment'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Key stats and ratios'], ['vm', 'Valuation models'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow'], ['fh', 'Financial health']]], ['Forecasts', [['lab', 'By horizon']]], ['Technicals', [['ta', 'Technical reading'], ['cp', 'Candlestick patterns']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
     <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y'], ['y5', '5Y'], ['max', 'Max']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
@@ -1291,7 +1317,7 @@ ROUTES.s = async t => {
      ${E.length ? `<p class="sm">Beat analyst estimates in <b>${beats} of the last ${E.length}</b> reports.</p><div class="scroll"><table><thead><tr><th>Reported</th><th class="n">EPS estimate</th><th class="n">Actual</th><th class="n">Surprise</th><th></th></tr></thead><tbody>${E.map(e => `<tr><td>${esc(e.date)}</td><td class="n">${num(e.est, 2)}</td><td class="n">${num(e.act, 2)}</td><td class="n ${cls(e.surprise ?? (e.act - e.est))}">${pc(e.surprise ?? ((e.act - e.est) / Math.abs(e.est || 1) * 100), 1)}</td><td>${e.surprise == null ? '' : e.surprise > 0 ? '<span class="tag" style="color:var(--up)">Beat</span>' : '<span class="tag" style="color:var(--dn)">Miss</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}
      ${Q.length ? `<h3 style="margin-top:12px">Last ${Q.length} quarters</h3><div class="scroll"><table><thead><tr><th>Quarter end</th><th class="n">Revenue</th><th class="n">Net income</th><th class="n hs">Margin</th><th class="n">EPS</th></tr></thead><tbody>${Q.map(q => `<tr><td>${esc(q.period)}</td><td class="n">${big(q.revenue)}</td><td class="n ${cls(q.net)}">${big(q.net)}</td><td class="n hs">${(q.net / q.revenue * 100).toFixed(1)}%</td><td class="n">${q.eps != null ? num(q.eps, 2) : num(q.net / ((d.info || {}).sharesOutstanding || NaN), 2)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
     })()}</section>
-   <section class="card"><h2>Candlestick patterns</h2>${(d.patterns || []).length ? d.patterns.map(p => { const T = p.test || {}; return `<div class="li" style="align-items:start"><span><div class="nm">${p.dir === 'bull' ? '▲' : p.dir === 'bear' ? '▼' : '•'} ${esc(p.pattern)} <span class="xs mut">${esc(p.date)}</span></div><div class="sub">${esc(mT[p.pattern]?.[2] || '')}</div>${T.n ? `<div class="xs" style="margin-top:4px">Tested on ${T.n.toLocaleString()} past S&amp;P 500 cases: next 10 days ${pc((T.ex10 || 0) * 100, 2)} vs market, right ${((T.win10 || 0) * 100).toFixed(0)}% of the time. <b>${esc(T.verdict)}</b>.</div>` : ''}</span></div>`; }).join('') : '<p class="sm mut">No textbook pattern in the last 5 sessions.</p>'}<p class="xs mut">Patterns are shown for learning. Most have little proven edge, so they carry no weight in the verdict. <a href="#lab">See the test</a>.</p></section>
+   <section class="card" id="j-cp"><h2>Candlestick patterns</h2>${(d.patterns || []).length ? d.patterns.map(p => { const T = p.test || {}; return `<div class="li" style="align-items:start"><span><div class="nm">${p.dir === 'bull' ? '▲' : p.dir === 'bear' ? '▼' : '•'} ${esc(p.pattern)} <span class="xs mut">${esc(p.date)}</span></div><div class="sub">${esc(mT[p.pattern]?.[2] || '')}</div>${T.n ? `<div class="xs" style="margin-top:4px">Tested on ${T.n.toLocaleString()} past S&amp;P 500 cases: next 10 days ${pc((T.ex10 || 0) * 100, 2)} vs market, right ${((T.win10 || 0) * 100).toFixed(0)}% of the time. <b>${esc(T.verdict)}</b>.</div>` : ''}</span></div>`; }).join('') : '<p class="sm mut">No textbook pattern in the last 5 sessions.</p>'}<p class="xs mut">Patterns are shown for learning. Most have little proven edge, so they carry no weight in the verdict. <a href="#lab">See the test</a>.</p></section>
   </div><div class="col">
    <section class="card" id="j-r"><h2>Risk</h2>
     <div class="row between"><span>Risk level</span><b class="${rc}">${risk}</b></div>
@@ -1324,7 +1350,7 @@ ROUTES.s = async t => {
     ${peers.length && d.pe ? `<p class="sm">P/E of ${num(d.pe, 1)} vs peer median ${num(pm('pe'), 1)}: ${d.pe < pm('pe') * 0.85 ? 'cheaper than peers' : d.pe > pm('pe') * 1.15 ? 'more expensive than peers' : 'in line with peers'}.</p>` : ''}
     ${dataCheck(d)}
    </section>
-   ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
+   ${d.fdet?.length ? `<section class="card" id="j-fh"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
   </div></div>
    ${scoresHTML(d)}
    ${reportHTML(d)}
@@ -2283,6 +2309,6 @@ function megaMenu() {
   window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
 }
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {$, $$, goTo, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {$, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();
