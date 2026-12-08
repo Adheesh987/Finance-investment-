@@ -680,7 +680,7 @@ function dataCheck(d) {
   const nice = {trailingPE: 'P/E', marketCap: 'market cap', trailingEps: 'EPS', sharesOutstanding: 'shares', sector: 'sector', industry: 'industry', dividendYield: 'dividend yield', fiftyTwoWeekHigh: '52-week high', fiftyTwoWeekLow: '52-week low', fullTimeEmployees: 'employees'};
   Object.entries(g).forEach(([k, v]) => L.push(v.ok ? `<span class="up">✓</span> ${k} matches Google Finance (${k === 'P/E' ? num(v.google, 1) : big(v.google, d.ccy)})`
     : `<span class="dn">!</span> ${k} differs: Yahoo ${k === 'P/E' ? num(v.yahoo, 1) : big(v.yahoo, d.ccy)} vs Google ${k === 'P/E' ? num(v.google, 1) : big(v.google, d.ccy)}. Treat with care.`));
-  if (s) L.push(s.ok ? `<span class="up">✓</span> Price matches SGX's official feed (${px(s.sgx, d.ccy)})` : `<span class="dn">!</span> Price differs from SGX's feed: ${px(s.sgx, d.ccy)} on SGX vs ${px(s.yahoo, d.ccy)} here.`);
+  if (s && !C.price) L.push(s.ok ? `<span class="up">✓</span> Price matches SGX's official feed (${px(s.sgx, d.ccy)})` : `<span class="dn">!</span> Price differs from SGX's feed: ${px(s.sgx, d.ccy)} on SGX vs ${px(s.yahoo, d.ccy)} here.`);
   const f = (C.filled || []).map(k => nice[k] || k);
   if (f.length) L.push(`Filled from Google Finance because Yahoo had no figure: ${esc(f.join(', '))}.`);
   const P = C.price; if (P) { const src = P.ok || P.filled || P.used || Object.keys(P).find(k => !['yahoo', 'ok', 'used', 'px'].includes(k));

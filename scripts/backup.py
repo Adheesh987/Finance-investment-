@@ -141,6 +141,21 @@ STOP = {"ltd", "limited", "inc", "inc.", "corp", "corp.", "corporation", "co", "
         "company", "the", "sa", "ag", "nv", "class", "a", "h", "shares", "co.,", "ltd.", "berhad", "tbk"}
 
 
+def sgx_quotes():
+    """{code: {"date": trading day of the last trade, "last": x, "prev": previous close}} from SGX's own feed."""
+    try:
+        P = requests.get("https://api.sgx.com/securities/v1.1?excludetypes=bonds", headers=UA, timeout=30).json()["data"]["prices"]
+    except Exception as e:
+        log("sgx feed failed", e)
+        return {}
+    out = {}
+    for p in P:
+        code, lt, pv = p.get("nc"), p.get("lt") or 0, p.get("pv") or 0
+        if code and lt:
+            out[code] = {"date": _tdate(str(p.get("trading_time") or "")), "last": float(lt), "prev": float(pv) if pv else None}
+    return out
+
+
 def short_name(name):
     words = [w for w in re.split(r"[\s,()]+", name or "") if w and w.lower() not in STOP]
     return " ".join(words[:3])
@@ -287,10 +302,10 @@ def verify_prices(px, tickers):
     sg = [t for t in tickers if t.endswith(".SI")]
     other = [t for t in tickers if not t.endswith(".SI")]
     second = {}
-    S = sgx_prices() if sg else {}
+    S = sgx_quotes() if sg else {}
     for t in sg:
         if t[:-3] in S:
-            second[t] = {"date": None, "last": S[t[:-3]], "src": "SGX"}
+            second[t] = {**S[t[:-3]], "src": "SGX"}
     for t, v in tencent_quotes(other).items():
         v["src"] = "Tencent Finance"
         second[t] = v
@@ -314,8 +329,6 @@ def verify_prices(px, tickers):
             continue
         col = close[t]
         d = v.get("date")
-        if v["src"] == "SGX":   # SGX gives the latest session: compare with our latest row
-            d = last_day.strftime("%Y-%m-%d")
         if not d or d not in idx:
             # second source is a newer session than our panel: compare our last close with its previous close
             if v.get("prev") and col.dropna().size and col.dropna().index[-1] == last_day:
@@ -427,8 +440,6 @@ def sec_annual(t, ttl_days=20):
                 if k not in y:
                     y[k] = float(r["val"]) * (-1 if k in ("capex", "buyback") else 1)
                     got = True
-            if got:
-                break
     out = sorted((y for y in years.values() if y.get("revenue") is not None or y.get("assets") is not None), key=lambda y: y["period"])[-5:]
     for y in out:
         if y.get("cfo") is not None and y.get("capex") is not None:
