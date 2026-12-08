@@ -220,8 +220,8 @@ function route() {
   if (v.startsWith('s-')) { arg = v.slice(2); v = 's'; }
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
-  { const h = location.hash, base = h.split('@')[0];   // highlight the current page inside the drop-down menus too
-    $$('.mmp a').forEach(a => { const x = a.getAttribute('href'); a.classList.toggle('here', x === h || (x === base && !$$('.mmp a').some(y => y.getAttribute('href') === h))); }); }
+  { const dec = x => { try { return decodeURIComponent(x); } catch { return x; } }, h = dec(location.hash), base = h.split('@')[0];   // highlight the current page inside the drop-down menus too
+    $$('.mmp a').forEach(a => { const x = dec(a.getAttribute('href')); a.classList.toggle('here', x === h || (x === base && !$$('.mmp a').some(y => dec(y.getAttribute('href')) === h))); }); }
   $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'bt', 'radar'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me', 'pf'].includes(v) && m === 'desk') || (v === 'lab' && m === 'help') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
@@ -582,7 +582,7 @@ function mSectors() {
 // ------------------------------------------------------------ INDEX / MACRO DETAIL
 ROUTES.i = sym => {
   const b = D.mk.board.find(x => x.t === sym); if (!b) { location.hash = 'markets'; return; }
-  const idxName = SYM_IDX[sym], members = idxName ? D.scr.filter(r => r.idx.includes(idxName)) : [];
+  const proxy = sym === '^IXIC' && !SYM_IDX[sym] ? 'Nasdaq 100' : null, idxName = SYM_IDX[sym] || proxy, members = idxName ? D.scr.filter(r => r.idx.includes(idxName)) : [];
   const sorted = [...members].sort((a, c) => c.sc - a.sc);
   const buys = members.filter(r => r.rt.includes('Buy')).length, sells = members.filter(r => r.rt.includes('Sell')).length;
   const breadth = members.length ? members.filter(r => (r.d1 || 0) > 0).length / members.length * 100 : null;
@@ -591,7 +591,7 @@ ROUTES.i = sym => {
   <div class="grid g2"><div class="col">
    <section class="card"><div class="row between"><div><span class="big">${b.u === '%' ? num(b.px, 2) + '%' : num(b.px, 2)}</span> <span class="m ${cls(b.d1)}">${pc(b.d1, 2)} today</span></div><div class="xs mut">${esc(b.g)}</div></div>
     <div class="fig" id="ichart" style="height:280px;margin-top:8px"></div></section>
-   ${members.length ? `<section class="card"><h2>Best-scoring members</h2>${sorted.slice(0, 15).map(quoteRow).join('')}</section>` : ''}
+   ${members.length ? `<section class="card"><h2>Best-scoring members</h2>${proxy ? '<p class="xs mut" style="margin-top:-4px">The Composite holds every Nasdaq stock; shown here are its 100 largest (the Nasdaq 100).</p>' : ''}${sorted.slice(0, 15).map(quoteRow).join('')}</section>` : ''}
   </div><div class="col">
    <section class="card"><h2>Performance</h2><div class="kv">${[['1 day', b.d1], ['1 week', b.w1], ['1 month', b.m1], ['Year to date', b.ytd], ['1 year', b.y1]].map(([k, v]) => `<div><div class="k">${k}</div><div class="val ${cls(v)}">${pc(v)}</div></div>`).join('')}</div></section>
    ${members.length ? `<section class="card"><h2>Inside the index</h2><div class="kv"><div><div class="k">Members tracked</div><div class="val">${members.length}</div></div><div><div class="k">Rising today</div><div class="val">${breadth?.toFixed(0)}%</div></div><div><div class="k">Buy-rated</div><div class="val up">${buys}</div></div><div><div class="k">Sell-rated</div><div class="val dn">${sells}</div></div></div>
@@ -1112,6 +1112,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('scroll', () => { const p = $('#lrnpop'); if (p) p.hidden = true; }, {passive: true});
 
+// scroll a section to just below the sticky header (scrollIntoView lands too low on phones)
+function goTo(el) { if (!el) return; el.classList.remove('shut'); const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120; window.scrollTo({top: el.getBoundingClientRect().top + scrollY - hh - 12, behavior: 'smooth'}); }
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
 }
@@ -1333,7 +1335,7 @@ ROUTES.s = async t => {
    <section class="card" id="j-n" style="margin-top:12px"><h2>News</h2><h3 class="sm" style="margin:0 0 6px">Latest <span class="live xs"><i class="dot"></i> live</span></h3><div class="newsgrid" id="slive"><p class="xs mut">Checking for fresh headlines…</p></div><h3 class="sm" style="margin:14px 0 6px">Earlier coverage</h3><div class="newsgrid">${(d.news || []).map(n => `<div class="li nli">${thumb(n)}<span style="flex:1;min-width:0"><a href="${url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>${n.summary ? `<p class="nsum" tabindex="0">${esc(n.summary)}</p>` : ''}<div class="sub">${esc(n.src || '')} · ${esc(ago(n.ts))}${n.sent != null ? ` · <span class="${n.sent > .2 ? 'up' : n.sent < -.2 ? 'dn' : 'mut'}">${n.sent > .2 ? 'positive' : n.sent < -.2 ? 'negative' : 'neutral'}</span>` : ''}</div></span></div>`).join('') || marketNews(d)}</div>${d.sent != null ? `<p class="xs mut">Headline tone: ${d.sent > .2 ? 'positive' : d.sent < -.2 ? 'negative' : 'mixed'} (${d.sent})</p>` : ''}</section>`;
   liveNewsInto($('#slive'), 6, t, d.n);
   balanceCols();
-  $$('.jump a').forEach(a => a.onclick = () => { const s = document.getElementById(a.dataset.j); if (!s) return; s.classList.remove('shut'); s.scrollIntoView({behavior: 'smooth', block: 'start'}); });
+  $$('.jump a').forEach(a => a.onclick = () => goTo(document.getElementById(a.dataset.j)));
   hideEmpty(main);
   $$('.jump a').forEach(l => { if (!document.getElementById(l.dataset.j)) l.remove(); });
   sideNav($('.jump'));
@@ -1545,8 +1547,8 @@ ROUTES.explore = () => {
    ${card('#list=cls:Stock', 'Stocks', `${cnt(r => r.cls === 'Stock')} companies`)}${card('#list=cls:ETF', 'ETFs', `${cnt(r => r.cls === 'ETF')} funds across 5 markets`)}
    ${card('#list=cls:REIT', 'REITs', `${cnt(r => r.cls === 'REIT')} property trusts`)}${card('#list=cat:Bonds', 'Bonds', 'Bond ETFs + yields on Markets')}
    ${card('#list=cls:Fund', 'Mutual funds', `${cnt(r => r.cls === 'Fund')} funds`)}${card('#markets=macro', 'Commodities & crypto', `${(grp['Commodities'] || 0) + (grp['Crypto'] || 0)} live prices`)}</div>
-  <h2 style="margin-top:18px">ETFs by category</h2><div class="xgrid">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, n]) => card(`#list=cat:${encodeURIComponent(k)}`, k, `${n} ETFs`)).join('')}</div>
-  <h2 style="margin-top:18px">REITs by property type</h2><div class="xgrid">${Object.entries(reits).sort((a, b) => b[1] - a[1]).map(([k, n]) => card(`#list=cat:${encodeURIComponent(k)}`, k.replace('REIT - ', ''), `${n} REITs`)).join('')}</div>
+  <h2 style="margin-top:18px" id="h-etf">ETFs by category</h2><div class="xgrid">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, n]) => card(`#list=cat:${encodeURIComponent(k)}`, k, `${n} ETFs`)).join('')}</div>
+  <h2 style="margin-top:18px" id="h-reit">REITs by property type</h2><div class="xgrid">${Object.entries(reits).sort((a, b) => b[1] - a[1]).map(([k, n]) => card(`#list=cat:${encodeURIComponent(k)}`, k.replace('REIT - ', ''), `${n} REITs`)).join('')}</div>
   ${Object.keys(fcat).length ? `<h2 style="margin-top:18px">Funds by type</h2><div class="xgrid">${Object.entries(fcat).map(([k, n]) => card(`#list=cat:${encodeURIComponent(k)}`, k, `${n} funds`)).join('')}</div>` : ''}
   <h2 style="margin-top:18px">Themes</h2><div class="xgrid">${Object.entries(th).sort((a, b) => b[1] - a[1]).map(([k, n]) => card(`#list=th:${encodeURIComponent(k)}`, k, `${n} stocks`)).join('')}</div>
   <h2 style="margin-top:18px">Sectors</h2><div class="xgrid">${[...new Set(D.scr.filter(r => r.cls === 'Stock').map(r => r.sec))].filter(Boolean).sort().map(k => card(`#list=sec:${encodeURIComponent(k)}`, k, `${cnt(r => r.sec === k)} stocks`)).join('')}${card('#sectors', 'Sector heatmap', 'Performance map & pie chart')}</div>
@@ -1601,7 +1603,7 @@ ROUTES.mk = reg => {
    <section class="card" id="h-sec"><h2>Sectors this month</h2><div class="bars">${G.map(g => { const w = Math.min(50, Math.abs(g.m1 || 0) * 3); return `<div class="b"><a class="xs" href="#list=sec:${encodeURIComponent(g.k)}">${esc(g.k)}</a><span class="t"><i style="left:${(g.m1 || 0) < 0 ? 50 - w : 50}%;width:${w}%;background:${(g.m1 || 0) < 0 ? 'var(--dn)' : 'var(--up)'}"></i></span><span class="m xs ${cls(g.m1)}" style="text-align:right">${pc(g.m1)}</span></div>`; }).join('')}</div></section>
    <section class="card" id="h-news"><h2>Key news</h2>${topN.map(newsCard).join('') || '<div class="empty">No market-specific headlines yet.</div>'}</section>
   </div></div>`;
-  $$('.chips [data-j]').forEach(b => b.onclick = () => document.getElementById(b.dataset.j)?.scrollIntoView({behavior: 'smooth'}));
+  $$('.chips [data-j]').forEach(b => b.onclick = () => goTo(document.getElementById(b.dataset.j)));
   sideNav($('#xnav'));
 };
 // what the story says, then what it means for the stocks it names
@@ -1879,7 +1881,7 @@ ROUTES.sim = arg => {
   const signed = window.ACCT?.stage === 'in';
   if (arg === 'auto' && !signed) {
     main.innerHTML = `<h1>Simulator</h1><div class="seg" style="margin:0 0 12px"><a href="#sim"><button aria-pressed="false">My portfolio</button></a><a href="#sim=auto"><button aria-pressed="true">My autopilot</button></a></div>
-     <section class="card" style="max-width:640px"><h2>Your own autopilot</h2><p>Sign in to get a second US$1,000,000 practice account that trades itself by <b>your</b> rules: investing style, markets, how many holdings, minimum score, cash buffer, max per stock, stop-loss, take-profit, how often it rebalances, and everything on your avoid list.</p>
+     <section class="card" id="a-rules" style="max-width:640px"><h2>Your own autopilot</h2><p>Sign in to get a second US$1,000,000 practice account that trades itself by <b>your</b> rules: investing style, markets, how many holdings, minimum score, cash buffer, max per stock, stop-loss, take-profit, how often it rebalances, and everything on your avoid list.</p>
      <p class="sm mut">Each person's autopilot is separate and saved to their account. You can still trade "My portfolio" as a guest.</p><a href="#account"><button class="pri">Sign in or create an account</button></a></section>`;
     return;
   }
@@ -2217,7 +2219,7 @@ ROUTES.help = arg => {
   ${evidenceHTML()}
   <section class="card" id="j-chat" style="margin-top:12px"><h2>Message the admin</h2><p class="sm mut" style="margin-top:-4px">Questions, a stock you want covered, something not working: write here and the reply appears below.</p><div id="chatbox"><p class="mut sm">Loading…</p></div></section>`;
   sideNav($('#hnav'));
-  $$('#hnav [data-j]').forEach(l => l.onclick = () => document.getElementById(l.dataset.j)?.scrollIntoView({behavior: 'smooth', block: 'start'}));
+  $$('#hnav [data-j]').forEach(l => l.onclick = () => goTo(document.getElementById(l.dataset.j)));
   $('#gq').oninput = () => { const q = $('#gq').value.trim().toLowerCase();
     $$('.gt').forEach(x => x.hidden = !!q && !x.textContent.toLowerCase().includes(q));
     $$('.gl').forEach(s => s.hidden = !!q && !s.querySelector('.gt:not([hidden])')); };
@@ -2245,7 +2247,7 @@ function megaMenu() {
       ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n]), ['#home=ideas@i-avoid', 'Avoid or take profit']]],
       ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]],
       ['Your stuff', [['#radar', 'Opportunity Radar'], ['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
-    '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#explore@h-short', 'Avoid / short ideas']]],
+    '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#home=ideas@i-avoid', 'Avoid / short ideas']]],
       ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
       ['Research tools', [['#radar', 'Opportunity Radar'], ['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#markets=sectors', 'Sector map'], ['#bt', 'Strategy backtester']]]],
     '#markets': [['Markets', [['#markets=stocks', 'All stocks and screener'], ['#markets=macro', 'Indices, rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries'], ['#markets=econ', 'Economy: US and Singapore'], ['#calendar', 'Earnings and economic calendar']]],
@@ -2281,6 +2283,6 @@ function megaMenu() {
   window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
 }
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {$, $$, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {$, $$, goTo, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();
