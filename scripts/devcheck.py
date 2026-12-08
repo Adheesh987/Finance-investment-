@@ -1,29 +1,15 @@
-"""Probe free, keyless market data sources from a CI runner (dev only)."""
-import requests, json
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"}
-r = requests.get("https://qt.gtimg.cn/q=hk00700,usAAPL,usBRK.B,sh000001,hkHSI,usINX,usIXIC,usDJI,jp7203,jpN225,hkHSCEI,usTSLA,sz399001", headers=UA, timeout=20)
-for line in r.content.decode("gbk", "replace").split(";"):
-    f = line.strip().split("~")
-    if len(f) > 35:
-        print(f[0][:14], {i: f[i] for i in (2, 3, 4, 5, 6, 30, 33, 34, 35, 36, 37, 45, 46)})
-    elif line.strip():
-        print("short", line.strip()[:120])
-r = requests.get("https://api.sgx.com/securities/v1.1?excludetypes=bonds", headers=UA, timeout=30)
-P = r.json()["data"]["prices"]
-for p in P:
-    if p.get("nc") in ("D05", "Z74", "C38U", "ES3"):
-        print("SGX", json.dumps(p)[:900])
-print("SGX fields", sorted(P[0].keys()))
-for u in ["https://api.sgx.com/indices/v1.0?params=nc,lt,pv", "https://api.sgx.com/securities/v1.1/indices", "https://api.sgx.com/indices/v1.0/STI"]:
-    try:
-        x = requests.get(u, headers=UA, timeout=20); print("== ", u, x.status_code, x.text[:300])
-    except Exception as e: print(u, e)
-for u in ["https://www.google.com/finance/quote/7203:TYO", "https://www.google.com/finance/quote/NI225:INDEXNIKKEI", "https://www.google.com/finance/quote/STI:INDEXFTSE"]:
-    x = requests.get(u, headers=UA, timeout=20)
-    import re
-    m = re.search(r'data-last-price="([\d.]+)"', x.text); t = re.search(r'data-last-normal-market-timestamp="(\d+)"', x.text)
-    pc = re.search(r'Previous close</div>.{0,200}?>([^<]*\d[^<]*)<', x.text, re.S)
-    print("GF", u, x.status_code, m and m.group(1), t and t.group(1), pc and pc.group(1))
-for u in ["https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh600519,day,,,3,qfq", "https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=hk00700",
-          "https://api.nasdaq.com/api/quote/SPY/info?assetclass=etf", "https://api.nasdaq.com/api/quote/AAPL/chart?assetclass=stocks"]:
-    x = requests.get(u, headers={**UA, "Accept": "application/json"}, timeout=20); print("== ", u, x.status_code, x.text[:500])
+"""Dev check: call the live quotes function the way the site does and show which source answered."""
+import requests, json, time
+F = "https://irocjdwlfdowqaaemxkx.supabase.co/functions/v1/quotes"
+H = {"Origin": "https://adheesh987.github.io"}
+S = "AAPL,NVDA,BRK-B,SPY,D05.SI,Z74.SI,C38U.SI,ES3.SI,0700.HK,9988.HK,600519.SS,000001.SZ,7203.T,6758.T,^GSPC,^IXIC,^DJI,^STI,^HSI,^N225,000001.SS,^TNX,GC=F,SGD=X"
+r = requests.get(F, params={"s": S}, headers=H, timeout=60)
+print(r.status_code)
+q = r.json().get("q", {})
+for s in S.split(","):
+    v = q.get(s)
+    print(f"{s:10}", "MISSING" if not v else f"{v.get('src'):16} p={v.get('p')} pc={v.get('pc')} open={v.get('open')} t={time.strftime('%Y-%m-%d %H:%M', time.gmtime(v.get('t') or 0))}Z tz={v.get('tz')}")
+for s in ("0700.HK", "AAPL", "D05.SI", "600519.SS"):
+    r = requests.get(F, params={"s": s, "bars": "1"}, headers=H, timeout=60).json()["q"].get(s, {})
+    b = r.get("bars") or []
+    print("bars", s, r.get("barsrc"), len(b), b[:1], b[-1:])

@@ -70,7 +70,7 @@
       if (pe) { pe.textContent = I.px(v.p, c.ccy); if (v._chg) flash(pe, v._chg > 0); }
       const d1 = v.pc ? (v.p / v.pc - 1) * 100 : null;
       if (de && d1 != null) { de.textContent = I.pc(d1, 2); de.className = 'm ' + I.cls(d1); }
-      if (se) { const t = hm(v.t, v.tz); se.innerHTML = v.open ? `<span class="live"><i class="dot"></i>LIVE</span> ${t ? t.hour + ':' + t.minute : ''} exchange time` : `Market closed · last price ${t ? t.day + '/' + t.month + ' ' + t.hour + ':' + t.minute : ''}`; }
+      if (se) { const t = hm(v.t, v.tz); se.innerHTML = v.open ? `<span class="live"><i class="dot"></i>LIVE</span> ${t ? t.hour + ':' + t.minute : ''} exchange time` : `Market closed · last price ${t ? t.day + '/' + t.month + ' ' + t.hour + ':' + t.minute : ''}`; if (v.src) se.innerHTML += ` <span class="xs mut">· via ${I.esc(v.src)}</span>`; }
     }
     // pages that show portfolio value: refresh in place when nothing is being typed
     const h = location.hash;
