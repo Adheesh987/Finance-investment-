@@ -484,7 +484,7 @@
      <section class="card" style="margin-top:10px"><h2>${esc(C[1])}</h2><p class="sm mut" style="margin-top:-4px">${esc(C[2])} Typical horizon: ${esc(C[3])}.</p>
       ${prev && prev.asof !== D.meta?.asof && (added.length || gone.length) ? `<p class="sm">Since your last look (${esc(prev.asof || '')}): ${added.length ? `new on the list: <b>${added.map(esc).join(', ')}</b>` : ''}${added.length && gone.length ? '; ' : ''}${gone.length ? `dropped off: ${gone.map(esc).join(', ')}` : ''}.</p>` : ''}
       ${L.length ? `<div id="radlist">${L.map((x, i) => card(x, i, C)).join('')}</div>` : '<p class="mut">Nothing meets this category\'s bar in this market right now. That can be the right answer.</p>'}</section>
-     <p class="xs mut">Scores: Business Quality and Investment Attractiveness are 0-100 against comparable stocks, with sector-specific weights (not yet back-tested). Fair value is the middle of the valuation models on each stock page. Sources: company reports and prices via Yahoo Finance, US filings via SEC, the site's own models.</p>`;
+     <p class="xs mut">Scores: Business Quality and Investment Attractiveness are 0-100 against comparable stocks, with sector-specific weights. In a 2005-2026 US back-test neither score on its own reliably predicted 3-month returns (Investment Attractiveness: IC 0.02, t 1.1), so treat the radar as a shortlist to research, not a forecast. Fair value is the middle of the valuation models on each stock page. Sources: company reports and prices via Yahoo Finance, US filings via SEC, the site's own models.</p>`;
     store.set('id_radar_reg', reg);
     // fill fair value, upside, downside, catalysts and risks from each stock's full data
     L.forEach(async x => {
