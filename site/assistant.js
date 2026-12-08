@@ -178,23 +178,26 @@
 
   // ---------- chat panel
   const css = document.createElement('style');
-  css.textContent = `#abtn{position:fixed;right:16px;bottom:16px;z-index:60;border-radius:999px;padding:10px 16px;background:var(--br);color:#111;font-weight:700;border:0;box-shadow:0 6px 20px rgba(0,0,0,.35);cursor:pointer}
-   #apanel{position:fixed;right:16px;bottom:70px;z-index:61;width:min(420px,calc(100vw - 24px));height:min(600px,calc(100vh - 140px));background:var(--card);border:1px solid var(--ln);border-radius:14px;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+  css.textContent = `#abtn{position:fixed;right:18px;bottom:18px;z-index:60;width:58px;height:58px;border-radius:50%;padding:0;display:grid;place-items:center;background:var(--br);color:#111;border:0;box-shadow:0 6px 20px rgba(0,0,0,.4);cursor:pointer;transition:transform .15s}#abtn:hover{transform:scale(1.06)}#abtn svg{width:28px;height:28px}
+   #apanel[hidden]{display:none!important}
+   #apanel{position:fixed;right:18px;bottom:88px;z-index:61;width:min(420px,calc(100vw - 24px));height:min(600px,calc(100vh - 140px));background:var(--card);border:1px solid var(--ln);border-radius:14px;display:flex;flex-direction:column;box-shadow:0 12px 40px rgba(0,0,0,.45)}
    #apanel header{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--ln)}#alog{flex:1;overflow:auto;padding:10px 14px}#alog .me{background:var(--soft2);border-radius:10px;padding:6px 10px;margin:8px 0 8px 30px}
    #alog .bot{margin:8px 0}#aform{display:flex;gap:6px;padding:10px;border-top:1px solid var(--ln)}#aform input{flex:1}
-   @media (max-width:820px){#abtn{bottom:74px}#apanel{bottom:126px;height:min(560px,calc(100vh - 200px))}}@media print{#abtn,#apanel{display:none}}`;
+   @media (max-width:820px){#abtn{bottom:76px;right:14px;width:54px;height:54px}#apanel{right:12px;bottom:140px;height:min(560px,calc(100vh - 220px))}}@media print{#abtn,#apanel{display:none}}`;
   document.head.appendChild(css);
-  const btn = document.createElement('button'); btn.id = 'abtn'; btn.type = 'button'; btn.textContent = 'Ask'; btn.setAttribute('aria-label', 'Ask the assistant');
+  const btn = document.createElement('button'); btn.id = 'abtn'; btn.type = 'button'; btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>'; btn.title = 'Ask the assistant'; btn.setAttribute('aria-label', 'Ask the assistant');
   const pan = document.createElement('div'); pan.id = 'apanel'; pan.hidden = true; pan.setAttribute('role', 'dialog'); pan.setAttribute('aria-label', 'Assistant');
   pan.innerHTML = `<header><span><b>Assistant</b> <span class="xs mut">answers from the site's live data</span></span><button class="ghost xs" id="aclose" aria-label="Close">✕</button></header><div id="alog"></div><form id="aform"><input id="aq" placeholder="Ask about a stock, a term, the market…" autocomplete="off"><button class="pri">Ask</button></form>`;
   document.body.append(btn, pan);
   const log = $('#alog');
   const say = (html, me) => { const d = document.createElement('div'); d.className = me ? 'me sm' : 'bot'; d.innerHTML = html; log.appendChild(d); log.scrollTop = log.scrollHeight; return d; };
   const ask = async q => { say(esc(q), true); const w = say('<span class="xs mut">Looking it up…</span>'); try { w.innerHTML = await answer(q); } catch (e) { w.innerHTML = '<p class="sm">Something went wrong reading the data. Try again in a moment.</p>'; } log.scrollTop = log.scrollHeight; };
-  btn.onclick = () => { pan.hidden = !pan.hidden; if (!pan.hidden) { if (!log.children.length) say(`<p class="sm">Hi! I answer from the site's own data: stocks, valuations, forecasts, news, the economy and your portfolio. I'm rule-based, not an AI model, so keep questions simple.</p>${tips()}`); $('#aq').focus(); } };
-  $('#aclose').onclick = () => pan.hidden = true;
+  const X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const sync = () => { btn.innerHTML = pan.hidden ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>' : X; btn.setAttribute('aria-expanded', !pan.hidden); };
+  btn.onclick = () => { pan.hidden = !pan.hidden; sync(); if (!pan.hidden) { if (!log.children.length) say(`<p class="sm">Hi! I answer from the site's own data: stocks, valuations, forecasts, news, the economy and your portfolio. I'm rule-based, not an AI model, so keep questions simple.</p>${tips()}`); $('#aq').focus(); } };
+  $('#aclose').onclick = () => { pan.hidden = true; sync(); };
   $('#aform').onsubmit = e => { e.preventDefault(); const q = $('#aq').value.trim(); if (!q) return; $('#aq').value = ''; ask(q); };
-  log.addEventListener('click', e => { const b = e.target.closest('.asug'); if (b) ask(b.textContent); const a = e.target.closest('a[href^="#"]'); if (a && innerWidth < 820) pan.hidden = true; });
+  log.addEventListener('click', e => { const b = e.target.closest('.asug'); if (b) ask(b.textContent); const a = e.target.closest('a[href^="#"]'); if (a && innerWidth < 820) { pan.hidden = true; sync(); } });
   window.addEventListener('hashchange', () => { if (!pan.hidden && !log.lastElementChild?.querySelector('.asug') && curStock()) say(tips()); });
   G.ask = ask;
 })();

@@ -414,3 +414,12 @@ details.rv{border:1px solid var(--ln);border-radius:10px;padding:10px 12px;margi
 #lrnpop{position:absolute;z-index:80;max-width:290px;background:var(--card);border:1px solid var(--br);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.35)}
 #learnbtn[aria-pressed=true]{border-color:var(--br);color:var(--br)}
 @media (max-width:700px){#learnbtn{padding:4px 8px;font-size:12px}}
+
+/* header: learn, account, inbox and sign-out stay together on the right */
+.hright{display:flex;align-items:center;gap:6px;margin-left:auto;flex:none;flex-wrap:nowrap}
+.hright .acso{margin-left:0}
+@media(max-width:560px){.hright{gap:4px}.hright .acct{padding:5px 10px;font-size:12.5px}}
+.hright .acct{padding:6px 12px;font-size:13px}#hso{padding:6px 9px;display:grid;place-items:center}#hso[hidden]{display:none}
+@media(max-width:560px){#hso{display:grid!important}#hso[hidden]{display:none!important}}
+/* mid-width desktops: search and the account buttons share the second row */
+@media(min-width:821px){.top .search{order:3;flex:1 1 300px;max-width:none}.top .hright{order:4}.top .sp{display:none}}
