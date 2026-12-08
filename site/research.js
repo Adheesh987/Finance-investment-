@@ -444,3 +444,69 @@
          ${x.plan.length ? `<h3>Levels to watch</h3><ul class="sm" style="padding-left:18px;margin:4px 0">${x.plan.map(u => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}<a class="xs" href="#s-${esc(h.t)}">Full analysis of ${esc(d.n)} ›</a></div></div></details>`).join('')}`;
   };
 })();
+
+// ================================================================ OPPORTUNITY RADAR
+(() => {
+  const G = window.IDK, {$, $$, esc, px, pc, cls, D, store, ROUTES, main, REG} = G;
+  const CATS = [
+    ['best', 'Best overall', 'Good business and attractive price together, adjusted for risk.', '6-12 months'],
+    ['value', 'Undervalued', 'Cheapest against peers on earnings, cash flow and book value, with decent quality.', '6-24 months'],
+    ['quality', 'Quality companies', 'The strongest businesses: profitable, growing, financially healthy.', '1-3 years'],
+    ['growth', 'Growth', 'Sales and earnings growing fastest, with earnings estimates rising.', '1-3 years'],
+    ['dividend', 'Dividends', 'High, well-covered income from healthy companies.', 'income, 1+ years'],
+    ['momentum', 'Momentum', 'Strong 12-month trend above the 200-day average, models still positive.', '1-6 months'],
+    ['lowrisk', 'Lower risk', 'Calm, steady quality companies that fall less in bad markets.', '1+ years']];
+  const riskOf = v => v == null ? '–' : v < 20 ? 'Low' : v < 35 ? 'Medium' : v < 55 ? 'High' : 'Very high';
+  function pool(reg) {
+    return (D.scr || []).filter(r => ['Stock', 'REIT'].includes(r.cls) && !/\b(fund|etf|etn|portfolio)\b/i.test(r.n || '') && (reg === 'All' || r.r === reg) && r.px && r.mc >= 3e8 * (G.fx(r.ccy) || 1) && (r.dv ?? 0) >= 1e6 && r.fq != null && r.fv != null && r.ml != null && !/Sell/.test(r.rt || ''))
+      .map(r => ({r, s: G.twoScores(r)})).filter(x => x.s?.bq && x.s?.ia);
+  }
+  const RANK = {
+    best: x => (x.s.bq.v + x.s.ia.v) / 2 - Math.max(0, (x.r.vol || 0) - 45) * .5,
+    value: x => x.r.fv >= 65 && x.s.bq.v >= 45 ? x.r.fv * .6 + x.s.ia.v * .4 : null,
+    quality: x => x.s.bq.v >= 60 ? x.s.bq.v * .7 + x.s.ia.v * .3 : null,
+    growth: x => x.r.fg >= 65 ? x.r.fg * .5 + (x.r.em ?? 50) * .3 + x.s.ia.v * .2 : null,
+    dividend: x => x.r.dy >= 3 && x.r.dy <= 12 && (x.r.fs ?? 0) >= 5 ? x.r.dy * 4 + x.s.bq.v * .5 + (x.r.st ?? 50) * .2 : null,
+    momentum: x => (x.r.y1 ?? 0) >= 15 && x.r.px > x.r.s200 && (x.r.rsi ?? 50) < 78 ? (x.r.y1 > 150 ? 150 : x.r.y1) * .2 + x.r.ml * .5 + x.s.ia.v * .3 : null,
+    lowrisk: x => (x.r.vol ?? 99) < 25 && x.s.bq.v >= 55 ? (x.r.st ?? 50) * .5 + x.s.bq.v * .3 + x.s.ia.v * .2 : null,
+  };
+  ROUTES.radar = async arg => {
+    const [cat0, reg0] = (arg || 'best').split(':'), cat = RANK[cat0] ? cat0 : 'best', reg = reg0 || store.get('id_radar_reg', 'All');
+    const C = CATS.find(c => c[0] === cat);
+    const L = pool(reg).map(x => ({...x, k: RANK[cat](x)})).filter(x => x.k != null).sort((a, b) => b.k - a.k).slice(0, 10);
+    const prevKey = 'id_radar_' + cat + '_' + reg, prev = store.get(prevKey, null), now = L.map(x => x.r.t);
+    const added = prev ? now.filter(t => !prev.t.includes(t)) : [], gone = prev ? prev.t.filter(t => !now.includes(t)) : [];
+    store.set(prevKey, {t: now, asof: D.meta?.asof});
+    main.innerHTML = `<h1>Opportunity Radar</h1>
+     <p class="sm mut">The site scans every stock and REIT it covers in ${Object.keys(REG).length} markets and ranks the ten strongest in each category, using both scores, valuation, risk, liquidity (at least US$1m traded a day) and data completeness. Sell-rated stocks and funds are left out. Scores compare each stock with its own market, so "All markets" mixes each market's leaders; pick a market to focus. Data as of the ${esc(D.meta?.asof || '')} close. A starting point for your own research, not advice.</p>
+     <div class="seg" style="flex-wrap:wrap;margin:8px 0">${CATS.map(([k, n]) => `<a href="#radar=${k}:${reg}"><button aria-pressed="${k === cat}">${esc(n)}</button></a>`).join('')}</div>
+     <div class="chips wrap">${['All', ...Object.keys(REG)].map(k => `<a href="#radar=${cat}:${k}"><button aria-pressed="${k === reg}">${esc(k === 'All' ? 'All markets' : REG[k])}</button></a>`).join('')}</div>
+     <section class="card" style="margin-top:10px"><h2>${esc(C[1])}</h2><p class="sm mut" style="margin-top:-4px">${esc(C[2])} Typical horizon: ${esc(C[3])}.</p>
+      ${prev && prev.asof !== D.meta?.asof && (added.length || gone.length) ? `<p class="sm">Since your last look (${esc(prev.asof || '')}): ${added.length ? `new on the list: <b>${added.map(esc).join(', ')}</b>` : ''}${added.length && gone.length ? '; ' : ''}${gone.length ? `dropped off: ${gone.map(esc).join(', ')}` : ''}.</p>` : ''}
+      ${L.length ? `<div id="radlist">${L.map((x, i) => card(x, i, C)).join('')}</div>` : '<p class="mut">Nothing meets this category\'s bar in this market right now. That can be the right answer.</p>'}</section>
+     <p class="xs mut">Scores: Business Quality and Investment Attractiveness are 0-100 against comparable stocks, with sector-specific weights (not yet back-tested). Fair value is the middle of the valuation models on each stock page. Sources: company reports and prices via Yahoo Finance, US filings via SEC, the site's own models.</p>`;
+    store.set('id_radar_reg', reg);
+    // fill fair value, upside, downside, catalysts and risks from each stock's full data
+    L.forEach(async x => {
+      const el = document.getElementById('rad-' + CSS.escape(x.r.t)); if (!el) return;
+      try {
+        const d = await G.detail(x.r.t); let fv = null, lo = null, Q = null;
+        const I = window.VAL ? VAL.inputs(d, D) : null;
+        if (I?.ok) { const R = VAL.ranges(d, D, I.inp, I.meta), M = R.list.filter(z => z.name !== 'Analyst targets'); fv = VAL.med(M.map(z => z.base)); lo = VAL.med(M.map(z => z.lo)); Q = VAL.quality(d, I.meta, R.list, R.peers); }
+        const up = fv ? fv / d.px - 1 : null, dn = lo ? Math.min(0, lo / d.px - 1) : null;
+        const cat_ = [d.ed ? `Earnings ${d.ed}` : null, d.up != null && d.na ? `Analysts see ${pc(d.up, 0)} (${d.na})` : null, (d.news || [])[0] ? `News: ${(d.news[0].title || '').slice(0, 90)}` : null].filter(Boolean);
+        const risks = [...(d.f_reasons || []).filter(f => f.effect === 'down').map(f => f.text).slice(0, 2), (d.vol || 0) > 40 ? `Volatile: ${d.vol}% a year` : null, up != null && up < -.2 ? 'Valuation models put it below the price' : null].filter(Boolean);
+        const comp = ['fq', 'fv', 'ml', 'em', 'an', 'ns', 'up'].filter(k => x.r[k] != null).length / 7, conf = Q ? Q.level : 'Low';
+        el.innerHTML = `<div class="kv" style="margin:6px 0"><div><div class="k">Fair value</div><div class="val">${fv ? px(fv, d.ccy) : '–'}</div></div><div><div class="k">Upside</div><div class="val ${cls(up)}">${up != null ? pc(up * 100, 0) : '–'}</div></div><div><div class="k">Downside case</div><div class="val dn">${dn != null ? pc(dn * 100, 0) : '–'}</div></div><div><div class="k">Confidence</div><div class="val">${conf}</div><div class="xs mut">data ${Math.round(comp * 100)}% complete</div></div></div>
+          <div class="grid g2e"><div><b class="xs">Catalysts</b><ul class="xs" style="margin:2px 0;padding-left:16px">${cat_.map(c => `<li>${esc(c)}</li>`).join('') || '<li class="mut">none scheduled</li>'}</ul></div><div><b class="xs">Risks</b><ul class="xs" style="margin:2px 0;padding-left:16px">${risks.map(c => `<li>${esc(c)}</li>`).join('') || '<li class="mut">nothing flagged</li>'}</ul></div></div>`;
+      } catch { el.innerHTML = '<p class="xs mut">Full data unavailable for this stock.</p>'; }
+    });
+  };
+  function card(x, i, C) {
+    const r = x.r, s = x.s, why = [...s.bq.parts, ...s.ia.parts].filter(([, v]) => v >= 70).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${G.SWN?.[k] || k} ${v}`);
+    return `<div class="hcard rad" style="margin:8px 0"><div class="row between" style="flex-wrap:nowrap;gap:10px;align-items:flex-start"><a href="#s-${esc(r.t)}" style="display:flex;gap:10px;align-items:center;min-width:0;color:inherit;text-decoration:none"><b class="mut" style="width:1.4em">${i + 1}</b>${G.logo(r.n, r.web, 34)}<span style="min-width:0"><div class="nm"><b>${esc(r.n)}</b></div><div class="xs mut">${esc(r.t)} · ${esc(REG[r.r] || r.r)} · ${esc(r.sec || '')} · risk ${riskOf(r.vol)}</div></span></a>
+      <span style="text-align:right;white-space:nowrap">${px(r.px, r.ccy)}<div class="${cls(r.d1)} xs">${pc(r.d1, 2)}</div></span></div>
+      <div class="row" style="gap:14px;margin-top:6px;flex-wrap:wrap"><span class="sm">Business Quality <b class="${s.bq.v >= 55 ? 'up' : ''}">${s.bq.v}</b></span><span class="sm">Investment Attractiveness <b class="${s.ia.v >= 55 ? 'up' : ''}">${s.ia.v}</b></span><span class="sm">${G.pill(r.rt)} <span class="xs mut">score ${r.sc}</span></span><span class="xs mut">horizon ${esc(C[3])}</span></div>
+      ${why.length ? `<p class="xs" style="margin:4px 0"><b>Why it ranks:</b> ${why.map(esc).join(' · ')}</p>` : ''}<div id="rad-${esc(r.t)}"><p class="xs mut">Loading fair value…</p></div></div>`;
+  }
+})();

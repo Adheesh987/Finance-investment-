@@ -222,7 +222,7 @@ function route() {
   const fn = ROUTES[v] || ROUTES.home;
   { const h = location.hash, base = h.split('@')[0];   // highlight the current page inside the drop-down menus too
     $$('.mmp a').forEach(a => { const x = a.getAttribute('href'); a.classList.toggle('here', x === h || (x === base && !$$('.mmp a').some(y => y.getAttribute('href') === h))); }); }
-  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'bt'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me', 'pf'].includes(v) && m === 'desk') || (v === 'lab' && m === 'help') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'bt', 'radar'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me', 'pf'].includes(v) && m === 'desk') || (v === 'lab' && m === 'help') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
@@ -2194,7 +2194,7 @@ ROUTES.help = arg => {
 ROUTES.more = () => {
   const signed = window.ACCT?.stage === 'in';
   const G = [['My desk', [['#pf', 'My real portfolio', 'Holdings, profit and loss, risk'], ['#journal', 'Research journal', 'Your theses and reviews'], ['#alerts', 'Alerts', 'Price and verdict alerts'], ['#me', 'My preferences', 'Investor type and the things you want to avoid']]],
-    ['Research tools', [['#scan', 'Opportunity scanner', 'Value, growth, dividend, momentum, quality, contrarian and your own rules'], ['#compare', 'Compare stocks', 'Up to 10 side by side'], ['#bt', 'Strategy backtester', 'Test trading rules on any stock']]],
+    ['Research tools', [['#radar', 'Opportunity Radar', 'The ten best opportunities in 7 categories, with fair value, upside, risks and catalysts'], ['#scan', 'Opportunity scanner', 'Value, growth, dividend, momentum, quality, contrarian and your own rules'], ['#compare', 'Compare stocks', 'Up to 10 side by side'], ['#bt', 'Strategy backtester', 'Test trading rules on any stock']]],
     ['Markets', [['#markets', 'Markets and screener', 'All stocks, indices, rates, FX, commodities, crypto'], ['#markets=econ', 'Economy', 'Inflation, jobs, rates, yield curve, US and Singapore'], ['#calendar', 'Calendar', 'Earnings and economic releases'], ['#sectors', 'Sectors and industries', 'Which industries are leading in each market']]],
     ['Account and help', [['#account', signed ? 'My account' : 'Sign in (optional)', signed ? 'Favourites, portfolios, password, two-step sign-in' : 'Save your favourites and portfolios to an account'], ...(signed ? [['#signout', 'Sign out', 'Sign out of your account on this device']] : []), ...(window.ACCT?.owner ? [['#admin', 'Admin inbox', 'Approve new accounts, answer messages, manage people']] : []), ['#help', 'Help, glossary and messages', 'Every term explained, how verdicts work, message the admin'], ['#lab', 'Forecast model tests', 'How every forecast model scored on history it never saw']]]];
   main.innerHTML = `<h1>More</h1>${G.map(([g, L]) => `<section class="card" style="margin-bottom:10px"><h2>${g}</h2>${L.map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>`).join('')}${watchCard()}`;
@@ -2210,10 +2210,10 @@ function megaMenu() {
     '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=ideas', 'Best ideas'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Screens and top picks'], ['#home=news', 'Latest headlines'], ['#home=watch', 'Watch out: what to avoid']]],
       ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n]), ['#home=ideas@i-avoid', 'Avoid or take profit']]],
       ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]],
-      ['Your stuff', [['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
+      ['Your stuff', [['#radar', 'Opportunity Radar'], ['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
     '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#explore@h-short', 'Avoid / short ideas']]],
       ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
-      ['Research tools', [['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#markets=sectors', 'Sector map'], ['#bt', 'Strategy backtester']]]],
+      ['Research tools', [['#radar', 'Opportunity Radar'], ['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#markets=sectors', 'Sector map'], ['#bt', 'Strategy backtester']]]],
     '#markets': [['Markets', [['#markets=stocks', 'All stocks and screener'], ['#markets=macro', 'Indices, rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries'], ['#markets=econ', 'Economy: US and Singapore'], ['#calendar', 'Earnings and economic calendar']]],
       ['Market pages', mk.map(([k, n]) => ['#mk=' + k, n])],
       ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]]],
@@ -2247,6 +2247,6 @@ function megaMenu() {
   window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
 }
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {$, $$, twoScores, scoreWord, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {$, $$, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();
