@@ -111,6 +111,28 @@ def main():
               "models": MODELS, "cost_bp": COST_BP, "fund_coverage": have_fund, "groups": len(groups),
               "signals": signal_ic(P, allf), "variants": {}}
     json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o))
+    # --- test of the site's two new scores, rebuilt from point-in-time inputs (US, 2009+):
+    #     Business Quality ~ profitability, cash flow, growth, low accruals, steadiness
+    #     Investment Attractiveness ~ value, momentum, earnings yield, low volatility
+    if have_fund:
+        Z = lambda cols: P[cols].mean(axis=1)
+        P["BQ"] = Z(["gpa", "roa", "cfoa", "sg"]) - P["acc"] * .25 - P["vol63"] * .25
+        P["IA"] = Z(["ep", "bm", "sp", "mom12_1"]) - P["vol63"] * .25
+        P["BQIA"] = P["BQ"] + P["IA"]
+        res = {}
+        for k in ("BQ", "IA", "BQIA"):
+            S = signal_ic(P.dropna(subset=["fwd"]), [k])
+            q = P.dropna(subset=["fwd"]).copy()
+            q["qq"] = q.groupby("date")[k].rank(pct=True)
+            sp = q[q.qq > .8].groupby("date")["excess"].mean() - q[q.qq <= .2].groupby("date")["excess"].mean()
+            yr = (q[q.qq > .8].groupby(pd.to_datetime(q[q.qq > .8]["date"]).dt.year)["excess"].mean() - q[q.qq <= .2].groupby(pd.to_datetime(q[q.qq <= .2]["date"]).dt.year)["excess"].mean())
+            res[k] = {**S.get(k, {}), "spread_q": round(float(sp.mean()), 4), "spread_ann": round(float(sp.mean() * 4), 4), "years_pos": f"{int((yr > 0).sum())} of {len(yr)}"}
+            log("SCORETEST", k, json.dumps(res[k]))
+        report["score_test"] = res
+        if os.environ.get("VARIANTS") == "Q":
+            json.dump(report, open(os.path.join(OUT, "research_report.json"), "w"), indent=1, default=str)
+            log("done (score test only)")
+            return
     for k, v in report["signals"].items():
         log(f"SIGNAL {k:10s} {v['name'][:30]:30s} ic={v['ic']:+.4f} t={v['t']:+.2f} hit={v['hit']:.2f}")
     fund = FUND_FEATS if have_fund else []
