@@ -286,8 +286,9 @@ main:focus{outline:none}
 
 /* ---- live prices */
 #tape{position:sticky;top:var(--th,56px);z-index:19;overflow:hidden;background:#07090c;border-bottom:1px solid var(--ln);height:30px;white-space:nowrap;font-size:12.5px}
-#tape .tt{display:inline-flex;animation:tape 60s linear infinite;height:100%;align-items:center}
-#tape:hover .tt{animation-play-state:paused}
+#tape .tt{display:inline-flex;animation:tape 60s linear infinite;height:100%;align-items:center;will-change:transform;backface-visibility:hidden}
+@media (hover:hover) and (pointer:fine){#tape:hover .tt{animation-play-state:paused}}
+#tape .tp,#tape .tc{display:inline-block;min-width:4.2em;text-align:right}
 #tape .ti{display:inline-flex;gap:6px;align-items:center;padding:0 16px;border-right:1px solid var(--ln);color:var(--ink);text-decoration:none}
 #tape .tn{color:var(--mut)} #tape .tp{font-variant-numeric:tabular-nums;font-weight:600}
 @keyframes tape{from{transform:translateX(0)}to{transform:translateX(-50%)}}
