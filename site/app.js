@@ -355,7 +355,7 @@ ROUTES.home = arg => {
   </div>
   <div class="hpanel" data-p="news" hidden>
    <div class="grid g2"><div class="col">
-    <section class="card"><h2>Latest headlines <span class="live xs"><i class="dot"></i> live</span> <a class="xs" href="#news" style="font-weight:400">All news →</a></h2><div id="livehome"><p class="xs mut">Loading the latest…</p></div></section>
+    <section class="card"><h2><a href="#news" style="color:inherit">Latest headlines</a> <span class="live xs"><i class="dot"></i> live</span> <a class="xs" href="#news" style="font-weight:400">All news →</a></h2><div id="livehome"><p class="xs mut">Loading the latest…</p></div></section>
     <section class="card"><h2>Biggest stories of the day</h2>${(D.newsTop.all || []).slice(0, 6).map(newsCard).join('') || '<div class="empty">Headlines appear after the next update.</div>'}</section>
    </div><div class="col">
     <section class="card"><h2>Most talked about</h2>${(B.buzz || []).slice(0, 8).map(b => `<a class="li" href="#s-${esc(b.t)}"><span><div class="nm">${esc(b.n)} <span class="xs mut">${b.count} stories</span></div><div class="sub">${esc(b.news?.title || '')}</div></span><span class="r">${pill(b.rt)}<div class="xs m ${cls(b.d1)}">${pc(b.d1)}</div></span></a>`).join('') || '<div class="empty">No buzz data.</div>'}</section>
@@ -2243,7 +2243,7 @@ function megaMenu() {
   const nav = $('nav.tabs'); if (!nav || nav.dataset.mega) return; nav.dataset.mega = 1;
   const mk = Object.entries(REG);
   const M = {
-    '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=ideas', 'Best ideas'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Screens and top picks'], ['#home=news', 'Latest headlines'], ['#home=watch', 'Watch out: what to avoid']]],
+    '#home': [['Today', [['#home=you', 'For you: your moves'], ['#home=ideas', 'Best ideas'], ['#home=move', "Movers: what's moving and why"], ['#home=picks', 'Screens and top picks'], ['#news', 'Latest headlines'], ['#home=watch', 'Watch out: what to avoid']]],
       ['Best ideas', [['#home=ideas@i-top', 'Top 10 across all markets'], ...mk.map(([k, n]) => ['#home=ideas@i-' + k, 'Best in ' + n]), ['#home=ideas@i-avoid', 'Avoid or take profit']]],
       ['By strategy', [['#home=ideas@i-g0', 'Income: dependable dividends'], ['#home=ideas@i-g1', 'Value: cheap and solid'], ['#home=ideas@i-g2', 'Momentum: winners still rated Buy'], ['#home=ideas@i-g3', 'Safest: calm quality'], ['#home=ideas@i-g4', 'ETFs to build around']]],
       ['Your stuff', [['#radar', 'Opportunity Radar'], ['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
