@@ -13,12 +13,19 @@ const initials = s => String(s || '?').replace(/\b(inc|corp|ltd|plc|co|group|hol
 const LOGO = t => t ? [`https://financialmodelingprep.com/image-stock/${encodeURIComponent(t)}.png`, `https://assets.parqet.com/logos/symbol/${encodeURIComponent(t)}?format=png`] : [];
 const FAV = dom => /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dom || '') ? [`https://www.google.com/s2/favicons?domain=${dom}&sz=256`, `https://icons.duckduckgo.com/ip3/${dom}.ico`] : [];
 const domOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+// the publisher's own site, so a Reuters story reposted on Yahoo shows the Reuters logo, not Yahoo's
+const PUB = {'mt newswires': 'mtnewswires.com', 'gurufocus.com': 'gurufocus.com', 'investing.com': 'investing.com', 'trefis': 'trefis.com', 'zacks': 'zacks.com', 'associated press': 'apnews.com', 'ap': 'apnews.com',
+  'reuters': 'reuters.com', 'bloomberg': 'bloomberg.com', "barron's": 'barrons.com', 'the wall street journal': 'wsj.com', 'financial times': 'ft.com', 'marketwatch': 'marketwatch.com', 'motley fool': 'fool.com', 'the motley fool': 'fool.com',
+  'benzinga': 'benzinga.com', 'seeking alpha': 'seekingalpha.com', 'morningstar': 'morningstar.com', "investor's business daily": 'investors.com', 'business times': 'businesstimes.com.sg', 'the business times': 'businesstimes.com.sg',
+  'the straits times': 'straitstimes.com', 'straits times': 'straitstimes.com', 'cna business': 'channelnewsasia.com', 'the edge singapore': 'theedgesingapore.com', 'nikkei asia': 'asia.nikkei.com', 'scmp business': 'scmp.com',
+  'japan times': 'japantimes.co.jp', 'coindesk': 'coindesk.com', 'insider monkey': 'insidermonkey.com', 'simply wall st.': 'simplywall.st', 'tipranks': 'tipranks.com', 'intellinews': 'intellinews.com', 'sec press': 'sec.gov', 'federal reserve': 'federalreserve.gov', 'yahoo finance': 'finance.yahoo.com'};
+const pubDom = n => { const s = String(n.src || '').toLowerCase().trim(), d = PUB[s] || PUB[s.replace(/^cnbc.*/, 'x')] || (/^cnbc/.test(s) ? 'cnbc.com' : /^[a-z0-9-]+\.[a-z.]{2,}$/.test(s) ? s : ''); const u = domOf(n.url); return d || (/news\.google\.com/.test(u) ? '' : u); };
 const imgChain = (srcs, fb, h, cls) => { const [first, ...rest] = srcs; return `<img${cls ? ` class="${cls}"` : ''} src="${esc(first)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-srcs="${esc(rest.join('|'))}" data-fb="${esc(fb)}" data-h="${h}">`; };
 function thumb(n, big) {
   const fb = `<div class="nimg nfb${big ? ' big' : ''}" style="--h:${hue(n.src)}"><span>${esc(initials(n.src))}</span></div>`;
-  if (/^https:\/\//.test(n.img || '')) return `<div class="nimg${big ? ' big' : ''}">${imgChain([n.img, ...LOGO((n.tickers || [])[0]), ...FAV(domOf(n.url))], initials(n.src), hue(n.src))}</div>`;
+  if (/^https:\/\//.test(n.img || '')) return `<div class="nimg${big ? ' big' : ''}">${imgChain([n.img, ...LOGO((n.tickers || [])[0]), ...FAV(pubDom(n))], initials(n.src), hue(n.src))}</div>`;
   // no photo with the story: show the company it is about, else the publisher's own logo
-  const srcs = [...LOGO((n.tickers || [])[0]), ...FAV(domOf(n.url))];
+  const srcs = [...LOGO((n.tickers || [])[0]), ...FAV(pubDom(n))];
   return srcs.length ? `<div class="nimg nlogo${big ? ' big' : ''}">${imgChain(srcs, initials(n.src), hue(n.src))}</div>` : fb;
 }
 // company logo: by ticker, then from its website, or an initials badge as the very last resort
