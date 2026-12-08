@@ -226,7 +226,7 @@ function route() {
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
-  Promise.resolve(fn(arg)).then(() => { hideEmpty(main); autoFold(v, arg); balanceCols(); setTimeout(balanceCols, 900);
+  Promise.resolve(fn(arg)).then(() => { hideEmpty(main); autoFold(v, arg); balanceCols(); setTimeout(balanceCols, 900); learnMark(); setTimeout(learnMark, 1500);
     if (anc) { const go = () => { const t = document.getElementById(anc); if (!t) return; t.classList.remove('shut'); const hh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 120;
       window.scrollTo({top: t.getBoundingClientRect().top + scrollY - hh - 12}); }; setTimeout(go, 120); setTimeout(go, 700); } main.focus({preventScroll: true}); }).catch(err => { console.error(err); main.innerHTML = errBox('Something went wrong on this page', 'Try again. If it keeps happening, go back to Today.'); });
 }
@@ -1077,6 +1077,40 @@ function scoresHTML(d) {
    <p class="sm" style="margin-top:-4px"><b>${esc(g)}</b></p><div class="grid g2e">${box('Business Quality', S.bq, 'Is it a good business? Profitability, growth, financial health and steadiness, ranked against its sector.')}${box('Investment Attractiveness', S.ia, 'Is it a good buy at today\'s price? Valuation, momentum, risk, analysts and news.')}</div>
    <p class="xs mut">Each bar is 0-100 versus comparable stocks; the % is its weight, which differs by sector (banks lean on profitability and valuation, REITs on steadiness and yield, tech on growth). These weights are a documented starting point and have not yet been back-tested; the verdict at the top still comes from the tested overall score.</p></section>`;
 }
+
+// ---- Learn mode: every metric name the glossary knows gets a dotted underline; hover or tap it for the plain-English meaning
+let LEARN = store.get('id_learn', true), GLM = null;
+function glMap() {
+  if (GLM) return GLM; GLM = new Map();
+  GL.forEach(([, terms]) => terms.forEach(([t, def]) => {
+    const keys = [t, t.split(' (')[0], ...(t.match(/\(([^)]+)\)/) || []).slice(1), ...t.split(' / ')];
+    keys.forEach(k => { k = k.trim().toLowerCase(); if (k.length >= 2 && !GLM.has(k)) GLM.set(k, [t, def]); });
+  }));
+  return GLM;
+}
+function learnMark() {
+  document.body.classList.toggle('learn', LEARN);
+  const b = $('#learnbtn'); if (b) { b.textContent = LEARN ? 'Learn mode' : 'Pro mode'; b.setAttribute('aria-pressed', LEARN); b.title = LEARN ? 'Learn mode: tap any underlined term for its meaning. Click for Pro mode.' : 'Pro mode: no explanations. Click for Learn mode.'; }
+  if (!LEARN) return;
+  const M = glMap();
+  main.querySelectorAll('.kv .k, th, .bars .b > span:first-child, td:first-child, h3').forEach(el => {
+    if (el.dataset.lrn || el.closest('a') || el.children.length > 2) return;
+    const txt = (el.firstChild?.nodeType === 3 ? el.firstChild.textContent : el.textContent).trim().toLowerCase().replace(/[:*]$/, '');
+    if (!txt || txt.length > 60) return;
+    let hit = M.get(txt);
+    if (!hit) for (const [k, v] of M) { if (k.length >= 3 && (txt.startsWith(k + ' ') || txt.startsWith(k + ',') || txt === k + 's')) { hit = v; break; } }
+    el.dataset.lrn = 1;
+    if (hit) { el.classList.add('lrn'); el.title = `${hit[0]}: ${hit[1]}`; el.dataset.def = el.title; }
+  });
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('.learn .lrn'); if (!el || e.target.closest('a,button')) return;
+  let pop = $('#lrnpop'); if (!pop) { pop = document.createElement('div'); pop.id = 'lrnpop'; document.body.appendChild(pop); }
+  pop.innerHTML = `${esc(el.dataset.def)} <a href="#help" class="xs">Glossary ›</a>`; const r = el.getBoundingClientRect();
+  pop.style.left = Math.min(innerWidth - 300, Math.max(8, r.left)) + 'px'; pop.style.top = (r.bottom + scrollY + 6) + 'px'; pop.hidden = false;
+  clearTimeout(pop._t); pop._t = setTimeout(() => pop.hidden = true, 8000);
+});
+document.addEventListener('scroll', () => { const p = $('#lrnpop'); if (p) p.hidden = true; }, {passive: true});
 
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
@@ -2247,6 +2281,6 @@ function megaMenu() {
   window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
 }
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {$, $$, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {$, $$, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();

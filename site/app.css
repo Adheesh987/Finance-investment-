@@ -410,3 +410,7 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 @media (max-width:600px){.scanq .why{gap:2px 8px;font-size:11.5px}.scanq .why span{white-space:nowrap}.scanq .nm{white-space:normal}}
 #tape .dot{margin:0 -2px 0 0}#tape .dot.off{visibility:hidden;animation:none}#tape .tc{min-width:5.6em}
 details.rv{border:1px solid var(--ln);border-radius:10px;padding:10px 12px;margin:8px 0}details.rv>summary{list-style:none;cursor:pointer}details.rv>summary::-webkit-details-marker{display:none}details.rv[open]>summary{border-bottom:1px solid var(--ln);padding-bottom:8px}
+.learn .lrn{text-decoration:underline dotted var(--br);text-underline-offset:3px;cursor:help}
+#lrnpop{position:absolute;z-index:80;max-width:290px;background:var(--card);border:1px solid var(--br);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+#learnbtn[aria-pressed=true]{border-color:var(--br);color:var(--br)}
+@media (max-width:700px){#learnbtn{padding:4px 8px;font-size:12px}}
