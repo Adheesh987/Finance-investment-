@@ -657,11 +657,20 @@
     return R(P(`<b>Quiz (${esc(c.cat)}):</b> which term is this?`) + P(`<i>${esc(clue)}</i>`) + `<div class="chips wrap" style="margin-top:4px">${opts.map(o => `<button type="button" class="aquiz" data-ok="${o === c ? 1 : 0}" data-ans="${esc(c.t)}">${esc(o.t)}</button>`).join('')}</div>`, ['Quiz me again', `Quiz me on ${c.cat.toLowerCase()}`]);
   }
 
+  function typeAnswer(d) {
+    const r = d, T = (G.typeOf ? G.typeOf(r) : r.tags || []), TD = G.TYPED || {};
+    const ask = ((ctx.last || '').match(/\b(value|momentum|growth|quality|dividend|income|blue.?chip|defensive|speculative|contrarian)\b/) || [])[1];
+    const want = ask && {income: 'Dividend', bluechip: 'Blue chip', 'blue chip': 'Blue chip', 'blue-chip': 'Blue chip'}[ask] || (ask && ask[0].toUpperCase() + ask.slice(1));
+    const yn = want ? P(T.includes(want) ? `<b>Yes.</b> ${esc(d.n)} counts as a ${esc(want)} stock.` : `<b>No</b>, ${esc(d.n)} isn't labelled ${esc(want)} right now. ${esc(want)} means: ${esc(TD[want] || '')}`) : '';
+    if (!T.length) return R(head(r) + yn + P(`<b>${esc(d.n)}</b> doesn't fit a clear style right now: it isn't cheap enough to be Value, trending enough to be Momentum, or strong enough on profits to be Quality.`) + P('Styles are worked out against other stocks in the same market and are refreshed every day.'), stockFollow(r, 'type'));
+    return R(head(r) + yn + P(`<b>${esc(d.n)}</b> is labelled: ${T.map(t => `<b>${esc(t)}</b>`).join(', ')}.`) + ul(T.map(t => `<b>${esc(t)}</b>: ${esc(TD[t] || '')}`)) + P('A stock can have more than one label. Momentum is about the price trend, Value is about the price versus what the business earns, so they can disagree. Labels are rechecked against same-market peers every day.'), stockFollow(r, 'type'));
+  }
   // ================================================================ the router
   const DEF = /^(what('s| is| are| was)|whats|define|definition|explain|meaning of|what do(es)? .* mean|how does .* work|tell me (what|about)|teach me|describe|eli5|in simple terms)\b/;
   const PRONOUN = /\b(it|its|it's|they|them|their|the company|the stock|this stock|this company|this share|this one|that stock|that company|the bank|the reit|the etf)\b|\bis this (a|an|good|worth|cheap|expensive|over|under)|\bthis (a|an) (buy|sell|good)/;
   const LISTY = /\b(stocks|companies|shares|sectors|etfs|reits|markets|which|find|screen|best|top|list|ideas|opportunities)\b/;
   const SUB = [
+    ['type', /\b(what|which) (type|kind|style|sort) of (stock|share|company|investment)|stock (type|style)|investing style|\bis (it|this|that|[a-z0-9.\- ]{1,30}) an? (value|momentum|growth|quality|dividend|income|blue.?chip|defensive|speculative|contrarian) (stock|share|play|name|company)|label(led)? as|categor(y|ise|ize)/],
     ['price', /\b(price of|share price|stock price|current price|how much is|trading at|quote for|price now|live price|latest price|what('s| is) .* (at|price))\b|^price\b/],
     ['move', /why .*(fall|fell|drop|down|rise|rose|jump|up|move|moving|decline|rally|surge|plunge|crash|soar|tank)|what happened to/],
     ['score', /rank(ed)?|rated|rating|\bscore\b|why .* (a )?(strong )?(buy|sell|hold)\b|calculations? behind|how did you (get|decide)/],
@@ -676,7 +685,7 @@
     ['analyst', /analyst|consensus|target price|price target|recommendation|brokers?/],
     ['earn', /earnings|\beps\b|guidance|beat|miss|quarter|results|report/],
     ['hist', /history|track record|\bpast\b|historical|cagr|best year|worst year|drawdown|all.?time/]];
-  const SUBF = {price: priceAnswer, move: whyMove, score: scoreAnswer, val: valAnswer, tech: techAnswer, div: divAnswer, fund: fundAnswer, biz: bizAnswer, risk: riskAnswer, news: newsAnswer, analyst: analystAnswer, earn: earnAnswer, hist: histAnswer, fc: fcAnswer};
+  const SUBF = {type: typeAnswer, price: priceAnswer, move: whyMove, score: scoreAnswer, val: valAnswer, tech: techAnswer, div: divAnswer, fund: fundAnswer, biz: bizAnswer, risk: riskAnswer, news: newsAnswer, analyst: analystAnswer, earn: earnAnswer, hist: histAnswer, fc: fcAnswer};
   const newsList = (L, title) => P(title) + ul(L.map(n => `${n.url ? `<a href="${G.url(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)} <span class="xs mut">(${esc(n.src || '')}, ${esc((n.ts || '').slice(0, 10))})</span>`));
 
   async function answer(q) {

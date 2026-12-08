@@ -472,3 +472,5 @@ details.rv{border:1px solid var(--ln);border-radius:10px;padding:10px 12px;margi
 @media(min-width:901px){#msheet{display:none!important}}
 body.sheet-open{overflow:hidden}
 body.sheet-open .btab{z-index:75}
+
+.stype{margin:-4px 0 12px}.stype .tt{border-color:var(--acc,#f90);color:var(--acc,#f90)}
