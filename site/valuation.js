@@ -17,7 +17,7 @@ window.VAL = (() => {
       if (fx(fcur) && fx(ccy)) { conv = fx(ccy) / fx(fcur); convNote = `Reports are in ${fcur}; converted to ${ccy} at today's rate.`; }
       else return {ok: false, why: `Reports are in ${fcur} but the share trades in ${ccy}, and no exchange rate is available.`};
     }
-    const fin = /financial/i.test(I.sector || '') || /bank|insur|capital markets|credit/i.test(I.industry || '');
+    const reit = d.cls === 'REIT' || /REIT/i.test(I.industry || d.ind || ''), fin = reit || /financial/i.test(I.sector || '') || /bank|insur|capital markets|credit/i.test(I.industry || '');
     const tnx = D.mk?.board?.find(b => b.t === '^TNX')?.px;
     const reg = d.r || 'US';
     const shares = I.sharesOutstanding || last.shares;
@@ -74,10 +74,10 @@ window.VAL = (() => {
   function peers(d, D) {
     // similar business AND similar size: tiny firms in the same sector trade on very different multiples
     const mc = d.mc || (D.scr || []).find(x => x.t === d.t)?.mc, size = x => !mc || !x.mc || (x.mc >= mc / 10 && x.mc <= mc * 10);
-    const pool = [[x => x.ind && x.ind === d.ind && x.r === d.r, `${d.ind}, same market, similar size`], [x => x.ind && x.ind === d.ind, `${d.ind}, any market, similar size`],
+    const pool = [...(d.cls === 'REIT' ? [[x => x.cls === 'REIT' && x.r === d.r, `REITs in the same market, similar size`]] : []), [x => x.ind && x.ind === d.ind && x.r === d.r, `${d.ind}, same market, similar size`], [x => x.ind && x.ind === d.ind, `${d.ind}, any market, similar size`],
       [x => x.sec === d.sec && x.r === d.r, `${d.sec}, same market, similar size`], [x => x.sec === d.sec, `${d.sec}, any market, similar size`]];
     let P = [], basis = '';
-    for (const [i, [f, b]] of pool.entries()) { P = (D.scr || []).filter(x => x.t !== d.t && x.cls === 'Stock' && f(x) && size(x)); basis = b; if (P.length >= (i === 0 ? 3 : 5)) break; }
+    for (const [i, [f, b]] of pool.entries()) { P = (D.scr || []).filter(x => x.t !== d.t && x.cls === (d.cls === 'REIT' ? 'REIT' : 'Stock') && f(x) && size(x)); basis = b; if (P.length >= (i === 0 ? 3 : 5)) break; }
     const pe = med(P.map(x => x.pe > 0 && x.pe < 100 ? x.pe : null)), pb = med(P.map(x => x.pb > 0 && x.pb < 50 ? x.pb : null)),
       ps = med(P.map(x => x.ps > 0 && x.ps < 50 ? x.ps : null)), evx = med(P.map(x => x.evx > 0 && x.evx < 60 ? x.evx : null));
     return {n: P.length, basis, pe, pb, ps, evx, names: P.sort((a, b) => (b.mc || 0) - (a.mc || 0)).slice(0, 6).map(x => x.t)};
@@ -90,15 +90,33 @@ window.VAL = (() => {
     const payout = (d.info || {}).payoutRatio, dyv = m.dps && d.px ? m.dps / d.px : 0;
     const dd = (payout >= .4 || dyv >= .025) ? ddm(m, p) : null; if (dd) add('Dividend discount', ddm(m, {...p, dg: (p.dg ?? p.tg) - 3, ke: p.ke + 1})?.per, dd.per, ddm(m, {...p, dg: (p.dg ?? p.tg) + 2, ke: Math.max(p.tg + 1, p.ke - 1)})?.per, `Dividend ${m.dps.toFixed(2)} a share growing ${dd.g1.toFixed(1)}% for 5 years, then ${p.tg}%; cost of equity ${p.ke.toFixed(1)}%.`);
     const C = peers(d, D);
-    if (m.eps > 0 && C.pe) add('Peer P/E', m.eps * C.pe * .8, m.eps * C.pe, m.eps * C.pe * 1.2, `Trailing EPS ${m.eps.toFixed(2)} × peer median P/E ${C.pe.toFixed(1)} (${C.n} peers: ${C.basis}), ±20%.`);
-    if (m.bvps > 0 && C.pb && (m.fin || d.px / m.bvps < 5)) add('Peer P/B', m.bvps * C.pb * .8, m.bvps * C.pb, m.bvps * C.pb * 1.2, `Book value ${m.bvps.toFixed(2)} a share × peer median P/B ${C.pb.toFixed(2)}, ±20%.`);
+    const crossBank = m.fin && /any market/.test(C.basis);   // banks in other countries work under different rates and rules: their multiples don't transfer
+    if (m.eps > 0 && C.pe && !crossBank) add('Peer P/E', m.eps * C.pe * .8, m.eps * C.pe, m.eps * C.pe * 1.2, `Trailing EPS ${m.eps.toFixed(2)} × peer median P/E ${C.pe.toFixed(1)} (${C.n} peers: ${C.basis}), ±20%.`);
+    if (m.bvps > 0 && C.pb && !crossBank && (m.fin || d.px / m.bvps < 5)) add('Peer P/B', m.bvps * C.pb * .8, m.bvps * C.pb, m.bvps * C.pb * 1.2, `Book value ${m.bvps.toFixed(2)} a share × peer median P/B ${C.pb.toFixed(2)}, ±20%.`);
     const roe = (d.info || {}).returnOnEquity;
     if (m.fin && m.bvps > 0 && roe > 0 && p.ke > p.tg + 0.5) { const jpb = (k, g, r) => (r * 100 - g) / (k - g); const v = (k, g, r) => m.bvps * Math.max(0, jpb(k, g, r));
-      add('Justified P/B (ROE-based)', v(p.ke + 1, p.tg, roe * .85), v(p.ke, p.tg, roe), v(Math.max(p.tg + 1, p.ke - 1), p.tg, Math.min(roe * 1.1, .4)), `Book value ${m.bvps.toFixed(2)} × (ROE ${(roe * 100).toFixed(1)}% − growth ${p.tg}%) / (cost of equity ${p.ke.toFixed(1)}% − growth). The standard way to value banks: a high-return bank deserves a price above book.`); }
+      add('Justified P/B (ROE-based)', v(p.ke + 1, p.tg, roe * .85), v(p.ke, p.tg, roe), v(Math.max(p.tg + 1, p.ke - 1), p.tg, Math.min(roe * 1.1, .4)), `Book value ${m.bvps.toFixed(2)} × (ROE ${(roe * 100).toFixed(1)}% − growth ${p.tg}%) / (cost of equity ${p.ke.toFixed(1)}% − growth). The standard way to value lenders and REITs: a business earning more than its cost of capital deserves a price above book.`); }
     if (!m.fin && m.ebitda > 0 && C.evx) { const v = x => (m.ebitda * x - m.debt + m.cash) / m.shares; add('Peer EV/EBITDA', v(C.evx * .8), v(C.evx), v(C.evx * 1.2), `EBITDA × peer median EV/EBITDA ${C.evx.toFixed(1)}, minus net debt, ±20%.`); }
+    if ((d.cls === 'REIT' || /REIT/i.test(d.ind || '')) && m.dps > 0) {   // REITs: valued on what they pay out versus similar REITs
+      const ys = (D.scr || []).filter(x => x.t !== d.t && (x.cls === 'REIT' || /REIT/i.test(x.ind || '')) && x.r === d.r && x.dy > 1 && x.dy < 15).map(x => x.dy / 100), my = med(ys);
+      if (my && ys.length >= 3) add('Peer dividend yield (REIT)', m.dps / (my * 1.2), m.dps / my, m.dps / (my * .85), `Distribution ${m.dps.toFixed(3)} a unit ÷ the median yield of ${ys.length} ${d.r} REITs (${(my * 100).toFixed(1)}%). REITs pay out most of their income, so yield is how the market prices them.`);
+    }
     const ov = d.hist?.own_val?.pe, cpe = m.eps > 0 ? d.px / m.eps : null; if (ov && m.eps > 0 && cpe && ov.avg < cpe * 3 && ov.avg > cpe / 3) add('Its own past P/E', m.eps * ov.lo, m.eps * ov.avg, m.eps * ov.hi, `Trailing EPS × the P/E range it traded at in ${ov.hist[0].y}-${ov.hist[ov.hist.length - 1].y} (average ${ov.avg}).`);
     const I = d.info || {}; if (I.targetLowPrice && I.targetMeanPrice && I.targetHighPrice) add('Analyst targets', I.targetLowPrice, I.targetMeanPrice, I.targetHighPrice, `${I.numberOfAnalystOpinions || 'Several'} analysts' 12-month targets (Yahoo). Opinions, not a model.`);
     return {list: out, peers: C};
   }
-  return {inputs, dcf, scen, grid, ddm, peers, ranges, med};
+  /* How much to trust the valuation: agreement between methods, how many there are, and data warnings */
+  function quality(d, m, L, C) {
+    const W = [], base = L.filter(x => x.name !== 'Analyst targets').map(x => x.base);
+    if (m.convNote) W.push(m.convNote);
+    if ((m.years || 0) < 3) W.push(`Only ${m.years || 0} years of annual reports, so growth and margins are less certain.`);
+    if (!(m.eps > 0)) W.push('Earnings are negative or missing, so P/E-based methods are left out.');
+    if (C && C.n < 5) W.push(`Only ${C.n} comparable companies for the peer methods.`);
+    if (d.r !== 'US') W.push('Valuation inputs for non-US stocks come from Yahoo Finance and are not cross-checked against filings.');
+    const spread = base.length >= 2 ? Math.max(...base) / Math.min(...base) : null;
+    if (spread && spread > 2.5) W.push(`The methods disagree widely (highest is ${spread.toFixed(1)}× the lowest).`);
+    const pts = (base.length >= 4 ? 2 : base.length >= 2 ? 1 : 0) + (spread && spread < 1.6 ? 2 : spread && spread < 2.5 ? 1 : 0) + ((m.years || 0) >= 4 ? 1 : 0) - (W.length >= 3 ? 1 : 0);
+    return {level: pts >= 4 ? 'High' : pts >= 2 ? 'Medium' : 'Low', warnings: W, spread};
+  }
+  return {inputs, dcf, scen, grid, ddm, peers, ranges, med, quality};
 })();

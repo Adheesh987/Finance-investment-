@@ -855,7 +855,7 @@ function techHTML(d) {
 
 // ---- valuation models (valuation.js): ranges per method, a football-field chart, DCF sliders and a sensitivity grid
 function valHTML(d) {
-  if (!window.VAL || d.cls && d.cls !== 'Stock') return '';
+  if (!window.VAL || d.cls && !['Stock', 'REIT'].includes(d.cls)) return '';
   const V = VAL.inputs(d, D);
   if (!V.ok) return `<section class="card" id="j-vm" style="margin-top:12px"><h2>Valuation models</h2><p class="sm mut">Not available for this stock: ${esc(V.why)}</p></section>`;
   return `<section class="card" id="j-vm" style="margin-top:12px"><h2>Valuation models <span class="tag">estimates, not facts</span></h2>
@@ -864,7 +864,7 @@ function valHTML(d) {
 }
 function wireVal(d) {
   const box = $('#vmbox'); if (!box) return;
-  const V = VAL.inputs(d, D), m = V.meta, p = {...V.inp};
+  const V = VAL.inputs(d, D), m = V.meta, p = {...V.inp}; let mos = 20, basis = 'mid';
   const P = v => v == null ? '–' : px(v, d.ccy), pct = v => v == null ? '–' : v.toFixed(1) + '%';
   const SL = [['g', 'Revenue growth, years 1-5', -10, 30, .5, m.cagr != null ? `history: ${m.cagr.toFixed(1)}% a year over ${m.years - 1} years` : 'no history: Yahoo growth'],
     ['opm', 'Operating margin', -10, 70, .5, 'default: median of the last 3 years'], ['reinv', 'Net reinvestment (capex etc.) % of revenue', -10, 40, .5, 'default: set so year 0 matches its actual free cash flow'],
@@ -873,17 +873,30 @@ function wireVal(d) {
   const draw = () => {
     const R = VAL.ranges(d, D, p, m), L = R.list, price = d.px;
     const base = L.filter(x => x.name !== 'Analyst targets').map(x => x.base), mid = VAL.med(base);
-    const sm = innerWidth < 600, VW = sm ? 380 : 600, LW = sm ? 118 : 200, lo = Math.min(price, ...L.map(x => x.lo)) * .9, hi = Math.max(price, ...L.map(x => x.hi)) * 1.05, X = v => LW + (v - lo) / ((hi - lo) || 1) * (VW - LW - 10);
+    const sm = innerWidth < 600, VW = Math.max(360, Math.min(900, ($('#vmbox')?.clientWidth || 600))), LW = sm ? 118 : 200, lo = Math.min(price, ...L.map(x => x.lo)) * .9, hi = Math.max(price, ...L.map(x => x.hi)) * 1.05, X = v => LW + (v - lo) / ((hi - lo) || 1) * (VW - LW - 10);
     const ff = L.length ? `<svg viewBox="0 0 ${VW} ${L.length * 34 + 30}" width="100%" role="img" aria-label="valuation ranges">
       ${L.map((x, i) => `<text x="0" y="${i * 34 + 23}" font-size="${sm ? 12 : 13}" fill="var(--ink)">${esc(sm ? x.name.replace('Discounted cash flow', 'DCF').replace('Dividend discount', 'Dividends').replace('Its own past P/E', 'Own past P/E') : x.name)}</text><rect x="${X(x.lo)}" y="${i * 34 + 10}" width="${Math.max(2, X(x.hi) - X(x.lo))}" height="16" rx="3" fill="${x.name === 'Analyst targets' ? 'var(--mut)' : 'var(--br)'}" opacity=".45"/><line x1="${X(x.base)}" x2="${X(x.base)}" y1="${i * 34 + 8}" y2="${i * 34 + 28}" stroke="var(--ink)" stroke-width="2"/>`).join('')}
       <line x1="${X(price)}" x2="${X(price)}" y1="2" y2="${L.length * 34 + 8}" stroke="var(--dn)" stroke-dasharray="4 3" stroke-width="1.5"/><text x="${X(price) > VW * .7 ? X(price) - 4 : X(price) + 4}" text-anchor="${X(price) > VW * .7 ? 'end' : 'start'}" y="${L.length * 34 + 22}" font-size="12" fill="var(--dn)">price ${esc(P(price))}</text></svg>` : '<p class="mut">Not enough data for any method.</p>';
     const S = !m.fin ? VAL.scen(m, p) : null, G = !m.fin && S?.base ? VAL.grid(m, p) : null;
-    const mos = mid ? (mid / price - 1) * 100 : null;
+    const mos0 = mid ? (mid / price - 1) * 100 : null, Q = VAL.quality(d, m, L, R.peers);
+    const fair = basis === 'mid' ? mid : basis === 'dcf' ? L.find(x => x.name === 'Discounted cash flow')?.base : basis === 'an' ? L.find(x => x.name === 'Analyst targets')?.base : mid;
+    const lows = L.filter(x => x.name !== 'Analyst targets').map(x => x.lo), bear = lows.length ? VAL.med(lows) : null;
+    const entry = fair ? fair * (1 - mos / 100) : null, upside = fair ? fair / price - 1 : null, down = bear ? Math.min(0, bear / price - 1) : null, rr = upside > 0 && down ? upside / -down : null;
+    const planner = fair ? `<div class="card" style="margin:10px 0" id="vplan"><h3 style="margin-top:0">Entry planner</h3>
+      <div class="row" style="gap:10px;flex-wrap:wrap"><label class="sm">Fair value from <select id="vbasis"><option value="mid" ${basis === 'mid' ? 'selected' : ''}>middle of the models</option>${L.some(x => x.name === 'Discounted cash flow') ? `<option value="dcf" ${basis === 'dcf' ? 'selected' : ''}>DCF only</option>` : ''}${L.some(x => x.name === 'Analyst targets') ? `<option value="an" ${basis === 'an' ? 'selected' : ''}>analyst targets</option>` : ''}</select></label>
+       <label class="sm" style="flex:1;min-width:200px">Margin of safety you want: <b>${mos}%</b><input type="range" id="vmos" min="0" max="50" step="5" value="${mos}" style="width:100%"></label></div>
+      <div class="kv"><div><div class="k">Estimated fair value</div><div class="val">${P(fair)}</div></div><div><div class="k">Attractive entry price</div><div class="val ${price <= entry ? 'up' : ''}">${P(entry)}</div><div class="xs ${price <= entry ? 'up' : 'mut'}">${price <= entry ? 'price is at or below it now' : `price would need to fall ${pc((entry / price - 1) * 100, 0)}`}</div></div>
+       <div><div class="k">Potential upside</div><div class="val ${cls(upside)}">${pc(upside * 100, 0)}</div></div><div><div class="k">Downside scenario</div><div class="val dn">${down != null ? pc(down * 100, 0) : '–'}</div><div class="xs mut">median of the models' low cases</div></div>
+       <div><div class="k">Reward / risk</div><div class="val ${rr >= 2 ? 'up' : rr != null && rr < 1 ? 'dn' : ''}">${rr != null ? rr.toFixed(1) + ' : 1' : upside > 0 ? 'no modelled downside' : 'n/a'}</div><div class="xs mut">${rr >= 2 ? 'upside at least twice the downside' : rr != null && rr < 1 ? 'more to lose than to gain' : upside <= 0 ? 'price is above fair value: no upside to weigh' : ''}</div></div></div>
+      <p class="xs mut">Entry price = fair value × (1 − margin of safety). A margin of safety leaves room for the valuation to be wrong; 20-30% is common for single stocks.</p></div>` : '';
+    const conf = `<p class="sm" style="margin:6px 0">Valuation confidence: <b class="${Q.level === 'High' ? 'up' : Q.level === 'Low' ? 'dn' : ''}">${Q.level}</b> <span class="xs mut">(${L.filter(x => x.name !== 'Analyst targets').length} methods${Q.spread ? `, highest ${Q.spread.toFixed(1)}× the lowest` : ''})</span></p>${Q.warnings.length ? `<ul class="xs" style="margin:0 0 6px;padding-left:18px">${Q.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}`;
+
     box.innerHTML = `${m.convNote ? `<p class="xs mut">${esc(m.convNote)}</p>` : ''}
      <div class="kv"><div><div class="k">Middle of the model values</div><div class="val">${P(mid)}</div></div><div><div class="k">Price now</div><div class="val">${P(price)}</div></div>
-      <div><div class="k">Model middle vs price</div><div class="val ${cls(mos)}">${mos == null ? '–' : (mos > 0 ? '+' : '') + mos.toFixed(0) + '%'}</div></div>
+      <div><div class="k">Model middle vs price</div><div class="val ${cls(mos0)}">${mos0 == null ? '–' : (mos0 > 0 ? '+' : '') + mos0.toFixed(0) + '%'}</div></div>
       ${m.fcfLast != null ? `<div><div class="k">Free cash flow yield</div><div class="val">${(m.fcfLast / m.mcap * 100).toFixed(1)}%</div></div>` : ''}</div>
-     <p class="xs mut">How much the median model value (excluding analyst targets) sits above (+) or below (−) today's price; a positive gap is the margin of safety. ${mos != null ? mos > 25 ? 'The models point well above the price; check why the market disagrees before trusting that.' : mos < -25 ? 'The price is well above most models; the market expects more than these assumptions.' : 'The price is within the range the models give.' : ''}</p>
+     <p class="xs mut">How much the median model value (excluding analyst targets) sits above (+) or below (−) today's price; a positive gap is the margin of safety. ${mos0 != null ? mos0 > 25 ? 'The models point well above the price; check why the market disagrees before trusting that.' : mos0 < -25 ? 'The price is well above most models; the market expects more than these assumptions.' : 'The price is within the range the models give.' : ''}</p>
+     ${conf}${planner}
      ${ff}
      <div class="scroll"><table class="sm"><thead><tr><th>Method</th><th class="n">Low</th><th class="n">Middle</th><th class="n">High</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.name)}<div class="xs mut vhow" style="max-width:420px">${esc(x.how)}</div></td><td class="n">${P(x.lo)}</td><td class="n"><b>${P(x.base)}</b></td><td class="n">${P(x.hi)}</td></tr>`).join('')}</tbody></table></div>
      ${m.fin ? '<p class="xs mut">Banks and insurers are valued on book value, earnings and dividends: free cash flow and EV/EBITDA do not mean the same thing for lenders, so those models are left out.</p>' : ''}
@@ -901,6 +914,8 @@ function wireVal(d) {
      <p class="xs mut">Sources: company annual reports and Yahoo Finance (figures as of the last data update); peer multiples from ${R.peers.n} stocks (${esc(R.peers.basis)}); risk-free rate from ${esc(m.rfSrc)}; the ${m.ERP}% equity premium and tax rates are assumptions. Not investment advice.</p>`;
     box.querySelectorAll('input[type=range]').forEach(el => el.oninput = e => { p[e.target.dataset.k] = +e.target.value; draw(); });
     $('#vreset').onclick = () => { Object.assign(p, V.inp); draw(); };
+    if ($('#vmos')) $('#vmos').oninput = e => { mos = +e.target.value; draw(); };
+    if ($('#vbasis')) $('#vbasis').onchange = e => { basis = e.target.value; draw(); };
   };
   draw();
 }
@@ -957,7 +972,7 @@ function riskExtra(d) {
 
 // ---- automated research report: every part of the page condensed, with contradictions and missing data called out
 function reportHTML(d) {
-  if (d.cls && d.cls !== 'Stock') return '';
+  if (d.cls && !['Stock', 'REIT'].includes(d.cls)) return '';
   const rows = (d.ohlc || []).filter(r => r[4] != null), T = window.TA && rows.length >= 60 ? TA.reading(rows) : null;
   let V = null, vmid = null; try { const I = window.VAL ? VAL.inputs(d, D) : null; if (I?.ok) { V = {I, R: VAL.ranges(d, D, I.inp, I.meta)}; vmid = VAL.med(V.R.list.filter(x => x.name !== 'Analyst targets').map(x => x.base)); } } catch {}
   const L60 = d.calib ? {p_cal: d.calib.beat_median, lo: d.lab?.['60']?.lo, hi: d.lab?.['60']?.hi} : null, L180 = d.lab?.['180'], fr = d.f_reasons || [], I = d.info || {}, gb = d.hist?.garch;
@@ -1020,6 +1035,48 @@ function typeOf(r) {
 const TYPED = {...{'Value': 'Cheap versus sector peers on earnings, cash flow and book value.', 'Momentum': 'Strong 12-month trend and above its 200-day average.', 'Quality': 'High profitability, strong margins, low debt.', 'Growth': 'Sales and earnings growing faster than peers.', 'Blue chip': 'Among the largest, steadiest companies.', 'Dividend': 'High dividend yield with acceptable quality.', 'Low volatility': 'Among the calmest 20% of stocks.', 'Oversold': 'RSI under 32 while the engine still rates it well.'},
   'Contrarian': 'A decent business that has fallen hard over the past year.', 'Speculative': 'Very volatile: big swings either way.', 'Defensive': 'Calm and moves less than the market.'};
 const typeHTML = r => { const T = typeOf(r); return T.length ? T.map(t => `<span class="tag" title="${esc(TYPED[t] || '')}">${esc(t)}</span>`).join(' ') : '<span class="xs mut">No clear style</span>'; };
+
+// ---- two separate scores: is it a good business? is it a good investment at today's price?
+// Built from the site's existing, sector-relative component scores. Weights differ by sector because ratios mean different things
+// for banks, REITs or software companies. Initial weights, documented on Help; the tested overall score still drives the verdict.
+const SW = {
+  def: {bq: {q: .40, g: .25, f: .20, st: .15}, ia: {fv: .25, ml: .15, em: .15, mom: .10, risk: .10, an: .10, up: .10, ns: .05}},
+  'Financial Services': {bq: {q: .45, f: .15, st: .25, g: .15}, ia: {fv: .30, ml: .15, em: .15, mom: .05, risk: .10, an: .10, up: .10, ns: .05}},
+  'Real Estate': {bq: {q: .30, st: .35, f: .20, g: .15}, ia: {fv: .25, dy: .15, ml: .10, em: .10, risk: .15, an: .10, up: .10, ns: .05}},
+  'Technology': {bq: {g: .35, q: .35, f: .15, st: .15}, ia: {fv: .20, ml: .15, em: .15, mom: .15, risk: .10, an: .10, up: .10, ns: .05}},
+  'Healthcare': {bq: {g: .30, q: .40, f: .15, st: .15}, ia: {fv: .20, ml: .15, em: .15, mom: .10, risk: .15, an: .10, up: .10, ns: .05}},
+  'Energy': {bq: {q: .35, f: .30, st: .20, g: .15}, ia: {fv: .30, ml: .15, em: .15, mom: .10, risk: .10, an: .10, up: .05, ns: .05}},
+  'Basic Materials': {bq: {q: .35, f: .30, st: .20, g: .15}, ia: {fv: .30, ml: .15, em: .15, mom: .10, risk: .10, an: .10, up: .05, ns: .05}},
+  'Utilities': {bq: {st: .30, q: .35, f: .20, g: .15}, ia: {fv: .25, dy: .15, ml: .10, em: .10, risk: .15, an: .10, up: .10, ns: .05}},
+  'Consumer Defensive': {bq: {st: .25, q: .40, f: .20, g: .15}, ia: {fv: .25, ml: .15, em: .15, mom: .10, risk: .15, an: .10, up: .05, ns: .05}},
+};
+const SWN = {q: 'Profitability and quality', g: 'Growth', f: 'Financial health (Piotroski)', st: 'Steadiness', fv: 'Valuation', ml: 'Price models', em: 'Earnings momentum', mom: '12-month momentum',
+  risk: 'Downside risk (lower is better)', an: 'Analyst view', up: 'Analyst upside', ns: 'News tone', dy: 'Dividend yield'};
+let PCT = null;
+function pctMaps() {   // percentile of a few raw fields within each market
+  if (PCT) return PCT; PCT = {};
+  const by = {}; (D.scr || []).forEach(r => { if (r.cls === 'Stock') (by[r.r] = by[r.r] || []).push(r); });
+  Object.values(by).forEach(L => ['y1', 'up', 'dy'].forEach(k => { const v = L.filter(r => r[k] != null).sort((a, b) => a[k] - b[k]); v.forEach((r, i) => { (PCT[r.t] = PCT[r.t] || {})[k] = Math.round(i / Math.max(1, v.length - 1) * 100); }); }));
+  return PCT;
+}
+function twoScores(r) {
+  if (!r || (r.cls && !['Stock', 'REIT'].includes(r.cls))) return null;
+  const W = SW[r.sec] || SW.def, P = pctMaps()[r.t] || {};
+  const comp = {q: r.fq, g: r.fg, f: r.fs != null ? r.fs / 9 * 100 : null, st: r.st, fv: r.fv, ml: r.ml, em: r.em, mom: P.y1, risk: r.st, an: r.an, up: P.up, ns: r.ns, dy: P.dy};
+  const one = w => { let s = 0, t = 0; const parts = []; Object.entries(w).forEach(([k, x]) => { if (comp[k] != null) { s += comp[k] * x; t += x; parts.push([k, Math.round(comp[k]), x]); } }); return t >= .5 ? {v: Math.round(s / t), parts, cover: t} : null; };
+  return {bq: one(W.bq), ia: one(W.ia), sector: SW[r.sec] ? r.sec : 'general'};
+}
+const scoreWord = v => v == null ? '–' : v >= 70 ? 'Strong' : v >= 55 ? 'Good' : v >= 45 ? 'Average' : v >= 30 ? 'Weak' : 'Poor';
+function scoresHTML(d) {
+  const S = twoScores(BY[d.t] || d); if (!S || (!S.bq && !S.ia)) return '';
+  const box = (title, x, q) => x ? `<div class="card" style="margin:0"><div class="row between"><h3 style="margin:0">${title}</h3><span class="tag">${scoreWord(x.v)}</span></div>
+    <div style="font-size:2rem;font-weight:700" class="${x.v >= 55 ? 'up' : x.v < 45 ? 'dn' : ''}">${x.v}<span class="xs mut">/100</span></div><p class="xs mut" style="margin:0 0 6px">${q}</p>
+    <div class="bars">${x.parts.map(([k, v, w]) => `<div class="b"><span class="xs">${SWN[k]} <span class="mut">${Math.round(w * 100)}%</span></span><span class="t"><i style="width:${v}%;background:${v >= 60 ? 'var(--up)' : v >= 40 ? 'var(--h)' : 'var(--dn)'}"></i></span><span class="m xs" style="text-align:right">${v}</span></div>`).join('')}</div></div>` : '';
+  const g = S.bq && S.ia ? (S.bq.v >= 55 && S.ia.v >= 55 ? 'A good business at an attractive price.' : S.bq.v >= 55 && S.ia.v < 45 ? 'A good business, but the price looks unattractive right now: one to watch for a better entry.' : S.bq.v < 45 && S.ia.v >= 55 ? 'Attractively priced, but the business itself is weaker: cheap for a reason?' : S.bq.v < 45 && S.ia.v < 45 ? 'Weak on both counts.' : 'Mixed: neither clearly strong nor weak.') : '';
+  return `<section class="card" id="j-sc" style="margin-top:12px"><h2>Business vs investment <span class="tag">${S.sector === 'general' ? 'general weights' : esc(S.sector) + ' weights'}</span></h2>
+   <p class="sm" style="margin-top:-4px"><b>${esc(g)}</b></p><div class="grid g2e">${box('Business Quality', S.bq, 'Is it a good business? Profitability, growth, financial health and steadiness, ranked against its sector.')}${box('Investment Attractiveness', S.ia, 'Is it a good buy at today\'s price? Valuation, momentum, risk, analysts and news.')}</div>
+   <p class="xs mut">Each bar is 0-100 versus comparable stocks; the % is its weight, which differs by sector (banks lean on profitability and valuation, REITs on steadiness and yield, tech on growth). These weights are a documented starting point and have not yet been back-tested; the verdict at the top still comes from the tested overall score.</p></section>`;
+}
 
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
@@ -1139,7 +1196,7 @@ ROUTES.s = async t => {
   <div class="row between"><button class="ghost" data-back style="padding-left:0">← Back</button><span class="xs mut">${esc(d.t)} · ${esc(REG[d.r])} · ${esc(isFund(d) ? (d.cat || d.cls) : (d.sec || ''))}${d.ind && !isFund(d) ? ' · ' + esc(d.ind) : ''}</span></div>
   <div class="row" style="gap:12px;flex-wrap:nowrap;align-items:center;margin-bottom:4px">${logo(d.n, info.website, 44)}<h1 style="margin:0;min-width:0">${esc(d.n)}</h1></div>${avoidWhy(d) ? `<div class="callout sm" style="margin:6px 0"><span class="avtag">avoided</span> Not in your picks or autopilot because ${esc(avoidWhy(d))}. <a href="#me">Change</a></div>` : ''}
   <div class="row" style="margin-bottom:10px"><span class="big" id="lpx">${px(d.px, d.ccy)}</span><span class="m ${cls(d.d1)}" id="ld1" style="font-size:17px">${pc(d.d1, 2)}</span><span class="xs mut" id="lstat">close ${esc(D.meta.asof)}</span>${[...new Set(d.idx)].map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Key stats and ratios'], ['vm', 'Valuation models'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Forecasts', [['lab', 'By horizon']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
+  <nav class="jump" aria-label="Sections">${navGroups([['Overview', [['c', 'Chart'], ['a', 'About']]], ['Verdict', [['v', 'Verdict'], ['call', 'The call'], ['b', 'Score'], ['w', 'Why'], ['sc', 'Business vs investment'], ['rep', 'Research report']]], ['Trading', [['t', 'Trade plan'], ['o', 'Options']]], ['Company', [['k', 'Key stats and ratios'], ['vm', 'Valuation models'], ['m', 'How it earns'], ['e', 'Earnings'], ['f', 'Money flow']]], ['Forecasts', [['lab', 'By horizon']]], ['Technicals', [['ta', 'Technical reading']]], ['History', [['h', 'Track record'], ['hs', 'After set-ups'], ['hm', 'Seasons'], ['hv', 'vs its own past']]], ['Risk & peers', [['r', 'Risk'], ['p', 'vs peers']]], ['News', [['n', 'News']]]], 'j-')}</nav>
   ${quoteStrip(d, info, rows)}
    <section class="card" id="j-c" style="margin-top:0">
     <div class="row between"><div class="seg" id="rng">${[['i1d', '1D'], ['i5d', '5D'], ['i1m', '1M'], [63, '3M'], [126, '6M'], [252, '1Y'], [520, '2Y'], ['y5', '5Y'], ['max', 'Max']].map(([n, l]) => `<button data-n="${n}" aria-pressed="${chartRange == n}">${l}</button>`).join('')}</div>
@@ -1233,6 +1290,7 @@ ROUTES.s = async t => {
    </section>
    ${d.fdet?.length ? `<section class="card"><h2>Financial health check <span class="tag">Piotroski ${d.fs}/9</span></h2><ul class="reasons">${d.fdet.map(x => `<li><span class="ic ${x.pass ? 'up' : 'dn'}">${x.pass ? '✓' : '✗'}</span><span><b>${esc(x.test)}</b><div class="xs mut">${esc(x.why)}</div></span></li>`).join('')}</ul></section>` : ''}
   </div></div>
+   ${scoresHTML(d)}
    ${reportHTML(d)}
    ${labHTML(d)}
    ${valHTML(d)}
@@ -1588,7 +1646,7 @@ ROUTES.compare = async arg => {
   Charts.compare($('#cchart'), ds.filter(Boolean).map((d, i) => ({name: d.t, color: colors[i], bold: i === 0, pts: d.ohlc.slice(-n).map(x => [x[0], x[4]])})));
   $('#clegend').innerHTML = ds.filter(Boolean).map((d, i) => `<span style="color:${colors[i]};font-weight:700">━ ${esc(d.n)}</span>`).join('') + '<span class="mut">1-year return, rebased to 0%</span>';
   const rowsDef = [
-    ['Type of stock', d => typeHTML(BY[d.t])], ['Verdict', d => pill(d.rt)], ['Overall score', d => `<b>${d.sc}</b>`], ['Risk level', d => { const [k, c] = riskOf(d.vol); return `<span class="${c}">${k}</span>`; }],
+    ['Type of stock', d => typeHTML(BY[d.t])], ['Business Quality', d => { const s = twoScores(BY[d.t])?.bq; return s ? `<b>${s.v}</b> <span class="xs mut">${scoreWord(s.v)}</span>` : '–'; }], ['Investment Attractiveness', d => { const s = twoScores(BY[d.t])?.ia; return s ? `<b>${s.v}</b> <span class="xs mut">${scoreWord(s.v)}</span>` : '–'; }], ['Verdict', d => pill(d.rt)], ['Overall score', d => `<b>${d.sc}</b>`], ['Risk level', d => { const [k, c] = riskOf(d.vol); return `<span class="${c}">${k}</span>`; }],
     ['Value score', d => d.fv ?? '–', 'fv'], ['Quality score', d => d.fq ?? '–', 'fq'], ['Growth score', d => d.fg ?? '–', 'fg'], ['Price-model score', d => d.ml ?? '–', 'ml'], ['Analyst score', d => d.an ?? '–', 'an'],
     ['Price', d => px(d.px, d.ccy)], ['1 month', d => `<span class="${cls(d.m1)}">${pc(d.m1)}</span>`, 'm1'], ['1 year', d => `<span class="${cls(d.y1)}">${pc(d.y1)}</span>`, 'y1'], ['Year to date', d => `<span class="${cls(d.ytd)}">${pc(d.ytd)}</span>`, 'ytd'],
     ['Market cap', d => big(d.mc, d.ccy)], ['P/E', d => num(d.pe, 1)], ['Forward P/E', d => num(d.fpe, 1)], ['Dividend yield', d => d.dy != null ? num(d.dy, 2) + '%' : '–', 'dy'],
@@ -1974,8 +2032,7 @@ function evidenceHTML() {
     .map(([k, v]) => `<li><span class="ic up">✓</span><span><b>${k}</b><div class="sm">${v}</div></span></li>`).join('')}</ul>
    <p class="xs mut">Candlestick patterns are shown on charts for learning only. Studies and our own test found little reliable edge, so they carry no weight.</p></section>`;
 }
-ROUTES.help = arg => {
-  const GL = [
+const GL = [
    ['Verdicts and scores', [['Verdict', 'Strong Buy to Strong Sell, based on the overall score versus other stocks in the same market. Top 10% = Strong Buy, next 15% = Buy, middle 50% = Hold, next 15% = Sell, bottom 10% = Strong Sell.'],
     ['Score (0-100)', '40% fundamentals + 20% price models + 15% analysts + 10% earnings momentum + 10% stability + 5% news. "How the verdicts work" below has the research behind each part.'],
     ['Confidence', 'How many of the price models agree with the verdict. High confidence means most models point the same way.'],
@@ -2110,6 +2167,7 @@ ROUTES.help = arg => {
     ['Accruals', 'Profit not backed by cash. High accruals have tended to come before weaker returns.'],
     ['Share issuance', 'Growth in the number of shares. Companies issuing many new shares have tended to lag.'],
     ['Buyback yield', 'Money spent buying back shares as a share of market value.']]]];
+ROUTES.help = arg => {
   const nTerms = GL.reduce((s, g) => s + g[1].length, 0);
   main.innerHTML = `<h1>Help</h1>
   <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-start', 'How to use the site']]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
@@ -2189,6 +2247,6 @@ function megaMenu() {
   window.addEventListener('hashchange', () => $$('.mm.open').forEach(m => m.classList.remove('open')));
 }
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {$, $$, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {$, $$, twoScores, scoreWord, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();
