@@ -315,6 +315,16 @@ def main():
     log("prices", close.shape)
     uni, deep = tier_universe(uni, px)
     close = px["close"] = px["close"].loc[:, [c for c in px["close"].columns if c in uni or c in macro_syms]]
+    # second price source: every latest close is checked against SGX (Singapore) or Tencent Finance (US, HK, China, Japan);
+    # gaps are filled and clear mismatches corrected, so the site doesn't rest on Yahoo alone
+    price_sum, price_notes = {}, {}
+    if not OFFLINE:
+        try:
+            import backup
+            price_sum, price_notes = backup.verify_prices(px, [t for t in uni if t not in macro_syms])
+            close = px["close"]
+        except Exception as e:
+            log("WARN price cross-check failed", e)
 
     # fundamentals
     if not OFFLINE:
@@ -480,6 +490,37 @@ def main():
                            "sgx_agree": sum(1 for v in checks.values() if v.get("vs_sgx", {}).get("ok")),
                            "sgx_total": sum(1 for v in checks.values() if "vs_sgx" in v)}
             log("sgx price check:", meta_checks)
+            meta_checks.update(price_sum)
+            for t, n in price_notes.items():
+                checks.setdefault(t, {"vs_google": {}, "filled": []})["price"] = n
+            # US company filings straight from the SEC: fill missing annual statements, and cross-check a rotating sample
+            us = [t for t in deep if "." not in t and t not in is_fund]
+            need = [t for t in us if not (funds.get(t) or {}).get("annual")][:250]
+            samp = [t for i, t in enumerate(sorted(set(us) - set(need))) if i % 20 == day % 20][:150]
+            sec_fill = sec_ok = sec_all = 0
+            for t in need + samp:
+                A = backup.sec_annual(t)
+                if not A:
+                    continue
+                rec = funds.setdefault(t, {}) or {}
+                if t in need:
+                    rec["annual"] = A
+                    rec.setdefault("info", {}).setdefault("_src", {})["annual"] = "SEC EDGAR"
+                    sec_fill += 1
+                    continue
+                y = (rec.get("annual") or [])[-1:]
+                s_ = [a for a in A if y and abs((datetime.fromisoformat(a["period"]) - datetime.fromisoformat(y[0]["period"])).days) <= 10]
+                if y and s_:
+                    c = {}
+                    for k, lab in (("revenue", "Revenue"), ("net", "Net income")):
+                        ok = backup.agree(y[0].get(k), s_[0].get(k), 0.02)
+                        if ok is not None:
+                            c[lab] = {"yahoo": y[0][k], "sec": s_[0][k], "ok": ok}
+                            sec_all += 1; sec_ok += ok
+                    if c:
+                        checks.setdefault(t, {"vs_google": {}, "filled": []})["vs_sec"] = c
+            meta_checks.update({"sec_filled": sec_fill, "sec_agree": sec_ok, "sec_total": sec_all})
+            log(f"sec: filled {sec_fill} statements; filings cross-check agreed on {sec_ok}/{sec_all}")
             # headlines for companies Yahoo has little news on
             fresh = 0
             for t, u in uni.items():
