@@ -94,7 +94,7 @@ window.Charts = (() => {
     };
     const pick = e => { const r = cv.getBoundingClientRect(); hover = Math.floor((e.clientX - r.left) / (box._cw || 1)); draw(); };
     cv.onpointermove = pick; cv.onpointerdown = pick; cv.onpointerleave = () => { hover = -1; draw(); };
-    const ro = new ResizeObserver(draw); ro.observe(box); draw();
+    if (!(box instanceof Element)) return {redraw() {}, setData() {}, destroy() {}}; const ro = new ResizeObserver(draw); ro.observe(box); draw();
     return {redraw: o => { Object.assign(opts, o); draw(); }};
   }
 
@@ -121,7 +121,7 @@ window.Charts = (() => {
       for (let k = 0; k < nl; k++) { const i = Math.round(k * (ref.length - 1) / (nl - 1)); o += `<text x="${Math.min(Math.max(X(i), 20), W - padR - 20)}" y="${H - 5}" font-size="11" fill="var(--mut)" text-anchor="middle">${(ref[i] || [''])[0].slice(2)}</text>`; }
       box.innerHTML = `<svg xmlns="${svgNS}" role="img" aria-label="${opts.label || 'Performance comparison'}">${o}</svg>`;
     };
-    const ro = new ResizeObserver(draw); ro.observe(box); draw();
+    if (!(box instanceof Element)) return {redraw() {}, setData() {}, destroy() {}}; const ro = new ResizeObserver(draw); ro.observe(box); draw();
   }
 
   /* Vertical grouped bars. groups: [{label, vals:[{v,color,name}]}] */
@@ -144,7 +144,7 @@ window.Charts = (() => {
       });
       box.innerHTML = `<svg role="img" aria-label="${opts.label || 'Bar chart'}">${o}</svg>`;
     };
-    const ro = new ResizeObserver(draw); ro.observe(box); draw();
+    if (!(box instanceof Element)) return {redraw() {}, setData() {}, destroy() {}}; const ro = new ResizeObserver(draw); ro.observe(box); draw();
   }
 
   function gauge(score, color) {
@@ -195,7 +195,7 @@ window.Charts = (() => {
       }).join('');
     };
     if (opts.click) box.onclick = e => { const k = e.target.closest('[data-k]'); if (k) opts.click(k.dataset.k); };
-    const ro = new ResizeObserver(draw); ro.observe(box); draw();
+    if (!(box instanceof Element)) return {redraw() {}, setData() {}, destroy() {}}; const ro = new ResizeObserver(draw); ro.observe(box); draw();
   }
   return {spark, candles, compare, bars, gauge, sma, col, donut, treemap};
 })();

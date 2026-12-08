@@ -220,7 +220,7 @@ function route() {
   if (v.startsWith('s-')) { arg = v.slice(2); v = 's'; }
   if (v.startsWith('i-')) { arg = v.slice(2); v = 'i'; }
   const fn = ROUTES[v] || ROUTES.home;
-  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'lab', 'bt'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me'].includes(v) && m === 'pf') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  $$('.tabs > a, .tabs > .mm > a, .btab a').forEach(a => { const m = a.getAttribute('href').slice(1); m === v || (v === 's' && m === 'markets') || (['mk', 'list', 'scan', 'bt'].includes(v) && m === 'explore') || (['journal', 'alerts', 'me', 'pf'].includes(v) && m === 'desk') || (v === 'lab' && m === 'help') || (v === 'calendar' && m === 'markets') ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   const TITLES = {home: 'Today', ideas: 'Best ideas', explore: 'Explore', markets: 'Markets', news: 'News', sim: 'Simulator', compare: 'Compare', me: 'Preferences', evidence: 'Evidence', help: 'Help', more: 'More', account: 'My account', admin: 'Admin inbox', terms: 'Terms of use', privacy: 'Privacy', mk: 'Market', list: 'List', sectors: 'Sectors', i: 'Index'};
   document.title = `${v === 's' ? (BY[arg]?.n || arg) : (TITLES[v] || 'Today')} · Invest Desk`;
   useSim('me'); window.scrollTo(0, 0); if (window.IDK) window.IDK.cur = null;
@@ -730,8 +730,8 @@ document.addEventListener('click', e => { const b = e.target.closest('.showmore'
 document.addEventListener('click', e => {
   if (e.defaultPrevented || e.button) return;
   if (e.target.closest('a,button,input,select,textarea,label,summary,[data-ticket],.chips,.seg,.fold>h2,svg.chart,canvas')) return;
-  const box = e.target.closest('.idea,.hcard,.li,.tile,tr,.mv,.call,.pick'); if (!box || !main.contains(box) || box.matches('tr[data-g]') || box.querySelector('a[target="_blank"]')) return;
-  const L = [...new Set([...box.querySelectorAll('a[href^="#s-"],a[href^="#i-"]')].map(x => x.getAttribute('href')))];
+  const box = e.target.closest('.idea,.hcard,.li,.tile,tr,.mv,.call,.pick,.jcard'); if (!box || !main.contains(box) || box.matches('tr[data-g]') || box.querySelector('a[target="_blank"]')) return;
+  const L = [...new Set([...box.querySelectorAll('a[href^="#s-"],a[href^="#i-"],a[href^="#s="],a[href^="#i="]')].map(x => x.getAttribute('href')))];
   if (L.length === 1) location.hash = L[0].slice(1);
 });
 const foldTog = h => { const s = h.parentElement; if (s?.classList.contains('fold')) s.classList.toggle('shut'); };
@@ -1004,6 +1004,20 @@ function reportHTML(d) {
    <div class="grid g2e"><div><h3>Contradictory evidence</h3>${li(contra)}</div><div><h3>Missing information</h3>${li(miss.map(m => m[0].toUpperCase() + m.slice(1)))}</div></div>
    <h3>Conclusion</h3><p class="sm">${contra.length >= 2 ? 'The signals conflict; this needs your own judgement more than most.' : bull ? 'Most signals point the same way and favour it, with the risks above.' : bear ? 'Most signals point the same way and weigh against it.' : 'No strong case either way on this evidence.'} This summary is decision support, not advice; check the sections below before acting.</p></section>`;
 }
+
+// ---- what type of stock is it? the site's style tags, plus a few derived labels, each with a one-line reason
+function typeOf(r) {
+  r = r || {};
+  const T = [...(r.tags || [])].filter(t => t !== 'Piotroski 7+' && t !== 'Magic formula');
+  if ((r.fs ?? 0) >= 7 && !T.includes('Quality')) T.push('Quality');
+  if ((r.y1 ?? 0) <= -20 && (r.fq ?? 0) >= 50 && !T.includes('Momentum')) T.push('Contrarian');
+  if ((r.vol ?? 0) >= 55) T.push('Speculative');
+  if ((r.vol ?? 99) <= 18 && (r.beta ?? 9) <= .8 && !T.includes('Low volatility')) T.push('Defensive');
+  return [...new Set(T)];
+}
+const TYPED = {...{'Value': 'Cheap versus sector peers on earnings, cash flow and book value.', 'Momentum': 'Strong 12-month trend and above its 200-day average.', 'Quality': 'High profitability, strong margins, low debt.', 'Growth': 'Sales and earnings growing faster than peers.', 'Blue chip': 'Among the largest, steadiest companies.', 'Dividend': 'High dividend yield with acceptable quality.', 'Low volatility': 'Among the calmest 20% of stocks.', 'Oversold': 'RSI under 32 while the engine still rates it well.'},
+  'Contrarian': 'A decent business that has fallen hard over the past year.', 'Speculative': 'Very volatile: big swings either way.', 'Defensive': 'Calm and moves less than the market.'};
+const typeHTML = r => { const T = typeOf(r); return T.length ? T.map(t => `<span class="tag" title="${esc(TYPED[t] || '')}">${esc(t)}</span>`).join(' ') : '<span class="xs mut">No clear style</span>'; };
 
 function navGroups(G, pre = '') {
   return G.map(([g, L]) => `<div class="sg"><button type="button" class="sgh" aria-expanded="true">${esc(g)}</button><div class="sgl">${L.map(([k, l]) => `<a role="button" tabindex="0" data-j="${pre}${k}">${esc(l)}</a>`).join('')}</div></div>`).join('');
@@ -1572,7 +1586,7 @@ ROUTES.compare = async arg => {
   Charts.compare($('#cchart'), ds.filter(Boolean).map((d, i) => ({name: d.t, color: colors[i], bold: i === 0, pts: d.ohlc.slice(-n).map(x => [x[0], x[4]])})));
   $('#clegend').innerHTML = ds.filter(Boolean).map((d, i) => `<span style="color:${colors[i]};font-weight:700">━ ${esc(d.n)}</span>`).join('') + '<span class="mut">1-year return, rebased to 0%</span>';
   const rowsDef = [
-    ['Verdict', d => pill(d.rt)], ['Overall score', d => `<b>${d.sc}</b>`], ['Risk level', d => { const [k, c] = riskOf(d.vol); return `<span class="${c}">${k}</span>`; }],
+    ['Type of stock', d => typeHTML(BY[d.t])], ['Verdict', d => pill(d.rt)], ['Overall score', d => `<b>${d.sc}</b>`], ['Risk level', d => { const [k, c] = riskOf(d.vol); return `<span class="${c}">${k}</span>`; }],
     ['Value score', d => d.fv ?? '–', 'fv'], ['Quality score', d => d.fq ?? '–', 'fq'], ['Growth score', d => d.fg ?? '–', 'fg'], ['Price-model score', d => d.ml ?? '–', 'ml'], ['Analyst score', d => d.an ?? '–', 'an'],
     ['Price', d => px(d.px, d.ccy)], ['1 month', d => `<span class="${cls(d.m1)}">${pc(d.m1)}</span>`, 'm1'], ['1 year', d => `<span class="${cls(d.y1)}">${pc(d.y1)}</span>`, 'y1'], ['Year to date', d => `<span class="${cls(d.ytd)}">${pc(d.ytd)}</span>`, 'ytd'],
     ['Market cap', d => big(d.mc, d.ccy)], ['P/E', d => num(d.pe, 1)], ['Forward P/E', d => num(d.fpe, 1)], ['Dividend yield', d => d.dy != null ? num(d.dy, 2) + '%' : '–', 'dy'],
@@ -1589,7 +1603,9 @@ ROUTES.compare = async arg => {
     const best = key ? Math.max(...V.map(d => d[key] ?? -1e9)) : null;
     return `<tr><td>${k}</td>${V.map(d => `<td class="n" style="${key && d[key] === best && V.length > 1 ? 'background:var(--brs);font-weight:700' : ''}">${f(d)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   const win = [...V].sort((a, b) => b.sc - a.sc)[0];
-  $('#cverdict').innerHTML = V.length < 2 ? '<p class="mut">Add another stock to get a head-to-head verdict.</p>' : `<h2>Verdict: ${esc(win.n)} ${pill(win.rt)}</h2>
+  const types = V.map(d => [d, typeOf(BY[d.t])]), allT = [...new Set(types.flatMap(x => x[1]))];
+  const typeNote = `<div class="card" style="margin-bottom:10px"><h3>What type each one is</h3><ul style="margin:6px 0 0;padding-left:18px" class="sm">${types.map(([d, T]) => `<li><b>${esc(d.n)}</b>: ${T.length ? T.map(t => `${esc(t)} <span class="xs mut">(${esc(TYPED[t] || '')})</span>`).join(', ') : 'no clear style'}</li>`).join('')}</ul>${types.length > 1 && types.every(([, T]) => T.length) && !allT.some(t => types.every(([, T]) => T.includes(t))) ? '<p class="xs mut">These are different kinds of stock, so the comparison is partly about which style you want, not only which scores higher.</p>' : ''}</div>`;
+  $('#cverdict').innerHTML = V.length < 2 ? '<p class="mut">Add another stock to get a head-to-head verdict.</p>' : typeNote + `<h2>Verdict: ${esc(win.n)} ${pill(win.rt)}</h2>
    ${V.filter(d => d !== win).map(d => { const w = whyNot(BY[win.t], BY[d.t]); return `<p><b>${esc(win.n)} over ${esc(d.n)}</b> (score ${win.sc} vs ${d.sc}): ${esc(w.join('; ') || 'slightly better across the board')}. ${(win.vol || 0) > (d.vol || 0) + 8 ? `But note ${esc(win.n)} is riskier (volatility ${win.vol}% vs ${d.vol}%).` : ''}</p>`; }).join('')}
    <div class="row"><button class="buy" data-ticket="${esc(win.t)}" data-side="BUY">Buy ${esc(win.n)}</button></div>`;
 };
@@ -2006,7 +2022,90 @@ ROUTES.help = arg => {
     ['Bull / bear market', 'A rising market / a fall of 20% or more from the peak.'], ['Market regime', 'The overall mood the engine detects (e.g. risk-on, defensive, balanced), used to set the Today stance.'],
     ['VIX', 'The "fear index": expected US stock swings over the next month. Above 25 is nervous.'], ['10-year yield', 'The interest rate on 10-year US government bonds. Rising yields usually pressure stock valuations.'],
     ['Sector / industry', 'Sectors are broad groups (e.g. Technology); industries are narrower (e.g. Semiconductors).'], ['Blue chip', 'A large, established, financially strong company.'],
-    ['Value / growth / quality', 'Classic investing styles: cheap stocks, fast growers, and strong, profitable businesses.'], ['Magic formula', 'Joel Greenblatt\'s screen: good businesses (high return on capital) at cheap prices (high earnings yield).']]]];
+    ['Value / growth / quality', 'Classic investing styles: cheap stocks, fast growers, and strong, profitable businesses.'], ['Magic formula', 'Joel Greenblatt\'s screen: good businesses (high return on capital) at cheap prices (high earnings yield).']]],
+   ['Charts and indicators', [['SMA (simple moving average)', 'The average closing price of the last N days, e.g. SMA 50. Smooths out daily noise to show the trend.'],
+    ['EMA (exponential moving average)', 'Like an SMA but recent days count more, so it turns sooner when the trend changes.'],
+    ['Golden cross / death cross', 'The 50-day average crossing above (golden) or below (death) the 200-day average. A slow trend signal.'],
+    ['MACD', 'The gap between a 12-day and a 26-day EMA, compared with its own 9-day average (the signal line). Above the signal line = momentum improving.'],
+    ['Overbought / oversold', 'RSI over 70 (overbought) or under 30 (oversold): the price has moved unusually far, unusually fast. Not a sell or buy signal on its own.'],
+    ['Stochastic', 'Where today\'s close sits within the last 14 days\' high-low range, 0 to 100. Over 80 = near the top of the range.'],
+    ['ADX', 'Average Directional Index: how strong a trend is, whatever its direction. Under 20 = no real trend; over 40 = very strong.'],
+    ['CCI', 'Commodity Channel Index: how far the price is from its 20-day average, scaled. Beyond ±100 is unusually strong or weak.'],
+    ['Rate of change (ROC)', 'Percentage change in price over a set number of days.'],
+    ['On-balance volume (OBV)', 'A running total that adds volume on up days and subtracts it on down days. Rising OBV = volume backs the rise.'],
+    ['ATR (average true range)', 'The typical daily price range over 14 days, including gaps. Used to set stop distances.'],
+    ['Bollinger Bands', 'A band 2 standard deviations either side of the 20-day average. A very narrow band (squeeze) often comes before a big move.'],
+    ['VWAP', 'Volume-weighted average price: the average price paid, giving more weight to busy days. Here over 20 days.'],
+    ['Ichimoku cloud', 'A Japanese trend system of several averages; the shaded "cloud" between two of them. Price above the cloud suggests an uptrend.'],
+    ['Fibonacci retracement', 'Levels at 23.6%, 38.2%, 50% and 61.8% of a past rise or fall, where traders often expect a pullback to pause.'],
+    ['Volume profile', 'How much was traded at each price over a period. The most traded price often acts as support or resistance.'],
+    ['Breakout / breakdown', 'Price moving above a past high (breakout) or below a past low (breakdown).']]],
+   ['Valuation models', [['Intrinsic value', 'An estimate of what a share is worth from the company\'s own cash flows or dividends, independent of today\'s price. Always a range, never exact.'],
+    ['DCF (discounted cash flow)', 'Projects the company\'s future free cash flow and converts it into today\'s money at a discount rate. Very sensitive to its assumptions.'],
+    ['WACC', 'Weighted average cost of capital: the return investors demand, blending the cost of shares and of debt. The DCF\'s discount rate.'],
+    ['Cost of equity', 'The return shareholders demand: risk-free rate + beta × equity risk premium.'],
+    ['Risk-free rate', 'The return on government bonds, taken as risk-free. The site uses the US 10-year Treasury yield.'],
+    ['Equity risk premium', 'The extra yearly return investors expect from stocks over government bonds. The site assumes 5%.'],
+    ['Terminal growth / terminal value', 'The growth rate assumed forever after year 10, and the value of all cash flows from then on. Often most of a DCF\'s value.'],
+    ['Dividend discount model', 'Values a share as all its future dividends in today\'s money. Only shown for companies that pay out a large share of profit.'],
+    ['Peer multiples', 'Valuing a company at the median P/E, P/B or EV/EBITDA of similar companies in the same market.'],
+    ['Margin of safety', 'How far a stock\'s estimated value sits above its price. A bigger margin leaves room for the estimate to be wrong.'],
+    ['Free cash flow yield', 'Free cash flow divided by market value. Like an earnings yield, but based on cash.'],
+    ['Sensitivity table', 'Shows how the DCF value changes as the discount rate and long-run growth change.'],
+    ['Bear / base / bull case', 'A pessimistic, middle and optimistic set of assumptions, giving a range of values.'],
+    ['Net reinvestment', 'Money a company puts back into the business (capital spending and working capital, net of depreciation) as a share of revenue.']]],
+   ['Risk measures', [['VaR (value at risk)', 'The daily loss that was not exceeded on 95% of days in the past year.'],
+    ['CVaR (conditional VaR)', 'The average loss on the worst 5% of days. Shows how bad the bad days were.'],
+    ['Sharpe ratio', 'Return per unit of total volatility. Higher is better; above 1 is good over long periods.'],
+    ['Sortino ratio', 'Like Sharpe, but only counts downside swings as risk.'],
+    ['GARCH', 'A statistical model that forecasts how big price swings will be soon, based on how volatile the stock has been recently. Forecasts size, not direction.'],
+    ['Correlation', 'How closely two prices move together, from −1 (opposite) to +1 (in step). High correlation means less diversification.'],
+    ['Concentration (HHI)', 'A measure of how concentrated a portfolio is. "Effective number of stocks" turns it into how many equal holdings it behaves like.'],
+    ['Gap risk', 'The chance the price opens far from the last close, jumping past a stop-loss.'],
+    ['Earnings-day move', 'How much the stock usually moves on the days its results come out.'],
+    ['Market regime', 'The current state of the market: trend (up, down or sideways) and how volatile it is.']]],
+   ['Forecasts and testing', [['Forecast horizon', 'How far ahead a forecast looks: 1 day, 5 days, 1 month, 3 months, 90 days or 9 months.'],
+    ['Chance to beat the median', 'Of stocks with similar forecasts in testing, the share that did better than the median stock over the horizon.'],
+    ['80% range', 'Where 80% of stocks with similar forecasts ended up, relative to the median stock.'],
+    ['Rank IC', 'Correlation between the forecast order of stocks and the order of their real returns. 0 = no skill; 0.03 to 0.05 is typical of real signals.'],
+    ['t-stat', 'How unlikely a result is to be luck. Above 2 is the usual bar.'],
+    ['Direction right (hit rate)', 'How often a forecast got the direction right.'],
+    ['AUC', 'How well a model separates winners from losers: 0.5 = coin flip, 1 = perfect.'],
+    ['Brier score', 'Accuracy of probability forecasts; lower is better. A model must beat always guessing the average.'],
+    ['Calibration', 'Whether a "60% chance" really happens about 60% of the time.'],
+    ['MAE / RMSE', 'Average size of forecast errors (RMSE punishes big misses more).'],
+    ['Walk-forward test', 'Training a model only on the past, testing it on the next period, then rolling forward. Mimics real use.'],
+    ['In-sample / out-of-sample', 'Data a model or rule was built on (in) versus data it never saw (out). Only out-of-sample results count.'],
+    ['Overfitting', 'Tuning a model or rule so closely to past data that it fails on new data.'],
+    ['Survivorship bias', 'Testing only on companies that still exist today, which flatters results because the failures are missing.'],
+    ['Look-ahead bias', 'Accidentally using information that was not yet known at the time, such as a report before it was published.'],
+    ['Model drift', 'A model that worked in testing getting worse in live use. The site flags it when recent live checks turn negative.'],
+    ['Ensemble', 'Several models combined, weighted by how well each tested. Usually steadier than any single model.'],
+    ['LightGBM', 'A fast, widely used machine-learning method that builds many small decision trees.']]],
+   ['Economy', [['CPI (inflation)', 'Consumer price index: how much a basket of everyday prices rose versus a year ago.'],
+    ['Core inflation', 'Inflation excluding food and energy, which swing a lot. Central banks watch it closely.'],
+    ['PPI', 'Producer prices: what businesses receive for their goods. Often leads consumer inflation.'],
+    ['Non-farm payrolls', 'Jobs added in the US each month, excluding farms. A key health check of the economy.'],
+    ['Unemployment rate', 'Share of people looking for work who have no job.'],
+    ['GDP growth', 'How fast the economy grew. US figures are quarter on quarter, annualised; Singapore\'s are versus the same quarter a year ago.'],
+    ['Fed funds rate', 'The Federal Reserve\'s policy interest rate, which steers borrowing costs.'],
+    ['Yield curve', 'Bond yields by maturity, from 1 month to 30 years. Normally longer bonds pay more.'],
+    ['Inverted yield curve', 'When short-term rates are above long-term ones. It has come before most US recessions, with long and variable lags.'],
+    ['Consumer sentiment', 'A survey of how confident households feel about their finances and the economy.'],
+    ['Basis point (bp)', 'One hundredth of a percentage point: 25 bp = 0.25%.']]],
+   ['Backtesting and portfolio tracking', [['Backtest', 'Testing a trading rule on past prices to see how it would have done.'],
+    ['CAGR', 'Compound annual growth rate: the steady yearly return that gives the same end result.'],
+    ['Win rate', 'Share of trades that made money.'],
+    ['Profit factor', 'Total gains from winning trades divided by total losses from losing trades. Above 1 = profitable overall.'],
+    ['Time invested', 'Share of the period a strategy held the stock rather than cash.'],
+    ['Next-bar execution', 'Trading at the price after a signal, not the price that created it, so the test does not peek ahead.'],
+    ['Benchmark', 'What results are compared with, e.g. buy and hold, the STI or the S&P 500.'],
+    ['FIFO', 'First in, first out: when you sell, the shares bought earliest count as sold first. Used to work out realised profit.'],
+    ['Investment thesis', 'Your reason for owning a stock, and what would prove it right or wrong.'],
+    ['Gross profitability', 'Gross profit divided by total assets (Novy-Marx). One of the more reliable quality signals in research.'],
+    ['Accruals', 'Profit not backed by cash. High accruals have tended to come before weaker returns.'],
+    ['Share issuance', 'Growth in the number of shares. Companies issuing many new shares have tended to lag.'],
+    ['Buyback yield', 'Money spent buying back shares as a share of market value.']]]];
   const nTerms = GL.reduce((s, g) => s + g[1].length, 0);
   main.innerHTML = `<h1>Help</h1>
   <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-start', 'How to use the site']]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
@@ -2033,9 +2132,9 @@ ROUTES.help = arg => {
 ROUTES.more = () => {
   const signed = window.ACCT?.stage === 'in';
   const G = [['My desk', [['#pf', 'My real portfolio', 'Holdings, profit and loss, risk'], ['#journal', 'Research journal', 'Your theses and reviews'], ['#alerts', 'Alerts', 'Price and verdict alerts'], ['#me', 'My preferences', 'Investor type and the things you want to avoid']]],
-    ['Research tools', [['#scan', 'Opportunity scanner', 'Value, growth, dividend, momentum, quality, contrarian and your own rules'], ['#compare', 'Compare stocks', 'Up to 10 side by side'], ['#bt', 'Strategy backtester', 'Test trading rules on any stock'], ['#lab', 'ML laboratory', 'Every forecast model and how it tested']]],
+    ['Research tools', [['#scan', 'Opportunity scanner', 'Value, growth, dividend, momentum, quality, contrarian and your own rules'], ['#compare', 'Compare stocks', 'Up to 10 side by side'], ['#bt', 'Strategy backtester', 'Test trading rules on any stock']]],
     ['Markets', [['#markets', 'Markets and screener', 'All stocks, indices, rates, FX, commodities, crypto'], ['#markets=econ', 'Economy', 'Inflation, jobs, rates, yield curve, US and Singapore'], ['#calendar', 'Calendar', 'Earnings and economic releases'], ['#sectors', 'Sectors and industries', 'Which industries are leading in each market']]],
-    ['Account and help', [['#account', signed ? 'My account' : 'Sign in (optional)', signed ? 'Favourites, portfolios, password, two-step sign-in' : 'Save your favourites and portfolios to an account'], ...(signed ? [['#signout', 'Sign out', 'Sign out of your account on this device']] : []), ...(window.ACCT?.owner ? [['#admin', 'Admin inbox', 'Approve new accounts, answer messages, manage people']] : []), ['#help', 'Help, glossary and messages', 'Every term explained, how verdicts work, message the admin']]]];
+    ['Account and help', [['#account', signed ? 'My account' : 'Sign in (optional)', signed ? 'Favourites, portfolios, password, two-step sign-in' : 'Save your favourites and portfolios to an account'], ...(signed ? [['#signout', 'Sign out', 'Sign out of your account on this device']] : []), ...(window.ACCT?.owner ? [['#admin', 'Admin inbox', 'Approve new accounts, answer messages, manage people']] : []), ['#help', 'Help, glossary and messages', 'Every term explained, how verdicts work, message the admin'], ['#lab', 'Forecast model tests', 'How every forecast model scored on history it never saw']]]];
   main.innerHTML = `<h1>More</h1>${G.map(([g, L]) => `<section class="card" style="margin-bottom:10px"><h2>${g}</h2>${L.map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>`).join('')}${watchCard()}`;
 };
 (async () => { try { const v = document.documentElement.dataset.v; if (!v) return;
@@ -2052,7 +2151,7 @@ function megaMenu() {
       ['Your stuff', [['#pf', 'My real portfolio'], ['#sim', 'Practice portfolio'], ['#journal', 'Research journal'], ['#alerts', 'Alerts']]]],
     '#explore': [['Browse', [['#explore', 'Explore home'], ['#list=cls:Stock', 'All stocks'], ['#explore@h-etf', 'ETFs'], ['#explore@h-reit', 'REITs'], ['#explore@h-short', 'Avoid / short ideas']]],
       ['By market', mk.map(([k, n]) => ['#mk=' + k, n])],
-      ['Research tools', [['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#markets=sectors', 'Sector map'], ['#bt', 'Strategy backtester'], ['#lab', 'ML laboratory: forecast models']]]],
+      ['Research tools', [['#scan', 'Opportunity scanner'], ['#compare', 'Compare up to 10 stocks'], ['#markets=sectors', 'Sector map'], ['#bt', 'Strategy backtester']]]],
     '#markets': [['Markets', [['#markets=stocks', 'All stocks and screener'], ['#markets=macro', 'Indices, rates, FX, commodities'], ['#markets=sectors', 'Sectors and industries'], ['#markets=econ', 'Economy: US and Singapore'], ['#calendar', 'Earnings and economic calendar']]],
       ['Market pages', mk.map(([k, n]) => ['#mk=' + k, n])],
       ['Key indices', [['#i-^GSPC', 'S&P 500'], ['#i-^IXIC', 'Nasdaq'], ['#i-^STI', 'Straits Times Index'], ['#i-^N225', 'Nikkei 225'], ['#i-^HSI', 'Hang Seng'], ['#i-000001.SS', 'Shanghai Composite']]]],
@@ -2060,14 +2159,15 @@ function megaMenu() {
       ['By topic', ['Fed & rates', 'Earnings', 'Tech & AI', 'Energy & commodities', 'Crypto', 'Singapore', 'Deals'].map(t => ['#news=' + t + '@n-feed', t])]],
     '#sim': [['Practice with paper money', [['#sim', 'Practice portfolio (US$1M)'], ['#sim=auto', 'My autopilot'], ['#sim=auto@a-rules', 'Autopilot rules']]],
       ['Test ideas first', [['#bt', 'Strategy backtester'], ['#home=ideas', 'Ideas to practise with']]]],
-    '#pf': [['My money', [['#pf', 'My real portfolio'], ['#pf@pfrisk', 'Portfolio risk analysis']]],
+    '#desk': [['My money', [['#desk', 'My desk overview'], ['#pf', 'My real portfolio'], ['#pf@pfrisk', 'Portfolio risk analysis']]],
       ['My research', [['#journal', 'Research journal'], ['#alerts', 'Price and verdict alerts'], ['#scan', 'My saved scans']]],
       ['My settings', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#account', 'Account and security']]]],
     '#help': [['Start here', [['#help@j-start', 'How to use the site'], ['#help@j-chat', 'Message the admin']]],
       ['Glossary', [['#help@j-g0', 'Verdicts and scores'], ['#help@j-g1', 'Valuation'], ['#help@j-g2', 'Profitability and growth'], ['#help@j-g3', 'Financial health'], ['#help@j-g4', 'Price, trend and trading'], ['#help@j-g5', 'Risk']]],
       ['More terms', [['#help@j-g6', 'Dividends and income'], ['#help@j-g7', 'Funds and ETFs'], ['#help@j-g8', 'Options'], ['#help@j-g9', 'Simulator and autopilot'], ['#help@j-g10', 'Markets and the economy']]],
-      ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help=j-ab', 'Engine upgrade tests'], ['#help@j-me', 'Methods and research']]]]};
-  const CTA = {'#home': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'], '#pf': ['Track what you really own, with its risks', '#pf', 'Open my portfolio'],
+      ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help=j-ab', 'Engine upgrade tests'], ['#lab', 'Forecast model tests'], ['#help@j-me', 'Methods and research']]],
+      ['New terms', [['#help@j-g11', 'Charts and indicators'], ['#help@j-g12', 'Valuation models'], ['#help@j-g13', 'Risk measures'], ['#help@j-g14', 'Forecasts and testing'], ['#help@j-g15', 'Economy'], ['#help@j-g16', 'Backtesting and portfolio']]]]};
+  const CTA = {'#home': ['Practise any idea with US$1M of paper money', '#sim', 'Open simulator'], '#sim': ['Your autopilot trades by your rules', '#sim=auto@a-rules', 'Set my rules'], '#desk': ['Everything you track, on one page', '#desk', 'Open my desk'],
     '#help': ['Stuck? Ask the admin directly', '#help@j-chat', 'Send a message'], '#explore': ['Filter out what you never want to see', '#me@avoid', 'Edit avoid list'], '#markets': ['Tap any sector row to see its stocks', '#markets=sectors', 'Open sector map'],
     '#news': ['Every story says what it means for the stocks it names', '#news', 'Read top stories']};
   [...nav.querySelectorAll(':scope > a')].forEach(x => {

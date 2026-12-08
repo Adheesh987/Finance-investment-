@@ -229,14 +229,14 @@
   G.loadLab = loadLab; G.labGrade = grade;
   const P = v => v == null ? '–' : (v * 100).toFixed(1) + '%', N = (v, d = 3) => v == null ? '–' : (+v).toFixed(d);
   ROUTES.lab = async arg => {
-    main.innerHTML = '<h1>ML laboratory</h1><p class="mut">Loading model results…</p>';
+    main.innerHTML = '<h1>Forecast model tests</h1><p class="mut">Loading model results…</p>';
     const L = await loadLab();
-    if (!L || !L.horizons) { main.innerHTML = '<h1>ML laboratory</h1><section class="card"><p class="mut">The first multi-horizon test runs with the next weekly retrain. Until then, see the 3-month engine\'s results under <a href="#help=j-bt">Help → Back-tested evidence</a>.</p></section>'; return; }
+    if (!L || !L.horizons) { main.innerHTML = '<h1>Forecast model tests</h1><section class="card"><p class="mut">The first multi-horizon test runs with the next weekly retrain. Until then, see the 3-month engine\'s results under <a href="#help=j-bt">Help → Back-tested evidence</a>.</p></section>'; return; }
     const H = Object.keys(L.horizons).sort((a, b) => a - b), sel = arg && L.horizons[arg] ? arg : '60';
     const labels = D.model?.labels || {};
     const m = L.horizons[sel], cal = m.cal || [], imp = (L.importance || {})[sel] || {};
-    main.innerHTML = `<h1>ML laboratory</h1>
-     <p class="sm mut">One classifier and one return model per forecast horizon, each trained only on data before its test period and scored on ${esc(L.universe)}. Version <b>${esc(L.version)}</b>, last trained ${esc(L.date)}, training data ${esc(L.train_from)} to ${esc(L.train_to)} (${(L.rows || 0).toLocaleString()} stock-weeks), ${L.features.length} inputs. Results are out-of-sample tests, not live trading, and past accuracy does not guarantee future accuracy.</p>
+    main.innerHTML = `<p class="xs"><a href="#help@j-bt">← Help: how verdicts work</a></p><h1>Forecast model tests</h1>
+     <p class="sm mut">The evidence behind the forecasts on each stock page. You don't need this page to use the site; it is here so anyone can check how well each model really did. One classifier and one return model per forecast horizon, each trained only on data before its test period and scored on ${esc(L.universe)}. Version <b>${esc(L.version)}</b>, last trained ${esc(L.date)}, training data ${esc(L.train_from)} to ${esc(L.train_to)} (${(L.rows || 0).toLocaleString()} stock-weeks), ${L.features.length} inputs. Results are out-of-sample tests, not live trading, and past accuracy does not guarantee future accuracy.</p>
      <section class="card"><h2>Every horizon, tested</h2><div class="scroll"><table class="sm"><thead><tr><th>Horizon</th><th>Verdict</th><th class="n">Rank IC (t)</th><th class="n">Direction right</th><th class="n">AUC</th><th class="n">Brier (base)</th><th class="n">MAE (predict 0)</th><th class="n hs">RMSE (predict 0)</th><th class="n">Top−bottom 20%</th><th class="n hs">Momentum IC</th><th class="n">Live IC (n)</th></tr></thead><tbody>
       ${H.map(h => { const x = L.horizons[h], g = grade(x), lv = (L.live || {})[h]; return `<tr${h === sel ? ' style="font-weight:700"' : ''}><td><a href="#lab=${h}">${esc(HN[h] || h + ' days')}</a></td><td class="${g[1]}">${g[0]}</td><td class="n">${N(x.ic)} (${N(x.ic_t, 1)})</td><td class="n">${P(x.hit)}</td><td class="n">${N(x.auc)}</td><td class="n">${N(x.brier, 4)} (${N(x.brier_base, 4)})</td><td class="n">${P(x.mae)} (${P(x.mae_zero)})</td><td class="n hs">${P(x.rmse)} (${P(x.rmse_zero)})</td><td class="n ${cls(x.spread)}">${P(x.spread)}</td><td class="n hs">${N(x.mom_ic)}</td><td class="n">${lv ? `${N(lv.ic)} (${lv.n_forecasts})${lv.drift ? ' <span class="dn">drift</span>' : ''}` : '<span class="xs mut">collecting</span>'}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="xs mut">Rank IC: correlation between the forecast order and the real order of returns (0 = none; 0.03-0.05 is typical of real-world signals). t over 2 = unlikely to be luck. Brier score: lower is better; the number in brackets is always guessing the average, so a model must beat it. MAE/RMSE in brackets: forecasting zero excess return for everyone. Momentum IC: a simple 12-month-return baseline. Live IC: forecasts saved by the site and checked once the horizon has passed; "drift" flags a model whose last 8 live checks averaged below zero.</p></section>
@@ -317,7 +317,7 @@
       <div class="grid g2e"><input id="jok" placeholder="I'm right if… (e.g. margins recover above 20%)"><input id="jno" placeholder="I'm wrong if… (e.g. price closes below 50)"></div>
       <button class="pri" id="jadd" style="margin-top:6px">Save entry</button></section>
      ${J.length ? J.slice().reverse().map(x => { const r = G.BY[x.t] || {}, ch = r.px && x.px ? (r.px / x.px - 1) * 100 : null, due = x.review && x.review <= today && x.status === 'Open';
-      return `<section class="card" style="margin-top:10px"><div class="row between"><span><a href="#s=${encodeURIComponent(x.t)}"><b>${esc(x.t)}</b></a> <span class="xs mut">${esc(r.n || '')} · written ${esc(x.date)} at ${px(x.px, r.ccy)}</span></span>
+      return `<section class="card jcard" style="margin-top:10px"><div class="row between"><span><a href="#s=${encodeURIComponent(x.t)}"><b>${esc(x.t)}</b></a> <span class="xs mut">${esc(r.n || '')} · written ${esc(x.date)} at ${px(x.px, r.ccy)}</span></span>
         <span>${ch != null ? `<b class="${cls(ch)}">${pc(ch)}</b> since` : ''} ${due ? '<span class="tag" style="background:var(--dn);color:#fff">review due</span>' : x.review ? `<span class="xs mut">review ${esc(x.review)}</span>` : ''}</span></div>
         <p class="sm">${esc(x.thesis)}</p>${x.ok ? `<p class="xs"><b class="up">Right if:</b> ${esc(x.ok)}</p>` : ''}${x.no ? `<p class="xs"><b class="dn">Wrong if:</b> ${esc(x.no)}</p>` : ''}
         <p class="xs mut">Site verdict then: ${esc(x.rt || '–')} (${x.sc ?? '–'}) · now: ${esc(r.rt || '–')} (${r.sc ?? '–'})</p>
@@ -362,5 +362,27 @@
       ${Object.entries(by).map(([dte, L]) => `<h3>${esc(new Date(dte + 'T00:00').toDateString())}</h3><div class="chips wrap">${L.slice(0, 40).map(r => `<a href="#s=${encodeURIComponent(r.t)}"><button${mine.has(r.t) ? ' aria-pressed="true"' : ''}>${mine.has(r.t) ? '★ ' : ''}${esc(r.t)} <span class="xs mut">${esc((r.n || '').slice(0, 22))}</span></button></a>`).join('')}${L.length > 40 ? `<span class="xs mut">+${L.length - 40} more</span>` : ''}</div>`).join('') || '<p class="mut">No dates in the next 3 weeks.</p>'}</section>
      ${M ? `<section class="card" style="margin-top:12px"><h2>Latest economic releases</h2><div class="scroll"><table class="sm"><thead><tr><th>Indicator</th><th class="n">Latest</th><th>Period</th><th>Source</th></tr></thead><tbody>${(M.series || []).slice().sort((a, b) => b.date.localeCompare(a.date)).map(s => `<tr><td>${esc(s.region)} ${esc(s.name)}</td><td class="n">${s.last}${s.unit.startsWith('%') ? '%' : ''}</td><td>${esc(s.date.slice(0, 7))}</td><td><a href="${G.url ? G.url(s.url) : '#'}" target="_blank" rel="noopener">${esc(s.source)}</a></td></tr>`).join('')}</tbody></table></div>
       <p class="xs mut">Upcoming release dates are not included yet: the free official sources publish their schedules in formats the site cannot read reliably, so none are guessed.</p></section>` : ''}`;
+  };
+})();
+
+
+// ================================================================ MY DESK: one page for everything you track
+(() => {
+  const G = window.IDK, {$, esc, px, pc, cls, store, ROUTES, main, D} = G;
+  ROUTES.desk = () => {
+    const H = store.get('id_hold', null) || {tx: [], cash: []}, J = store.get('id_journal', []) || [], A = store.get('id_alerts', []) || [], S = store.get('id_scans', []) || [], W = store.get('id_watch', []) || [];
+    const held = {}; (H.tx || []).forEach(x => held[x.t] = (held[x.t] || 0) + (x.side === 'buy' ? +x.qty : -x.qty));
+    const open = Object.entries(held).filter(([, q]) => q > 1e-9), today = new Date().toISOString().slice(0, 10);
+    const due = J.filter(x => x.status === 'Open' && x.review && x.review <= today), fired = A.filter(a => a.fired);
+    const card = (h, title, body, cta) => `<a class="hcard" href="${h}" style="display:block;text-decoration:none;color:inherit"><section class="card"><h2>${title}</h2>${body}<p class="xs" style="margin-top:8px;color:var(--br)">${cta} ›</p></section></a>`;
+    main.innerHTML = `<h1>My desk</h1><p class="sm mut">Everything you track, in one place. ${window.ACCT?.stage === 'in' ? 'Saved to your account.' : 'Saved on this device; sign in to keep it in your account.'}</p>
+     <div class="grid g2e">
+      ${card('#pf', 'My real portfolio', open.length ? `<p class="sm">${open.length} holding${open.length > 1 ? 's' : ''}: ${open.slice(0, 6).map(([t]) => esc(t)).join(', ')}${open.length > 6 ? '…' : ''}</p>` : '<p class="sm mut">Add what you really own to see profit and loss and risk.</p>', 'Open portfolio and risk')}
+      ${card('#journal', 'Research journal', J.length ? `<p class="sm">${J.filter(x => x.status === 'Open').length} open theses${due.length ? `, <b class="dn">${due.length} due for review</b>` : ''}.</p>` : '<p class="sm mut">Write down why you like a stock and when to check again.</p>', 'Open journal')}
+      ${card('#alerts', 'Alerts', A.length ? `<p class="sm">${A.length - fired.length} waiting${fired.length ? `, <b class="up">${fired.length} triggered</b>` : ''}.</p>` : '<p class="sm mut">Get told when a price is hit or a verdict changes.</p>', 'Open alerts')}
+      ${card('#scan', 'Saved scans', S.length ? `<p class="sm">${S.map(s => esc(s.n)).join(', ')}</p>` : '<p class="sm mut">Save your own screening rules in the opportunity scanner.</p>', 'Open scanner')}
+      ${card('#me', 'Preferences and avoid list', '<p class="sm mut">Your investor type, markets and the things you never want to see.</p>', 'Open preferences')}
+      ${card('#sim', 'Practice portfolio', '<p class="sm mut">US$1M of paper money and your autopilot.</p>', 'Open simulator')}</div>
+     ${W.length ? `<section class="card" style="margin-top:12px"><h2>Watchlist</h2><div class="scroll"><table class="sm"><tbody>${W.map(t => G.BY[t]).filter(Boolean).map(r => `<tr><td><a href="#s=${encodeURIComponent(r.t)}">${esc(r.t)}</a> <span class="xs mut">${esc(r.n)}</span></td><td class="n">${px(r.px, r.ccy)}</td><td class="n ${cls(r.d1)}">${pc(r.d1, 2)}</td><td>${esc(r.rt || '')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
   };
 })();
