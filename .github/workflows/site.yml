@@ -30,7 +30,7 @@ jobs:
       - name: Cache-bust scripts so phones load the newest version
         run: |
           V=$(git rev-parse --short HEAD)-$(date +%s)
-          sed -i -E "s/(app\.js|app\.css|charts\.js|ta\.js|valuation\.js|research\.js|assistant\.js|kb\.js|glex\.js|account\.js|config\.js|live\.js)\"/\1?v=$V\"/g" site/index.html
+          sed -i -E "s/(app\.js|app\.css|charts\.js|ta\.js|valuation\.js|research\.js|assistant\.js|kb\.js|glex\.js|account\.js|config\.js|live\.js|alerts\.js)\"/\1?v=$V\"/g" site/index.html
           sed -i "s/<html lang=\"en\">/<html lang=\"en\" data-v=\"$V\">/" site/index.html
           echo "$V" > site/version.txt
           CFG='${{ secrets.ID_CFG }}'   # account settings come from a repository secret, never from the code

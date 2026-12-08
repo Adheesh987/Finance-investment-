@@ -44,6 +44,52 @@ def _img(e):
     return None
 
 
+OG = re.compile(r"""<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)(?::src)?["'][^>]+content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']""", re.I)
+
+
+def og_image(url):
+    """The article's own share picture (og:image), for headlines whose feed carries no image."""
+    try:
+        if not url or "news.google.com" in url:
+            return None
+        r = requests.get(url, headers={**UA, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"},
+                         timeout=10, stream=True)
+        head = r.raw.read(250000, decode_content=True).decode("utf-8", "replace")
+        r.close()
+        m = OG.search(head)
+        u = html.unescape((m.group(1) or m.group(2)) if m else "")
+        if u.startswith("//"):
+            u = "https:" + u
+        return u if u.startswith("https://") and not re.search(r"(logo|default|placeholder|sprite)[^/]*\.(png|svg)", u, re.I) else None
+    except Exception:
+        return None
+
+
+def fill_images(items, cap=180):
+    """Look up a real photo for headlines without one (cached by URL, so each article is fetched once)."""
+    import json, os
+    path = os.path.join(os.environ.get("CACHE_DIR", ".cache"), "ogimg.json")
+    try:
+        C = json.load(open(path))
+    except Exception:
+        C = {}
+    todo = [it for it in items if not it.get("img") and it.get("url") and it["url"] not in C][:cap]
+    with ThreadPoolExecutor(10) as ex:
+        for it, u in zip(todo, ex.map(lambda x: og_image(x["url"]), todo)):
+            C[it["url"]] = u
+    n = 0
+    for it in items:
+        if not it.get("img") and C.get(it.get("url")):
+            it["img"] = C[it["url"]]
+            n += 1
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(dict(list(C.items())[-4000:]), open(path, "w"))
+    except Exception:
+        pass
+    print(f"news images: {n} filled from article pages ({len(todo)} looked up)")
+
+
 def _get(feed):
     src, url, region = feed
     try:
@@ -162,7 +208,9 @@ def collect(universe, stock_news):
             it["tickers"].insert(0, it["seed"])
         out.append(it)
     out.sort(key=lambda x: x["ts"] or "", reverse=True)
-    return out[:400]
+    out = out[:400]
+    fill_images(out)
+    return out
 
 
 TRUSTED = {"Reuters": 1.5, "Bloomberg": 1.5, "The Wall Street Journal": 1.4, "Financial Times": 1.4, "Barron's": 1.2, "CNBC": 1.2,

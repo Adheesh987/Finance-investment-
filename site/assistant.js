@@ -700,6 +700,12 @@
     const c0 = calc(raw); if (c0) return c0;
 
     const pfWord = /\b(my (real |practice |paper |autopilot )?(portfolio|holdings|positions|investments|stocks|shares)|simulator|practice portfolio|paper portfolio|autopilot|what i (own|hold)|(that |which )?i (own|hold|have bought))\b/.test(s);
+    if (/\b(alerts?|notifications?|flag(ged|s)?)\b|anything (weird|unusual|strange|important|wrong|i should know)|what did i miss|warn me/.test(s) && G.alertNotes) {
+      G.alertsRun?.(); const N = G.alertNotes().slice(0, 8);
+      return R((N.length ? P(`<b>Latest alerts on what you own or follow</b> (${N.filter(n => !n.read).length} new):`) + ul(N.map(n => `<b>${n.sev === 'high' ? '<span class="dn">Important:</span> ' : ''}${/^#/.test(n.href) ? link(n.href, n.title) : esc(n.title)}</b><br><span class="xs mut">${esc(n.body)}</span>`))
+        : P('Nothing flagged right now. I watch your real portfolio, practice portfolio, autopilot and watchlist for big moves, verdict changes, important news, unusual volume, earnings dates and holdings that clash with your preferences.'))
+        + P(`<span class="xs mut">Settings and pop-up notifications are on the ${link('#alerts', 'Alerts page')}. Checks run every minute while the site is open.</span>`), ['Should I change anything in my portfolio?', 'Any news on my stocks?']);
+    }
     if (pfWord && /should i|what (to|should i|do i) do|make (any )?changes?|change anything|any changes|rebalance|\b(buy|sell|trim|add|cut|dump|keep)\b|recommend|suggest|advice|review|news|happened|affect|action|what now|anything to do/.test(s)) return portfolioAdvice(raw);
     if (/(stocks?|shares|anything|companies|names) (to|should i|i should) (take note|note|watch|look at|keep an eye)|based on (the )?(latest |recent |today'?s )?news|stocks? in the news|in the news today|news.*\b(buy|sell)\b|\b(buy|sell)\b.*news|which stocks .*news|news .*which stocks/.test(s)) return newsWatch(raw);
     if (/\bmy (real |practice |paper |autopilot |simulat\w* )?(portfolio|holdings|positions|investments)|what i (own|hold)|\bmy (sector|currency|geographic|dividend income|exposure|allocation|beta|p\/l|profit|loss|drawdown|sharpe|returns?)\b|am i (sufficiently |well )?diversified|practice portfolio|autopilot portfolio|paper portfolio|if (the )?market (falls|drops|crashes|fell)|in a bear market|how much could i lose/.test(s) && !(/^how (should|do|can|to)\b/.test(s) && !/portfolio|holdings/.test(s))) return portfolio(raw);

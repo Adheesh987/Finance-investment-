@@ -474,3 +474,9 @@ body.sheet-open{overflow:hidden}
 body.sheet-open .btab{z-index:75}
 
 .stype{margin:-4px 0 12px}.stype .tt{border-color:var(--acc,#f90);color:var(--acc,#f90)}
+
+.nimg.nlogo{background:#fff;display:flex;align-items:center;justify-content:center}.nimg.nlogo img{object-fit:contain!important;width:62%!important;height:62%!important}
+.clogo img{background:#fff}
+.bell{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:34px}.bell .badge{position:absolute;top:-6px;right:-6px;font-size:10px;padding:1px 5px}
+.anote.unread{border-left:3px solid var(--acc,#f90);padding-left:8px}
+.prefnote{margin:-4px 0 8px}
