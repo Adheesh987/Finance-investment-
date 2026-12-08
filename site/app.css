@@ -408,3 +408,5 @@ tr[data-g] td:first-child b::after{content:' ▾';color:var(--mut);font-size:11p
 .scanq .why b{color:var(--ink);font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace;font-weight:600}
 .scanq{align-items:center}
 @media (max-width:600px){.scanq .why{gap:2px 8px;font-size:11.5px}.scanq .why span{white-space:nowrap}.scanq .nm{white-space:normal}}
+#tape .dot{margin:0 -2px 0 0}#tape .dot.off{visibility:hidden;animation:none}#tape .tc{min-width:5.6em}
+details.rv{border:1px solid var(--ln);border-radius:10px;padding:10px 12px;margin:8px 0}details.rv>summary{list-style:none;cursor:pointer}details.rv>summary::-webkit-details-marker{display:none}details.rv[open]>summary{border-bottom:1px solid var(--ln);padding-bottom:8px}

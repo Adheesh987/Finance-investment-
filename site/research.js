@@ -68,6 +68,7 @@
      ${W.length ? `<section class="card" style="margin-top:12px"><h2>Holdings</h2><div class="scroll"><table><thead><tr><th>Stock</th><th class="n">Qty</th><th class="n">Avg cost</th><th class="n">Price</th><th class="n">Value (${base})</th><th class="n">Weight</th><th class="n">Unrealised</th><th class="n hs">Realised</th><th class="hs">Verdict</th></tr></thead><tbody>
        ${W.map(p => `<tr><td><a href="#s=${encodeURIComponent(p.t)}">${esc(p.t)}</a><div class="xs mut">${esc(p.r.n || '')}</div></td><td class="n">${num(p.qty, p.qty % 1 ? 2 : 0)}</td><td class="n">${px(p.avg, p.ccy)}</td><td class="n">${px(p.last, p.ccy)}</td><td class="n">${B(p.vb)}</td><td class="n">${(p.w * 100).toFixed(1)}%</td><td class="n ${cls(p.unreal)}">${px(p.unreal, p.ccy)}<div class="xs">${p.cost ? pc((p.value / p.cost - 1) * 100) : ''}</div></td><td class="n hs ${cls(p.realised)}">${px(p.realised, p.ccy)}</td><td class="hs">${esc(p.r.rt || '–')}</td></tr>`).join('')}</tbody></table></div></section>
       <div class="grid g2e" style="margin-top:12px"><section class="card"><h2>By sector</h2>${bars(grp(p => p.r.sec))}</section><section class="card"><h2>By market and currency</h2>${bars(grp(p => REG[p.r.r] || p.r.r))}<hr style="border-color:var(--ln)">${bars(grp(p => p.ccy))}</section></div>
+      <section class="card" style="margin-top:12px"><h2>What to do with each holding</h2><div id="pfrev"></div></section>
       <section class="card" id="pfrisk" style="margin-top:12px"><h2>Risk analysis</h2><p class="mut sm">Loading 1 year of prices for your holdings…</p></section>` : '<section class="card" style="margin-top:12px"><p class="mut">No holdings yet. Add your first transaction above.</p></section>'}
      ${H.tx.length || H.cash.length ? `<section class="card" style="margin-top:12px"><h2>Transactions</h2><div class="scroll"><table class="sm"><thead><tr><th>Date</th><th>Stock</th><th>Side</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Fees</th><th></th></tr></thead><tbody>
        ${[...H.tx].sort((a, b) => b.date.localeCompare(a.date)).map(x => `<tr><td>${esc(x.date)}</td><td>${esc(x.t)}</td><td>${x.side === 'buy' ? 'Bought' : 'Sold'}</td><td class="n">${num(+x.qty, 2)}</td><td class="n">${px(+x.px, x.ccy)}</td><td class="n">${num(+x.fee || 0, 2)}</td><td><button class="ghost xs" data-del="${esc(x.id)}">Delete</button></td></tr>`).join('')}
@@ -87,6 +88,7 @@
       save(b.dataset.del ? {...H, tx: H.tx.filter(x => x.id !== b.dataset.del)} : {...H, cash: H.cash.filter(x => x.id !== b.dataset.delc)}); });
     $('#pfcsv').onclick = () => { const rows = [['date', 'ticker', 'side', 'qty', 'price', 'fee', 'currency'], ...H.tx.map(x => [x.date, x.t, x.side, x.qty, x.px, x.fee, x.ccy]), ...H.cash.map(c => [c.date, 'CASH', c.amt >= 0 ? 'deposit' : 'withdrawal', c.amt, '', '', c.ccy])];
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map(r => r.join(',')).join('\n')], {type: 'text/csv'})); a.download = 'invest-desk-portfolio.csv'; a.click(); };
+    if (W.length && G.reviewHoldings) G.reviewHoldings(W.map(p => ({t: p.t, w: p.w, pnlp: p.cost ? (p.value / p.cost - 1) * 100 : null})), $('#pfrev'), 20);
     if (W.length) riskPanel(W, H, base).catch(e => { $('#pfrisk').innerHTML = `<h2>Risk analysis</h2><p class="mut">Couldn't load price history: ${esc(e.message)}</p>`; });
   };
 
@@ -386,5 +388,59 @@
       ${card('#me', 'Preferences and avoid list', '<p class="sm mut">Your investor type, markets and the things you never want to see.</p>', 'Open preferences')}
       ${card('#sim', 'Practice portfolio', '<p class="sm mut">US$1M of paper money and your autopilot.</p>', 'Open simulator')}</div>
      ${W.length ? `<section class="card" style="margin-top:12px"><h2>Watchlist</h2><div class="scroll"><table class="sm"><tbody>${W.map(t => G.BY[t]).filter(Boolean).map(r => `<tr><td><a href="#s=${encodeURIComponent(r.t)}">${esc(r.t)}</a> <span class="xs mut">${esc(r.n)}</span></td><td class="n">${px(r.px, r.ccy)}</td><td class="n ${cls(r.d1)}">${pc(r.d1, 2)}</td><td>${esc(r.rt || '')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+  };
+})();
+
+// ================================================================ HOLDING REVIEW: buy more / hold / trim / sell, with the evidence
+(() => {
+  const G = window.IDK, {$, esc, px, pc, cls, D} = G;
+  const RV = {'Strong Buy': 2, 'Buy': 1, 'Hold': 0, 'Sell': -1, 'Strong Sell': -2};
+  function decide(h, d, capPct) {
+    const r = G.BY[h.t] || {}, rows = (d.ohlc || []).filter(x => x[4] != null), T = window.TA && rows.length >= 60 ? TA.reading(rows) : null;
+    let vmid = null; try { const I = window.VAL ? VAL.inputs(d, D) : null; if (I?.ok) vmid = VAL.med(VAL.ranges(d, D, I.inp, I.meta).list.filter(x => x.name !== 'Analyst targets').map(x => x.base)); } catch {}
+    const ev = [], add = (v, txt) => ev.push({v, txt});
+    const rt = d.rt || r.rt; if (rt in RV) add(RV[rt], `The site's verdict is ${rt} (score ${d.sc ?? r.sc}/100, versus other stocks in its market).`);
+    const c3 = d.calib?.beat_median; if (c3 != null) add(c3 >= .55 ? 1 : c3 <= .45 ? -1 : 0, `3-month engine: ${(c3 * 100).toFixed(0)}% chance to beat the median stock${c3 >= .55 ? ', better than most' : c3 <= .45 ? ', worse than most' : ', close to a coin flip'}.`);
+    const c9 = d.lab?.['180']?.p_cal; if (c9 != null && Math.abs(c9 - .5) >= .03) add(c9 > .5 ? .5 : -.5, `9-month model: ${(c9 * 100).toFixed(0)}% chance to beat the median stock.`);
+    if (vmid && d.px) { const g = vmid / d.px - 1; add(g >= .2 ? 1 : g <= -.3 ? -1 : 0, `Valuation models' middle is ${px(vmid, d.ccy)}, ${pc(g * 100, 0)} vs the price${g >= .2 ? ': looks undervalued' : g <= -.3 ? ': looks expensive' : ''}.`); }
+    if (T) add(T.score >= 65 ? .5 : T.score <= 35 ? -.5 : 0, `Chart reads ${T.label.toLowerCase()} (${T.up} bullish, ${T.dn} bearish signals).`);
+    if (d.up != null) add(d.up >= 15 ? .5 : d.up <= -5 ? -.5 : 0, `Analysts' average target is ${pc(d.up, 0)} from here${d.na ? ` (${d.na} analysts)` : ''}.`);
+    if (d.ns != null && d.nc) add(d.ns >= 65 ? .5 : d.ns <= 35 ? -.5 : 0, `Recent news tone ${d.ns}/100 from ${d.nc} stories${d.ns >= 65 ? ', mostly positive' : d.ns <= 35 ? ', mostly negative' : ''}.`);
+    const S = ev.reduce((s, x) => s + x.v, 0), w = h.w * 100, vol = d.vol ?? r.vol ?? 0;
+    let act = S >= 2 ? 'Buy more' : S >= .5 ? 'Hold' : S > -1.5 ? 'Hold, watch closely' : 'Sell';
+    if (rt && RV[rt] <= -1 && S < 0) act = 'Sell';
+    const notes = [];
+    if (w > capPct) { if (act === 'Buy more' || act === 'Hold') act = 'Hold, don\'t add'; else if (act !== 'Sell') act = 'Trim'; notes.push(`It is ${w.toFixed(0)}% of your portfolio, above the ${capPct}% you'd normally want in one stock. Adding raises your risk; trimming spreads it.`); }
+    if (vol > 45 && w > 10 && act !== 'Sell') { act = act === 'Buy more' ? 'Hold, don\'t add' : act === 'Hold' ? 'Trim' : act; notes.push(`Very volatile (${vol}% a year) and ${w.toFixed(0)}% of the portfolio: a bad month could hurt a lot.`); }
+    if (h.pnlp != null) {
+      if (h.pnlp >= 50 && S < 1) notes.push(`You're up ${pc(h.pnlp, 0)} and the evidence has cooled: taking some profit locks part of it in.`);
+      if (h.pnlp <= -25 && S < 0) notes.push(`You're down ${pc(h.pnlp, 0)} and the evidence is negative: the price you paid doesn't change the outlook, so waiting to "get back to even" is not a reason to hold.`);
+      if (h.pnlp <= -25 && S >= 1) notes.push(`You're down ${pc(h.pnlp, 0)}, but the evidence is still positive. Adding would lower your average cost; only do it within your position limit.`);
+    }
+    const lv = T && window.TA ? TA.levels(rows) : null, up = [], dd = x => Math.round((Date.parse(x) - Date.now()) / 864e5);
+    if (d.ed) { const n = dd(d.ed); if (n >= 0) { up.push(`Earnings on ${d.ed} (${n} day${n === 1 ? '' : 's'} away). Results often move the price sharply${act === 'Buy more' && n <= 14 ? '; consider waiting for them before adding' : ''}.`); } }
+    const exd = d.info?.exDividendDate; if (exd) { const t = new Date(exd * 1000).toISOString().slice(0, 10), n = dd(t); if (n >= 0 && n <= 60) up.push(`Ex-dividend date ${t}: own it before then to get the next dividend.`); }
+    (d.news || []).slice(0, 2).forEach(n => up.push(`Recent news (${(n.ts || '').slice(0, 10)}, ${n.src || ''}): ${n.title}${n.sent != null ? ` · tone ${n.sent > .1 ? 'positive' : n.sent < -.1 ? 'negative' : 'neutral'}` : ''}`));
+    const gb = d.hist?.garch; if (gb) up.push(`Expected swing over the next 20 trading days: about ±${(gb.sigma * 100).toFixed(1)}% (80% range ${px(d.px * (1 + gb.lo), d.ccy)} to ${px(d.px * (1 + gb.hi), d.ccy)}).`);
+    const plan = [];
+    if (lv?.support?.[0]) plan.push(`Review the position if it closes below ${px(lv.support[0].px, d.ccy)} (nearest support, where buyers stepped in before).`);
+    if (lv?.resistance?.[0]) plan.push(`First resistance at ${px(lv.resistance[0].px, d.ccy)}: rallies have stalled there before.`);
+    if (act === 'Trim' && w > capPct) plan.push(`Trimming to about ${capPct}% would mean selling roughly ${((w - capPct) / w * 100).toFixed(0)}% of the position.`);
+    const pos = ev.filter(x => x.v > 0).length, neg = ev.filter(x => x.v < 0).length;
+    const conf = pos + neg ? Math.round(Math.max(pos, neg) / (pos + neg) * 100) : 0;
+    return {act, S, ev, notes, up, plan, conf, agree: `${pos} of ${ev.length} signals favour it, ${neg} against`};
+  }
+  const tone = a => /Buy more/.test(a) ? 'up' : /Sell|Trim/.test(a) ? 'dn' : '';
+  G.reviewHoldings = async (list, el, capPct = 20) => {
+    if (!el || !list.length) return;
+    el.innerHTML = '<p class="mut sm">Reviewing each holding…</p>';
+    const ds = await Promise.all(list.map(h => G.detail(h.t).catch(() => null)));
+    const R = list.map((h, i) => ds[i] ? {h, d: ds[i], x: decide(h, ds[i], capPct)} : null).filter(Boolean);
+    el.innerHTML = `<p class="xs mut" style="margin:-4px 0 8px">For each holding: buy more, hold, trim or sell, with the evidence for and against. Fixed rules applied to the site's latest data (${esc(D.meta?.asof || '')}); not financial advice. News can't be predicted, so "coming up" lists scheduled events and the latest stories.</p>
+     ${R.map(({h, d, x}) => `<details class="rv"${R.length <= 3 ? ' open' : ''}><summary><span class="row between" style="flex-wrap:nowrap;gap:8px;width:100%"><span style="display:flex;gap:10px;align-items:center;min-width:0">${G.logo(d.n, d.web, 30)}<span style="min-width:0"><b>${esc(d.n)}</b><div class="xs mut">${esc(h.t)} · ${(h.w * 100).toFixed(1)}% of portfolio${h.pnlp != null ? ` · <span class="${cls(h.pnlp)}">${pc(h.pnlp, 1)}</span>` : ''}</div></span></span>
+       <span style="text-align:right;white-space:nowrap"><b class="${tone(x.act)}" style="font-size:1.05rem">${esc(x.act)}</b><div class="xs mut">${esc(x.agree)}</div></span></span></summary>
+       <div class="grid g2e" style="margin-top:8px"><div><h3>Why</h3><ul class="sm" style="padding-left:18px;margin:4px 0">${x.ev.map(e => `<li><span class="${e.v > 0 ? 'up' : e.v < 0 ? 'dn' : 'mut'}">${e.v > 0 ? '▲' : e.v < 0 ? '▼' : '●'}</span> ${esc(e.txt)}</li>`).join('')}${x.notes.map(n => `<li><b>!</b> ${esc(n)}</li>`).join('')}</ul></div>
+        <div><h3>Coming up</h3><ul class="sm" style="padding-left:18px;margin:4px 0">${x.up.map(u => `<li>${esc(u)}</li>`).join('') || '<li class="mut">No scheduled events found.</li>'}</ul>
+         ${x.plan.length ? `<h3>Levels to watch</h3><ul class="sm" style="padding-left:18px;margin:4px 0">${x.plan.map(u => `<li>${esc(u)}</li>`).join('')}</ul>` : ''}<a class="xs" href="#s-${esc(h.t)}">Full analysis of ${esc(d.n)} ›</a></div></div></details>`).join('')}`;
   };
 })();

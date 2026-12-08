@@ -31,7 +31,7 @@
     if (!el) { const top = document.querySelector('.top'); if (!top) return; el = document.createElement('div'); el.id = 'tape'; el.setAttribute('aria-label', 'Market prices'); top.after(el); setTimeout(() => X().setHH && X().setHH(), 0); }
     const I = X(), B = Object.fromEntries((I.D.mk?.board || []).map(b => [b.t, b]));
     const rows = TAPE.map(([t, n]) => { const q = Q[t], b = B[t] || {}; const p = q?.p ?? b.px, d = q?.pc ? (q.p / q.pc - 1) * 100 : b.d1;
-      return p == null ? null : {t, n, p: I.num(p, p >= 1000 ? 0 : 2), d: I.pc(d, 2), c: I.cls(d), open: !!q?.open}; }).filter(Boolean);
+      return p == null ? null : {t, n, p: I.num(p, p >= 1000 ? 0 : 2), d: (d > 0 ? '▲ ' : d < 0 ? '▼ ' : '') + I.pc(d, 2), c: I.cls(d), open: !!q?.open}; }).filter(Boolean);
     const key = rows.map(r => r.t).join('|');
     const tt = el.querySelector('.tt');
     if (tt && el.dataset.key === key) {
@@ -40,11 +40,11 @@
         const [tp, ch, dot] = [a.querySelector('.tp'), a.querySelector('.tc'), a.querySelector('.dot')];
         if (tp.textContent !== r.p) tp.textContent = r.p;
         if (ch.textContent !== r.d) { ch.textContent = r.d; ch.className = 'tc ' + r.c; }
-        if (r.open && !dot) a.insertAdjacentHTML('beforeend', '<i class="dot" title="Market open"></i>'); else if (!r.open && dot) dot.remove();
+        dot.classList.toggle('off', !r.open); dot.title = r.open ? 'Market open: live price' : '';
       }));
       return;
     }
-    const items = rows.map(r => `<a href="#markets" class="ti" data-t="${I.esc(r.t)}"><span class="tn">${r.n}</span><span class="tp" data-tp="${I.esc(r.t)}">${r.p}</span><span class="tc ${r.c}">${r.d}</span>${r.open ? '<i class="dot" title="Market open"></i>' : ''}</a>`).join('');
+    const items = rows.map(r => `<a href="#markets" class="ti" data-t="${I.esc(r.t)}"><i class="dot${r.open ? '' : ' off'}" title="${r.open ? 'Market open: live price' : ''}"></i><span class="tn">${r.n}</span><span class="tp" data-tp="${I.esc(r.t)}">${r.p}</span><span class="tc ${r.c}">${r.d}</span></a>`).join('');
     el.dataset.key = key;
     el.innerHTML = `<div class="tt">${items}${items}</div>`;
   }

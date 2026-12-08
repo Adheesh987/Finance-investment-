@@ -1805,6 +1805,7 @@ ROUTES.sim = arg => {
    <p class="xs mut" style="margin:8px 0 0"><b>Unrealised</b> is the paper gain on what's still held. <b>Realised</b> is profit or loss locked in by selling. Trading fees so far: ${usd(S.orders.reduce((s, o) => s + Math.max(1, (o.usd || 0) * 0.0005), 0))}.${S.start && S.start.d >= D.meta.asof ? ' This account is new: gains and losses move with live prices while markets are open.' : ''}</p>
    <div class="fig sm" id="eq" style="height:170px;margin-top:10px"></div></section>
   <section class="card" style="margin-top:12px"><h2>${k === 'me' ? 'What I hold' : 'What my autopilot holds'} (${pos.length})</h2>${holdingsHTML(S, V, k === 'me')}${mixHTML(S, V)}</section>
+  ${pos.length ? `<section class="card" style="margin-top:12px"><h2>What to do with each holding</h2><div id="simrev"></div></section>` : ''}
   ${Object.keys(S.opts || {}).length ? `<section class="card" style="margin-top:12px"><h2>Options positions</h2><div class="scroll"><table><thead><tr><th>Contract</th><th class="n">Qty</th><th class="n">Value</th><th class="n">Gain / loss</th><th class="n hs">Days left</th><th></th></tr></thead><tbody>${Object.entries(S.opts).map(([id, o]) => { const v = optMark(o) * 100 * o.qty, pl = v - o.cost, dl = Math.round(yrs(o.exp) * 365);
     return `<tr><td><a href="#s-${esc(o.t)}"><b>${esc(o.t)} ${o.K} ${o.type === 'C' ? 'call' : 'put'}</b></a><div class="xs mut">exp ${esc(o.exp)} · stock ${px(BY[o.t]?.px, BY[o.t]?.ccy)}</div></td><td class="n">${o.qty}</td><td class="n">${usd(v)}</td><td class="n ${cls(pl)}">${usd(pl)}<div class="xs">${pc((v / o.cost - 1) * 100)}</div></td><td class="n hs">${dl}</td><td><button class="ghost" data-closeopt="${esc(id)}" style="min-height:36px">Close</button></td></tr>`; }).join('')}</tbody></table></div><p class="xs mut">Valued daily with Black-Scholes at the implied volatility you paid. Contracts settle automatically at expiry.</p></section>` : ''}
   <div class="grid g2" style="margin-top:12px"><div class="col">
@@ -1842,6 +1843,7 @@ ROUTES.sim = arg => {
     <button class="ghost" id="reset" style="margin-top:8px">Reset this account to US$1M</button></section>
   </div></div>`;
   const series = [{name: k === 'me' ? 'My portfolio' : 'Autopilot', color: 'var(--br)', bold: true, pts: S.hist.map(h => [h.d, h.v])}, {name: k === 'me' ? 'Autopilot' : 'My portfolio', color: '#61a8ff', pts: other.hist.map(h => [h.d, h.v])}];
+  if (pos.length && window.IDK.reviewHoldings) window.IDK.reviewHoldings(pos.map(p => ({t: p.t, w: p.val / V, pnlp: p.pnlp})), $('#simrev'), ptype().cap || 15);
   if (S.hist.length > 1 || other.hist.length > 1) Charts.compare($('#eq'), series, {label: 'Account value'}); else $('#eq').outerHTML = '<p class="xs mut">The value chart starts after the next daily update.</p>';
   if (k === 'me') {
     const ideaMk = () => $$('#imk button').filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.k);
