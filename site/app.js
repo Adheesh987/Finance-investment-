@@ -2360,6 +2360,13 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); INSTALL = e; 
 addEventListener('appinstalled', () => { INSTALL = null; store.set('id_installed', true); toast('Installed. Open Invest Desk from your home screen.'); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 const STANDALONE = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// a 'Get the app' button in the header, on every page, whenever you're in a browser (not inside the installed app)
+function appBtn() {
+  const host = document.querySelector('.hright'); if (!host || STANDALONE() || document.getElementById('getapp')) return;
+  const b = document.createElement('a'); b.id = 'getapp'; b.className = 'acct'; b.href = '#help@j-install'; b.textContent = 'Get the app'; b.title = 'Install Invest Desk on this device';
+  host.prepend(b);
+}
+addEventListener('load', () => setTimeout(appBtn, 300));
 function installHTML() {
   // once it's installed (or you're inside the app), the install guide is no longer shown anywhere
   // hidden only inside the installed app itself; in any browser tab, on any device, the steps are always reachable
@@ -2421,7 +2428,7 @@ function megaMenu() {
     '#desk': [['My money', [['#desk', 'My desk overview'], ['#pf', 'My real portfolio'], ['#pf@pfrisk', 'Portfolio risk analysis']]],
       ['My research', [['#journal', 'Research journal'], ['#alerts', 'Price and verdict alerts']]],
       ['My settings', [['#me', 'Investor preferences'], ['#me@avoid', 'Avoid list'], ['#account', 'Account and security']]]],
-    '#help': [['Start here', [['#help@j-begin', "Beginner's guide"], ['#help@j-how', 'How to analyse a stock'], ['#help@j-start', 'Where everything is'], ['#help@j-chat', 'Message the admin']]],
+    '#help': [['Start here', [['#help@j-begin', "Beginner's guide"], ['#help@j-how', 'How to analyse a stock'], ['#help@j-start', 'Where everything is'], ['#help@j-install', 'Install as an app'], ['#help@j-chat', 'Message the admin']]],
       ['Glossary: the basics', [['#help@j-g0', 'Investing basics'], ['#help@j-g1', 'Verdicts and scores'], ['#help@j-g2', 'Valuation'], ['#help@j-g3', 'Profitability and growth'], ['#help@j-g4', 'Financial health'], ['#help@j-g5', 'Price, trend and trading'], ['#help@j-g6', 'Risk']]],
       ['Glossary: income, funds, markets', [['#help@j-g7', 'Dividends and income'], ['#help@j-g8', 'Funds and ETFs'], ['#help@j-g9', 'Options'], ['#help@j-g10', 'Simulator and autopilot'], ['#help@j-g11', 'Markets and the economy']]],
       ['How verdicts work', [['#help@j-ev', 'Live scoreboard'], ['#help@j-bt', 'Back-tested evidence'], ['#help=j-ab', 'Engine upgrade tests'], ['#lab', 'Forecast model tests'], ['#help@j-me', 'Methods and research']]],

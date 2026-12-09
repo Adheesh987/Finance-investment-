@@ -482,3 +482,5 @@ body.sheet-open .btab{z-index:75}
 .prefnote{margin:-4px 0 8px}
 
 .instbox{border:1px solid var(--line,#333);border-radius:10px;padding:10px 12px;margin-top:10px}.instbox.mine{border-color:var(--acc,#f90)}.instbox h3{margin:0 0 6px}.instbox ol{padding-left:18px;margin:0;line-height:1.7;font-size:14px}
+
+#getapp{white-space:nowrap}@media (max-width:420px){#getapp{padding-left:8px;padding-right:8px;font-size:12px}}
