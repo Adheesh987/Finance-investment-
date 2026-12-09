@@ -2366,22 +2366,22 @@ function installHTML() {
   if (store.get('id_installed', false)) return '';
   const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), android = /android/i.test(ua);
   const apple = `<div class="instbox${ios ? ' mine' : ''}"><h3>iPhone or iPad${ios ? ' <span class="tag">your device</span>' : ''}</h3><ol>
-      <li>Open <b>Safari</b> (it must be Safari, not Chrome or the Google app) and go to <b>adheesh987.github.io/Finance-investment-</b>.</li>
-      <li>Tap the <b>Share</b> button: the square with an arrow pointing up, at the bottom of the screen (top right on iPad).</li>
+      <li>Open the site in <b>Safari</b>, <b>Chrome</b>, <b>Edge</b> or <b>Firefox</b>: <b>adheesh987.github.io/Finance-investment-</b>. (Older iPhones before iOS 16.4: Safari only.)</li>
+      <li>Tap the <b>Share</b> button: the square with an arrow pointing up. In Safari it's at the bottom (top right on iPad); in Chrome it's at the top right of the address bar.</li>
       <li>Scroll down the list and tap <b>Add to Home Screen</b>. If you don't see it, tap <b>Edit Actions</b> and add it.</li>
-      <li>Keep the name <b>Invest Desk</b> and tap <b>Add</b> (top right).</li>
+      <li>Keep the name <b>Invest Desk</b>, leave <b>Open as Web App</b> switched on if you see it, and tap <b>Add</b>.</li>
       <li><b>To open it:</b> tap the orange Invest Desk icon on your home screen. It opens full screen with no Safari bars.</li></ol></div>`;
   const droid = `<div class="instbox${android ? ' mine' : ''}"><h3>Android phone or tablet${android ? ' <span class="tag">your device</span>' : ''}</h3><ol>
-      <li>Open <b>Chrome</b> and go to <b>adheesh987.github.io/Finance-investment-</b>.</li>
-      <li>${INSTALL ? 'Tap the orange <b>Install the app</b> button above, then <b>Install</b>.' : 'Tap the <b>⋮</b> menu (three dots, top right), then <b>Install app</b> (or <b>Add to Home screen</b>, then <b>Install</b>).'}</li>
+      <li>Open the site in <b>Chrome</b>, <b>Edge</b> or <b>Samsung Internet</b>: <b>adheesh987.github.io/Finance-investment-</b>. (Firefox can only add a shortcut.)</li>
+      <li>${INSTALL ? 'Tap the orange <b>Install the app</b> button above, then <b>Install</b>.' : 'Tap the browser menu (<b>⋮</b> in Chrome, <b>≡</b> in Samsung Internet), then <b>Install app</b> or <b>Add to Home screen</b>, then <b>Install</b>.'}</li>
       <li>Wait a few seconds: Android adds the icon to your home screen and app drawer.</li>
       <li><b>To open it:</b> tap the orange Invest Desk icon. Long-press the icon for shortcuts to Today, My desk, Simulator and Alerts.</li></ol></div>`;
-  const pc = `<div class="instbox${!ios && !android ? ' mine' : ''}"><h3>Laptop or desktop (Chrome or Edge)${!ios && !android ? ' <span class="tag">your device</span>' : ''}</h3><ol>
+  const pc = `<div class="instbox${!ios && !android ? ' mine' : ''}"><h3>Laptop or desktop (Chrome, Edge, or Safari on Mac)${!ios && !android ? ' <span class="tag">your device</span>' : ''}</h3><ol>
       <li>${INSTALL ? 'Click the <b>Install the app</b> button above.' : 'Click the install icon at the right end of the address bar (a screen with a down arrow), or open the ⋮ menu and choose <b>Install Invest Desk</b> (Edge: <b>Apps › Install this site as an app</b>).'}</li>
-      <li>Click <b>Install</b>. It opens in its own window and appears in your Start menu, Dock or Launchpad.</li></ol></div>`;
+      <li>Click <b>Install</b>. It opens in its own window and appears in your Start menu, Dock or Launchpad. On a Mac with Safari: <b>File › Add to Dock</b>.</li></ol></div>`;
   const order = ios ? [apple, droid, pc] : android ? [droid, apple, pc] : [pc, droid, apple];
   return `<section class="card" style="margin-bottom:10px" id="j-install"><h2>Install Invest Desk as an app</h2>
-    <p class="sm">Free, no app store and nothing to download. You get an orange icon on your home screen, it opens full screen like a normal app, updates itself, and you stay signed in. Pop-up alerts on iPhone only work from the installed app.</p>
+    <p class="sm">Free, no app store and nothing to download. You get an orange icon on your home screen, it opens full screen like a normal app, updates itself, and you stay signed in. Pop-up alerts on iPhone only work from the installed app. No website can install itself: your browser always asks you to confirm with one tap.</p>
     <p><button class="pri" data-install ${INSTALL ? '' : 'hidden'}>Install the app</button></p>
     ${order[0]}<details style="margin-top:8px"><summary class="sm">Steps for other devices</summary>${order.slice(1).join('')}</details>
     <p class="xs mut" style="margin-top:8px">To remove it later: long-press the icon and choose <b>Remove</b> or <b>Uninstall</b>, like any app. <a href="javascript:void 0" data-installed>I've already installed it, hide this</a></p></section>`;
