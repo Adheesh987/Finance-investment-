@@ -49,7 +49,8 @@
     for (const h of Object.values(H)) {
       const r = B[h.t]; if (!r) continue;
       const dvol = (r.vol || 30) / Math.sqrt(252), mv = r.d1;
-      if (S.move && mv != null && Math.abs(mv) >= Math.max(4, 2.5 * dvol)) {
+      const k = S.sens || 2.5;
+      if (S.move && mv != null && Math.abs(mv) >= Math.max(k * 1.6, k * dvol)) {
         const x = Math.abs(mv) / dvol;
         add(`${h.t}|move|${mv > 0 ? 'up' : 'dn'}`, Math.abs(mv) >= Math.max(8, 4 * dvol) ? 'high' : 'med', h.t, `${r.t} ${mv > 0 ? 'jumped' : 'fell'} ${pc(Math.abs(mv), 1).replace('+', '')} today`,
           `That's about ${x.toFixed(1)}× its normal daily move. In ${whereTxt(h)}. Now ${px(r.px, r.ccy)}, verdict ${r.rt}.`);
@@ -122,7 +123,12 @@
   }
   function settingsHTML() {
     const S = settings();
-    return `<div class="chips wrap" id="aset">${RULES.map(([k, l]) => `<button data-k="${k}" aria-pressed="${!!S[k]}">${esc(l)}</button>`).join('')}<button data-k="watch" aria-pressed="${!!S.watch}">Include my watchlist</button></div>
+    const L = [...RULES, ['watch', 'Include my watchlist']], n = L.filter(([k]) => S[k]).length;
+    return `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+      <details class="adrop" id="aset"><summary><span>Alert me about</span> <b>${n === L.length ? 'Everything' : n + ' of ' + L.length + ' selected'}</b> <span class="chev">▾</span></summary>
+        <div class="adrop-list">${L.map(([k, l]) => `<label><input type="checkbox" data-k="${k}" ${S[k] ? 'checked' : ''}> ${esc(l)}</label>`).join('')}
+        <div class="row" style="gap:6px;margin-top:6px"><button type="button" data-all="1">Select all</button><button type="button" data-all="0">Clear all</button></div></div></details>
+      <label class="sm">Price moves: <select id="asens"><option value="2"${S.sens == 2 ? ' selected' : ''}>Sensitive (smaller moves too)</option><option value="2.5"${!S.sens || S.sens == 2.5 ? ' selected' : ''}>Normal</option><option value="4"${S.sens == 4 ? ' selected' : ''}>Only big moves</option></select></label></div>
       <p class="sm" style="margin-top:8px">${'Notification' in window ? `<button class="pri" id="apop">${S.pop && Notification.permission === 'granted' ? 'Pop-up notifications are on (turn off)' : 'Turn on pop-up notifications'}</button> <span class="xs mut">Shows a notification on this computer or phone while the site is open in a tab. On iPhone, add the site to your Home Screen first.</span>` : '<span class="xs mut">This browser can\'t show pop-up notifications; alerts still appear here and on the bell.</span>'}</p>`;
   }
   // the Alerts page: automatic alerts first, then the price/verdict alerts you set yourself
@@ -136,7 +142,11 @@
       ${settingsHTML()}<div class="row" style="gap:6px;margin:8px 0"><button id="aread">Mark all read</button><button id="aclear">Clear all</button></div><div id="afeed">${feedHTML()}</div>
       <h2 style="margin-top:16px">Your own price and verdict alerts</h2>`;
     const h1 = main.querySelector('h1'), p = h1?.nextElementSibling; (p || h1).after(sec);
-    sec.querySelectorAll('#aset [data-k]').forEach(b => b.onclick = () => { const S = settings(); S[b.dataset.k] = !S[b.dataset.k]; store.set(SET, S); b.setAttribute('aria-pressed', S[b.dataset.k]); });
+    const sum = () => { const L = [...RULES.map(r => r[0]), 'watch'], S = settings(), n = L.filter(k => S[k]).length; sec.querySelector('#aset summary b').textContent = n === L.length ? 'Everything' : n + ' of ' + L.length + ' selected'; };
+    sec.querySelectorAll('#aset input[data-k]').forEach(b => b.onchange = () => { const S = settings(); S[b.dataset.k] = b.checked; store.set(SET, S); sum(); });
+    sec.querySelectorAll('#aset [data-all]').forEach(b => b.onclick = () => { const S = settings(), on = b.dataset.all === '1'; sec.querySelectorAll('#aset input[data-k]').forEach(x => { x.checked = on; S[x.dataset.k] = on; }); store.set(SET, S); sum(); });
+    sec.querySelector('#asens').onchange = e => { const S = settings(); S.sens = +e.target.value; store.set(SET, S); };
+    document.addEventListener('click', e => { const d = sec.querySelector('#aset'); if (d?.open && !d.contains(e.target)) d.open = false; });
     const pop = sec.querySelector('#apop'); if (pop) pop.onclick = async () => { const S = settings();
       if (S.pop && Notification.permission === 'granted') { S.pop = false; } else { const r = await Notification.requestPermission(); S.pop = r === 'granted'; if (r !== 'granted') G.toast?.('Notifications were blocked in this browser'); }
       store.set(SET, S); G.ROUTES.alerts(); };
@@ -146,6 +156,9 @@
     setTimeout(() => { store.set(KEY, notes().map(n => ({...n, read: true}))); paint(); }, 4000);
   };
   G.alertsRun = run; G.alertNotes = notes; G.alertFeed = feedHTML;
+  // if the Alerts page was drawn before this file loaded (opening the app straight on #alerts), draw it again with the automatic section
+  const fix = () => { if (/^#alerts/.test(location.hash) && document.querySelector('main h1') && !document.getElementById('autoal')) G.ROUTES.alerts(); };
+  [300, 1500, 4000].forEach(t => setTimeout(fix, t));
   const boot = () => { if (G.D?.scr?.length) { run(); setInterval(run, 60000); const L = () => refreshLive().then(run).catch(() => {}); setTimeout(L, 4000); setInterval(L, 5 * 60e3); } else setTimeout(boot, 1500); };
   setTimeout(paint, 300); setTimeout(boot, 2500);
   addEventListener('hashchange', paint);
