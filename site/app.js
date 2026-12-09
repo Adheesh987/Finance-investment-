@@ -2327,8 +2327,9 @@ const GL = [
 ROUTES.help = arg => {
   const nTerms = GL.reduce((s, g) => s + g[1].length, 0);
   main.innerHTML = `<h1>Help</h1>
-  <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-begin', "Beginner's guide"], ['j-how', 'How to analyse a stock'], ['j-start', 'Where everything is']]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
+  <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-begin', "Beginner's guide"], ['j-how', 'How to analyse a stock'], ['j-start', 'Where everything is'], ['j-install', 'Install as an app']]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
   ${guideHTML()}
+  <div style="margin-top:12px">${installHTML()}</div>
   <section class="card" id="j-start" style="margin-top:12px"><h2>Where everything is</h2><ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">
    <li><b>Today</b>: the day's story, your moves, and what's moving, in tabs.</li><li><b>Best ideas</b>: the strongest picks with the evidence for each.</li>
    <li><b>Any stock</b>: search it. The page opens with the chart, then what the company does, then the verdict and the call.</li>
@@ -2353,13 +2354,29 @@ ROUTES.help = arg => {
   go();
   if (arg) setTimeout(() => document.getElementById(arg)?.scrollIntoView({block: 'start'}), 50);
 };
+// ---- install as an app (no app store needed)
+let INSTALL = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); INSTALL = e; document.querySelectorAll('[data-install]').forEach(b => b.hidden = false); });
+addEventListener('appinstalled', () => { INSTALL = null; toast('Installed. Open Invest Desk from your home screen.'); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+const STANDALONE = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function installHTML() {
+  if (STANDALONE()) return `<section class="card" style="margin-bottom:10px" id="j-install"><h2>App</h2><p class="sm">You're using the installed app. It updates itself whenever the site changes.</p></section>`;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return `<section class="card" style="margin-bottom:10px" id="j-install"><h2>Install Invest Desk as an app</h2>
+    <p class="sm">Free, no app store needed. You get an icon on your home screen, it opens full screen like a normal app, and it updates itself.</p>
+    <p><button class="pri" data-install ${INSTALL ? '' : 'hidden'}>Install the app</button></p>
+    ${ios ? `<ol class="sm" style="padding-left:18px;line-height:1.7"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (square with an arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol><p class="xs mut">Pop-up alerts on iPhone work only from the installed app.</p>`
+      : `<p class="xs mut">${INSTALL ? '' : 'No button? In Chrome tap the ⋮ menu, then <b>Install app</b> or <b>Add to Home screen</b>. On a computer, look for the install icon at the right of the address bar.'}</p>`}</section>`;
+}
+document.addEventListener('click', async e => { if (!e.target.closest('[data-install]') || !INSTALL) return; INSTALL.prompt(); const r = await INSTALL.userChoice.catch(() => null); if (r?.outcome === 'accepted') INSTALL = null; });
 ROUTES.more = () => {
   const signed = window.ACCT?.stage === 'in';
   const G = [['My desk', [['#pf', 'My real portfolio', 'Holdings, profit and loss, risk'], ['#journal', 'Research journal', 'Your theses and reviews'], ['#alerts', 'Alerts', 'Price and verdict alerts'], ['#me', 'My preferences', 'Investor type and the things you want to avoid']]],
     ['Research tools', [['#radar', 'Opportunity Radar', 'The ten best opportunities in 7 categories, with fair value, upside, risks and catalysts'], ['#scan', 'Opportunity scanner', 'Value, growth, dividend, momentum, quality, contrarian and your own rules'], ['#compare', 'Compare stocks', 'Up to 10 side by side'], ['#bt', 'Strategy backtester', 'Test trading rules on any stock']]],
     ['Markets', [['#markets', 'Markets and screener', 'All stocks, indices, rates, FX, commodities, crypto'], ['#markets=econ', 'Economy', 'Inflation, jobs, rates, yield curve, US and Singapore'], ['#calendar', 'Calendar', 'Earnings and economic releases'], ['#sectors', 'Sectors and industries', 'Which industries are leading in each market']]],
     ['Account and help', [['#account', signed ? 'My account' : 'Sign in (optional)', signed ? 'Favourites, portfolios, password, two-step sign-in' : 'Save your favourites and portfolios to an account'], ...(signed ? [['#signout', 'Sign out', 'Sign out of your account on this device']] : []), ...(window.ACCT?.owner ? [['#admin', 'Admin inbox', 'Approve new accounts, answer messages, manage people']] : []), ['#help', 'Help, glossary and messages', 'Every term explained, how verdicts work, message the admin'], ['#lab', 'Forecast model tests', 'How every forecast model scored on history it never saw']]]];
-  main.innerHTML = `<h1>More</h1>${G.map(([g, L]) => `<section class="card" style="margin-bottom:10px"><h2>${g}</h2>${L.map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>`).join('')}${watchCard()}`;
+  main.innerHTML = `<h1>More</h1>${installHTML()}${G.map(([g, L]) => `<section class="card" style="margin-bottom:10px"><h2>${g}</h2>${L.map(([h, t, s]) => `<a class="li" href="${h}"><span><div class="nm">${t}</div><div class="sub">${esc(s)}</div></span><span>›</span></a>`).join('')}</section>`).join('')}${watchCard()}`;
 };
 (async () => { try { const v = document.documentElement.dataset.v; if (!v) return;
   const now = (await (await fetch('version.txt', {cache: 'no-store'})).text()).trim();
@@ -2425,6 +2442,6 @@ function megaMenu() {
 }
 const TOUCH = () => matchMedia('(hover: none), (pointer: coarse)').matches;
 function autoRun() { if (!D.meta) return; const log = autopilot(); if (log && log.length) setTimeout(() => toast(`Autopilot: ${log.slice(0, 4).join(', ')}${log.length > 4 ? '…' : ''}`), 800); }
-window.IDK = {liveNews, GUIDE, typeOf, avoided, avoidWhy, prefOK, prefNote, $, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
+window.IDK = {installHTML, liveNews, GUIDE, typeOf, avoided, avoidWhy, prefOK, prefNote, $, $$, goTo, topGap, GL, INDT, SMAT, TYPED, get LEARN() { return LEARN; }, toggleLearn: () => { LEARN = !LEARN; store.set('id_learn', LEARN); main.querySelectorAll('[data-lrn]').forEach(e => { delete e.dataset.lrn; e.classList.remove('lrn'); e.removeAttribute('title'); }); learnMark(); toast(LEARN ? 'Learn mode: tap any underlined term to see what it means' : 'Pro mode: explanations hidden'); }, twoScores, scoreWord, SWN, url, logo, pill, quoteRow, D, get BY() { return BY; }, detail, fx, main, autoRun, setHH, ptype, store, ROUTES, esc, pill, toast, px, pc, cls, num, REG, cur: null, route: () => route(), view: () => location.hash, get BY() { return BY; }, get D() { return D; }, get SIMK() { return SIMK; }};
 boot();
 })();
