@@ -65,8 +65,13 @@ window.Charts = (() => {
         P.b.forEach((v, i) => { const y1 = Y(P.lo + (i + 1) * P.w), y2 = Y(P.lo + i * P.w); g.fillStyle = i === P.b.indexOf(mx) ? col('--br') : mut; g.fillRect(0, y1, v / mx * (W - padR) * .28, Math.max(y2 - y1 - 1, 1)); });
         g.globalAlpha = 1;
       }
+      // level labels: shortened on narrow charts and never drawn on top of each other
+      const narrow = W < 520, used = [];
       (opts.hlines || []).forEach(h => { if (h.px < lo || h.px > hi) return; const y = Y(h.px); g.strokeStyle = h.c; g.lineWidth = 1; g.setLineDash(h.dash || [4, 4]); g.beginPath(); g.moveTo(0, y); g.lineTo(W - padR, y); g.stroke(); g.setLineDash([]);
-        if (h.label) { g.fillStyle = h.c; g.fillText(h.label, 4, y - 3); } });
+        if (!h.label) return;
+        const t = narrow ? String(h.label).replace(/^support /, 'S ').replace(/^resistance /, 'R ') : h.label;
+        if (used.some(u => Math.abs(u - y) < 12)) return; used.push(y);
+        const tw = g.measureText(t).width; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(2, y - 13, tw + 6, 12); g.fillStyle = h.c; g.fillText(t, 5, y - 3); });
       (opts.over || []).forEach(o => { g.strokeStyle = o.c; g.lineWidth = o.w || 1.3; g.setLineDash(o.dash || []); g.beginPath(); let st = false;
         o.vals.slice(off).forEach((v, i) => { if (v == null) { st = false; return; } st ? g.lineTo(X(i), Y(v)) : (g.moveTo(X(i), Y(v)), st = true); }); g.stroke(); g.setLineDash([]); });
       const lc = {20: '#8b7cf6', 50: '#f59e0b', 200: '#38bdf8'};

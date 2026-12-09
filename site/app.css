@@ -493,3 +493,15 @@ body.sheet-open .btab{z-index:75}
 .instov.top .instarrow{top:12px;right:22px}.instov.bottom .instarrow{bottom:22px;left:50%;transform:translateX(-50%)}
 @keyframes instb{0%,100%{translate:0 0}50%{translate:0 -8px}}
 .shic{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:0 4px;font-size:12px}
+
+/* phones: no side column; a sticky 'Sections' bar opens the section list */
+.sidebar-m{display:none}
+@media(max-width:700px){
+ .withside{display:block!important}
+ .sidebar-m{display:flex;align-items:center;gap:6px;position:sticky;top:var(--hh,108px);z-index:25;width:100%;margin:0 0 10px;padding:9px 12px;background:var(--card);border:1px solid var(--ln);border-radius:10px;color:var(--ink);font:inherit;text-align:left}
+ .sidebar-m b{flex:1;font-size:14px}.sidebar-m .chev{color:var(--br)}
+ .withside>.side{display:none!important}
+ body.side-open .withside>.side{display:flex!important;position:fixed!important;left:10px;right:10px;top:calc(var(--hh,108px) + 50px);bottom:auto;max-height:60vh!important;z-index:70;background:var(--card)!important;border:1px solid var(--br);border-radius:12px;padding:8px!important;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+ body.side-open .withside>.side a,body.side-open .withside>.side button{font-size:14px!important;padding:9px 10px!important}
+ body.side-open .withside>.side .sgh{font-size:11px!important}
+}

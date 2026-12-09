@@ -1245,6 +1245,14 @@ function sideNav(nav) {
     links.forEach(l => { const t = document.getElementById(l.dataset.j); if (t) io.observe(t); });
   }
   links[0]?.classList.add('on');
+  // phones: the side column would squeeze the page, so it becomes a slim sticky 'Sections' bar that opens the list
+  const bar = document.createElement('button'); bar.type = 'button'; bar.className = 'sidebar-m'; wrap.parentNode.insertBefore(bar, wrap);
+  const label = () => { const on = nav.querySelector('[data-j].on'); bar.innerHTML = `<span class="xs mut">Sections</span> <b>${esc(on ? on.textContent.trim() : 'Jump to')}</b> <span class="chev">▾</span>`; };
+  label(); new MutationObserver(label).observe(nav, {subtree: true, attributes: true, attributeFilter: ['class']});
+  const close = () => document.body.classList.remove('side-open');
+  bar.onclick = () => document.body.classList.toggle('side-open');
+  nav.addEventListener('click', e => { if (e.target.closest('[data-j]')) close(); });
+  addEventListener('hashchange', close, {once: true});
 }
 // ------------------------------------------------------------ THE CALL: "based on this, this is likely to happen, so do this"
 function callOf(d, r, x) {
@@ -1496,6 +1504,10 @@ ROUTES.s = async t => {
     if (n) smaOn[n] = e.target.checked; if (k) { IND[k] = e.target.checked; store.set('id_ind', IND); }
     if (e.target.id === 'subp') { SUBP = e.target.value; store.set('id_subp', SUBP); }
     drawChart(); };
+  // one tap back to a clean chart (price, 50- and 200-day averages, volume), handy on a phone
+  const n0 = Object.values(IND).filter(Boolean).length; if ($('#smas') && !$('#chreset')) $('#smas').insertAdjacentHTML('afterend', `<p class="xs" style="margin:4px 0 0"><a href="javascript:void 0" id="chreset">Simple chart</a> <span class="mut">${n0 ? `(${n0} extra line${n0 > 1 ? 's' : ''} on: tap to clear them)` : 'clears extra lines'}</span></p>`);
+  $('#chreset')?.addEventListener('click', e => { e.preventDefault(); IND = {}; store.set('id_ind', IND); smaOn = {20: false, 50: true, 200: true}; SUBP = 'none'; store.set('id_subp', SUBP);
+    $$('#smas input[type=checkbox]').forEach(x => x.checked = x.dataset.s ? !!smaOn[x.dataset.s] : false); if ($('#subp')) $('#subp').value = 'none'; drawChart(); });
   try { wireVal(d); } catch (e) { console.warn('valuation', e); }
   fillLabGrades();
   $('#avoidb').onclick = () => { const on = AV().t.includes(t); setAvoid(v => ({...v, t: on ? v.t.filter(x => x !== t) : [...v.t, t]})); $('#avoidb').textContent = on ? 'Avoid' : 'Avoided';
