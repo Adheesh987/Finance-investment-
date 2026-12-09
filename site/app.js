@@ -2327,7 +2327,7 @@ const GL = [
 ROUTES.help = arg => {
   const nTerms = GL.reduce((s, g) => s + g[1].length, 0);
   main.innerHTML = `<h1>Help</h1>
-  <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-begin', "Beginner's guide"], ['j-how', 'How to analyse a stock'], ['j-start', 'Where everything is'], ...(installHTML() ? [['j-install', 'Install as an app']] : [])]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
+  <nav class="jump" id="hnav" aria-label="Help sections">${navGroups([['Start here', [['j-begin', "Beginner's guide"], ['j-how', 'How to analyse a stock'], ['j-start', 'Where everything is'], ...(STANDALONE() ? [] : [['j-install', 'Install as an app']])]], ['Glossary', GL.map(([g], i) => ['j-g' + i, g])], ['How verdicts work', [['j-ev', 'Live scoreboard'], ['j-bt', 'Back-tested evidence'], ['j-me', 'Methods and research']]], ['Contact', [['j-chat', 'Message the admin']]]])}</nav>
   ${guideHTML()}
   ${(h => h ? `<div style="margin-top:12px">${h}</div>` : '')(installHTML())}
   <section class="card" id="j-start" style="margin-top:12px"><h2>Where everything is</h2><ol class="sm" style="padding-left:18px;margin:0;line-height:1.7">
@@ -2357,14 +2357,15 @@ ROUTES.help = arg => {
 // ---- install as an app (no app store needed)
 let INSTALL = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); INSTALL = e; document.querySelectorAll('[data-install]').forEach(b => b.hidden = false); });
-addEventListener('appinstalled', () => { INSTALL = null; store.set('id_installed', true); toast('Installed. Open Invest Desk from your home screen.'); document.querySelectorAll('#j-install').forEach(x => x.remove()); });
+addEventListener('appinstalled', () => { INSTALL = null; store.set('id_installed', true); toast('Installed. Open Invest Desk from your home screen.'); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 const STANDALONE = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 function installHTML() {
   // once it's installed (or you're inside the app), the install guide is no longer shown anywhere
-  if (STANDALONE()) { store.set('id_installed', true); return ''; }
-  if (store.get('id_installed', false)) return '';
-  const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), android = /android/i.test(ua);
+  // hidden only inside the installed app itself; in any browser tab, on any device, the steps are always reachable
+  if (STANDALONE()) return '';
+  const folded = store.get('id_installed', false);
+  const ua = navigator.userAgent, ios = /iphone|ipad|ipod/i.test(ua) || ((navigator.platform === 'MacIntel' || /Macintosh/.test(ua)) && navigator.maxTouchPoints > 1), android = /android/i.test(ua);
   const apple = `<div class="instbox${ios ? ' mine' : ''}"><h3>iPhone or iPad${ios ? ' <span class="tag">your device</span>' : ''}</h3><ol>
       <li>Open the site in <b>Safari</b>, <b>Chrome</b>, <b>Edge</b> or <b>Firefox</b>: <b>adheesh987.github.io/Finance-investment-</b>. (Older iPhones before iOS 16.4: Safari only.)</li>
       <li>Tap the <b>Share</b> button: the square with an arrow pointing up. In Safari it's at the bottom (top right on iPad); in Chrome it's at the top right of the address bar.</li>
@@ -2380,11 +2381,13 @@ function installHTML() {
       <li>${INSTALL ? 'Click the <b>Install the app</b> button above.' : 'Click the install icon at the right end of the address bar (a screen with a down arrow), or open the ⋮ menu and choose <b>Install Invest Desk</b> (Edge: <b>Apps › Install this site as an app</b>).'}</li>
       <li>Click <b>Install</b>. It opens in its own window and appears in your Start menu, Dock or Launchpad. On a Mac with Safari: <b>File › Add to Dock</b>.</li></ol></div>`;
   const order = ios ? [apple, droid, pc] : android ? [droid, apple, pc] : [pc, droid, apple];
+  if (folded) return `<section class="card" style="margin-bottom:10px" id="j-install"><details><summary><b>Install Invest Desk as an app</b> <span class="xs mut">(on this or another phone, tablet or computer)</span></summary>
+    <p><button class="pri" data-install ${INSTALL ? '' : 'hidden'}>Install the app</button></p>${order.join('')}</details></section>`;
   return `<section class="card" style="margin-bottom:10px" id="j-install"><h2>Install Invest Desk as an app</h2>
     <p class="sm">Free, no app store and nothing to download. You get an orange icon on your home screen, it opens full screen like a normal app, updates itself, and you stay signed in. Pop-up alerts on iPhone only work from the installed app. No website can install itself: your browser always asks you to confirm with one tap.</p>
     <p><button class="pri" data-install ${INSTALL ? '' : 'hidden'}>Install the app</button></p>
     ${order[0]}<details style="margin-top:8px"><summary class="sm">Steps for other devices</summary>${order.slice(1).join('')}</details>
-    <p class="xs mut" style="margin-top:8px">To remove it later: long-press the icon and choose <b>Remove</b> or <b>Uninstall</b>, like any app. <a href="javascript:void 0" data-installed>I've already installed it, hide this</a></p></section>`;
+    <p class="xs mut" style="margin-top:8px">To remove it later: long-press the icon and choose <b>Remove</b> or <b>Uninstall</b>, like any app. <a href="javascript:void 0" data-installed>Done installing? Fold this up</a></p></section>`;
 }
 document.addEventListener('click', e => { if (!e.target.closest('[data-installed]')) return; e.preventDefault(); store.set('id_installed', true); route(); });
 document.addEventListener('click', async e => { if (!e.target.closest('[data-install]') || !INSTALL) return; INSTALL.prompt(); const r = await INSTALL.userChoice.catch(() => null); if (r?.outcome === 'accepted') INSTALL = null; });
