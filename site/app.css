@@ -484,3 +484,12 @@ body.sheet-open .btab{z-index:75}
 .instbox{border:1px solid var(--line,#333);border-radius:10px;padding:10px 12px;margin-top:10px}.instbox.mine{border-color:var(--acc,#f90)}.instbox h3{margin:0 0 6px}.instbox ol{padding-left:18px;margin:0;line-height:1.7;font-size:14px}
 
 #getapp{white-space:nowrap}@media (max-width:420px){#getapp{padding-left:8px;padding-right:8px;font-size:12px}}
+
+.instov{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);display:flex;justify-content:center;padding:16px}
+.instov.top{align-items:flex-start;padding-top:70px}.instov.bottom{align-items:flex-end;padding-bottom:90px}
+.instcard{position:relative;background:var(--card,#111);border:1px solid var(--acc,#f90);border-radius:14px;padding:16px;max-width:420px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.instx{position:absolute;top:6px;right:8px}
+.instarrow{position:fixed;font-size:34px;color:var(--acc,#f90);animation:instb 1s ease-in-out infinite}
+.instov.top .instarrow{top:12px;right:22px}.instov.bottom .instarrow{bottom:22px;left:50%;transform:translateX(-50%)}
+@keyframes instb{0%,100%{translate:0 0}50%{translate:0 -8px}}
+.shic{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:0 4px;font-size:12px}

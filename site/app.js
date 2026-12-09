@@ -2356,14 +2356,14 @@ ROUTES.help = arg => {
 };
 // ---- install as an app (no app store needed)
 let INSTALL = null;
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); INSTALL = e; document.querySelectorAll('[data-install]').forEach(b => b.hidden = false); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); INSTALL = e; });
 addEventListener('appinstalled', () => { INSTALL = null; store.set('id_installed', true); toast('Installed. Open Invest Desk from your home screen.'); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 const STANDALONE = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 // a 'Get the app' button in the header, on every page, whenever you're in a browser (not inside the installed app)
 function appBtn() {
   const host = document.querySelector('.hright'); if (!host || STANDALONE() || document.getElementById('getapp')) return;
-  const b = document.createElement('a'); b.id = 'getapp'; b.className = 'acct'; b.href = '#help@j-install'; b.textContent = 'Get the app'; b.title = 'Install Invest Desk on this device';
+  const b = document.createElement('a'); b.id = 'getapp'; b.className = 'acct'; b.href = '#help@j-install'; b.dataset.install = ''; b.textContent = 'Install app'; b.title = 'Install Invest Desk on this device';
   host.prepend(b);
 }
 addEventListener('load', () => setTimeout(appBtn, 300));
@@ -2389,15 +2389,33 @@ function installHTML() {
       <li>Click <b>Install</b>. It opens in its own window and appears in your Start menu, Dock or Launchpad. On a Mac with Safari: <b>File › Add to Dock</b>.</li></ol></div>`;
   const order = ios ? [apple, droid, pc] : android ? [droid, apple, pc] : [pc, droid, apple];
   if (folded) return `<section class="card" style="margin-bottom:10px" id="j-install"><details><summary><b>Install Invest Desk as an app</b> <span class="xs mut">(on this or another phone, tablet or computer)</span></summary>
-    <p><button class="pri" data-install ${INSTALL ? '' : 'hidden'}>Install the app</button></p>${order.join('')}</details></section>`;
+    <p><button class="pri" data-install>Install the app</button></p>${order.join('')}</details></section>`;
   return `<section class="card" style="margin-bottom:10px" id="j-install"><h2>Install Invest Desk as an app</h2>
     <p class="sm">Free, no app store and nothing to download. You get an orange icon on your home screen, it opens full screen like a normal app, updates itself, and you stay signed in. Pop-up alerts on iPhone only work from the installed app. No website can install itself: your browser always asks you to confirm with one tap.</p>
-    <p><button class="pri" data-install ${INSTALL ? '' : 'hidden'}>Install the app</button></p>
+    <p><button class="pri" data-install>Install the app</button></p>
     ${order[0]}<details style="margin-top:8px"><summary class="sm">Steps for other devices</summary>${order.slice(1).join('')}</details>
     <p class="xs mut" style="margin-top:8px">To remove it later: long-press the icon and choose <b>Remove</b> or <b>Uninstall</b>, like any app. <a href="javascript:void 0" data-installed>Done installing? Fold this up</a></p></section>`;
 }
 document.addEventListener('click', e => { if (!e.target.closest('[data-installed]')) return; e.preventDefault(); store.set('id_installed', true); route(); });
-document.addEventListener('click', async e => { if (!e.target.closest('[data-install]') || !INSTALL) return; INSTALL.prompt(); const r = await INSTALL.userChoice.catch(() => null); if (r?.outcome === 'accepted') INSTALL = null; });
+// the Install button works everywhere: one tap where the browser allows it (Android, Chrome/Edge on computers);
+// on iPhone and iPad Apple allows no install button for websites, so it opens a guide pointing at the Share button
+const DEV = () => { const ua = navigator.userAgent, ipad = /ipad/i.test(ua) || ((navigator.platform === 'MacIntel' || /Macintosh/.test(ua)) && navigator.maxTouchPoints > 1);
+  return {ios: ipad || /iphone|ipod/i.test(ua), ipad, android: /android/i.test(ua), crios: /CriOS|EdgiOS|FxiOS/.test(ua)}; };
+function installGuide() {
+  const d = DEV(); document.getElementById('instov')?.remove();
+  const where = d.ios ? (d.crios ? 'at the right end of the address bar (top)' : d.ipad ? 'at the top right of the screen' : 'in the middle of the bar at the bottom of the screen') : 'in the browser menu (⋮ or ≡ at the top right)';
+  const steps = d.ios ? [`Tap the <b>Share</b> button <span class="shic">⬆︎</span> ${where}.`, 'Scroll down and tap <b>Add to Home Screen</b>. Not there? Tap <b>Edit Actions</b> at the bottom and add it.', 'Leave <b>Open as Web App</b> on and tap <b>Add</b>.', 'Open Invest Desk from the orange icon on your home screen.']
+    : [`Open the browser menu ${where}.`, 'Tap <b>Install app</b> or <b>Add to Home screen</b>, then <b>Install</b>.', 'Open Invest Desk from the orange icon on your home screen or app list.'];
+  const ov = document.createElement('div'); ov.id = 'instov'; ov.className = 'instov' + (d.ios && !d.ipad && !d.crios ? ' bottom' : ' top');
+  ov.innerHTML = `<div class="instcard" role="dialog" aria-label="Install Invest Desk"><button class="ghost instx" aria-label="Close">✕</button>
+    <div class="row" style="gap:10px;align-items:center"><img src="icons/icon-192.png" alt="" width="44" height="44" style="border-radius:10px"><div><b>Install Invest Desk</b><div class="xs mut">${d.ios ? 'Apple only allows this through the Share button. 3 taps:' : 'Your browser installs it from its menu:'}</div></div></div>
+    <ol class="sm" style="padding-left:18px;margin:10px 0 0;line-height:1.8">${steps.map(s => `<li>${s}</li>`).join('')}</ol></div><div class="instarrow" aria-hidden="true">${d.ios && !d.ipad && !d.crios ? '⬇︎' : '⬆︎'}</div>`;
+  ov.onclick = e => { if (e.target === ov || e.target.closest('.instx')) ov.remove(); };
+  document.body.appendChild(ov);
+}
+document.addEventListener('click', async e => { if (!e.target.closest('[data-install]')) return; e.preventDefault();
+  if (INSTALL) { INSTALL.prompt(); const r = await INSTALL.userChoice.catch(() => null); if (r?.outcome === 'accepted') INSTALL = null; return; }
+  installGuide(); });
 ROUTES.more = () => {
   const signed = window.ACCT?.stage === 'in';
   const G = [['My desk', [['#pf', 'My real portfolio', 'Holdings, profit and loss, risk'], ['#journal', 'Research journal', 'Your theses and reviews'], ['#alerts', 'Alerts', 'Price and verdict alerts'], ['#me', 'My preferences', 'Investor type and the things you want to avoid']]],
