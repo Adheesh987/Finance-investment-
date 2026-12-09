@@ -29,6 +29,18 @@
   const WN = {real: 'your portfolio', practice: 'your practice portfolio', autopilot: 'your autopilot', watchlist: 'your watchlist'};
   const whereTxt = h => [...h.where].map(w => WN[w]).join(', ');
 
+  // ---- live headlines (fetched every 5 minutes): the market feed, plus a company search for your biggest holdings
+  let LIVE = [], liveAt = 0;
+  async function refreshLive() {
+    if (!G.liveNews || Date.now() - liveAt < 5 * 60e3) return; liveAt = Date.now();
+    const H = holdings(), own = Object.values(H).filter(h => !(h.where.size === 1 && h.where.has('watchlist')))
+      .sort((a, b) => Math.max(...Object.values(b.v)) - Math.max(...Object.values(a.v))).slice(0, 8);
+    const got = [...await G.liveNews().catch(() => [])];
+    for (const h of own) { got.push(...await G.liveNews(h.t, BY()[h.t]?.n || h.t).catch(() => [])); await new Promise(r => setTimeout(r, 400)); }
+    const seen = new Set(); LIVE = got.filter(n => n.ts && n.title && !seen.has(n.title) && seen.add(n.title));
+  }
+  G.liveHeadlines = () => LIVE;
+
   // ---- the checks
   function scan() {
     const S = settings(), B = BY(), Dd = D(); if (!B || !Dd?.scr?.length) return [];
@@ -59,7 +71,8 @@
     if (S.news) {
       const since = now - 36 * 36e5;
       const per = {}, C = [];
-      (Dd.news || []).filter(n => Date.parse(n.ts) > since && n.tickers?.length).forEach(n => {
+      const seenT = new Set();
+      [...LIVE, ...(Dd.news || [])].filter(n => Date.parse(n.ts) > since && n.tickers?.length && !seenT.has(n.title) && seenT.add(n.title)).forEach(n => {
         // the story must be about the stock (named in the headline), not just mention it in passing
         const t = n.tickers.slice(0, 2).find(x => H[x]); if (!t) return;
         const txt = n.title + ' ' + (n.summary || ''), big = IMPORTANT.test(txt) || Math.abs(n.sent || 0) >= .35; if (!big) return;
@@ -133,7 +146,7 @@
     setTimeout(() => { store.set(KEY, notes().map(n => ({...n, read: true}))); paint(); }, 4000);
   };
   G.alertsRun = run; G.alertNotes = notes; G.alertFeed = feedHTML;
-  const boot = () => { if (G.D?.scr?.length) { run(); setInterval(run, 60000); } else setTimeout(boot, 1500); };
+  const boot = () => { if (G.D?.scr?.length) { run(); setInterval(run, 60000); const L = () => refreshLive().then(run).catch(() => {}); setTimeout(L, 4000); setInterval(L, 5 * 60e3); } else setTimeout(boot, 1500); };
   setTimeout(paint, 300); setTimeout(boot, 2500);
   addEventListener('hashchange', paint);
 })();
