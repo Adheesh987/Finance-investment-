@@ -278,6 +278,9 @@
   };
   const okRow = (r, s) => r.cls === 'Stock' && (s.reg === 'All' || r.r === s.reg) && (!s.above200 || (r.px > r.s200)) && (!s.rev || (r.px > r.s50 && r.s50 < r.s200)) &&
     s.c.every(([k, op, v]) => { const x = val(r, k); return x != null && (op === '>=' ? x >= v : x <= v); });
+  // which of the strategy scans a stock passes right now (shown on stock pages, Compare and in the chatbot)
+  G.scansOf = r => r && r.cls === 'Stock' ? Object.entries(PRE).filter(([, p]) => okRow(r, {...p, reg: 'All'})).map(([k, p]) => ({k, n: p.n.replace(' investing', ''), d: p.d})) : [];
+  G.SCANS = PRE;
   const show = (k, x) => x == null ? '–' : F[k][1] === '%' ? x.toFixed(1) + '%' : F[k][1] === 'bn' ? x.toFixed(1) + 'bn' : (+x).toFixed(F[k][1] === '×' || k === 'beta' ? 1 : 0);
   ROUTES.scan = arg => {
     const saved = store.get('id_scans', []) || [];
