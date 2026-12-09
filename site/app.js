@@ -40,7 +40,7 @@ document.addEventListener('error', e => { const im = e.target; if (im.tagName !=
   if (rest.length) { im.dataset.srcs = rest.slice(1).join('|'); im.src = rest[0]; return; }
   const box = im.parentElement; box.classList.add(box.classList.contains('clogo') ? 'lfb' : 'nfb'); box.style.setProperty('--h', im.dataset.h); box.innerHTML = `<span>${esc(im.dataset.fb)}</span>`; }, true);
 // tiny images are "no logo" placeholders (e.g. a 16px default globe): treat them as failures and try the next source
-document.addEventListener('load', e => { const im = e.target; if (im.tagName === 'IMG' && im.dataset.fb && im.naturalWidth && im.naturalWidth < 24) im.dispatchEvent(new Event('error')); }, true);
+document.addEventListener('load', e => { const im = e.target; if (im.tagName !== 'IMG' || !im.dataset.fb) return; if (im.naturalWidth && im.naturalWidth < 24) return im.dispatchEvent(new Event('error')); im.classList.add('ok'); im.parentElement?.classList.add('lok'); }, true);
 const store = {get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }};
 const D = {}; let BY = {};
 const REG = {US: 'United States', SG: 'Singapore', JP: 'Japan', HK: 'Hong Kong', CN: 'China'};
@@ -256,6 +256,7 @@ async function boot() {
     BY = Object.fromEntries(D.scr.map(r => [r.t, r]));
   } catch (e) { main.innerHTML = errBox('Market data didn\u2019t load', 'Check your connection and try again. If it keeps happening, the site may be mid-update; give it a minute.'); return; }
   if (!D.scr.length) { main.innerHTML = errBox('Market data is updating', 'The site is refreshing its prices right now. Try again in a minute.'); return; }
+  $('#stamp').onclick = e => { if (!e.target.closest('a')) e.currentTarget.classList.toggle('open'); };
   $('#stamp').innerHTML = `<span class="live"><i class="dot"></i> Live prices</span> · analysis as of the ${esc(D.meta?.asof)} close, refreshed ${esc(ago(D.meta?.updated))} · ${D.scr.length.toLocaleString('en-US')} stocks across US, Singapore, Japan, Hong Kong and China${D.meta?.preview ? ' · <b>Preview build: US prices and models only. Fundamentals, Asian markets and live news switch on when it runs on GitHub.</b>' : ''}`;
   const age = (Date.now() - new Date(D.meta?.updated)) / 864e5;
   if (age > 4 && !D.meta?.preview) $('#stamp').innerHTML += ` · <b class="dn">Data is ${Math.floor(age)} days old: check the Actions tab on GitHub</b>`;

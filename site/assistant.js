@@ -376,7 +376,7 @@
     const y = rows.slice(-252).map(x => x[4]), lo = y.length ? Math.min(...y) : null, hi = y.length ? Math.max(...y) : null;
     return R(head(r) + ul([q?.pc ? `Previous close ${px(q.pc, r.ccy)}.` : null, last ? `Latest daily candle: open ${n2(last[1])}, high ${n2(last[2])}, low ${n2(last[3])}, ${big(last[5])} shares traded.` : null,
       lo != null ? `1-year range ${px(lo, r.ccy)} to ${px(hi, r.ccy)}; it is ${Math.round((r.px - lo) / ((hi - lo) || 1) * 100)}% of the way up.` : null, r.mc ? `Market value ${px(r.mc, r.ccy)}.` : null, `Site verdict: ${verdictLine(r)}.`])
-      + P(`<span class="xs mut">${q ? 'Live prices come from Yahoo Finance and can be delayed up to 15 minutes depending on the exchange.' : 'Live price unavailable right now, so this is the latest close.'}</span>`), stockFollow(r));
+      + P(`<span class="xs mut">${q ? 'Live prices come from SGX (Singapore), Tencent Finance and Nasdaq, with Yahoo Finance only as a backup. Some exchanges delay free quotes by up to 15 minutes.' : 'Live price unavailable right now, so this is the latest close.'}</span>`), stockFollow(r));
   }
   async function whyMove(r) {
     const d = await det(r), sec = (D.scr || []).filter(x => x.sec === r.sec && x.r === r.r && x.d1 != null && x.cls === 'Stock'), sm = sec.length ? med(sec.map(x => x.d1)) : null;
