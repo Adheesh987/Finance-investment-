@@ -480,3 +480,5 @@ body.sheet-open .btab{z-index:75}
 .bell{position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:34px}.bell .badge{position:absolute;top:-6px;right:-6px;font-size:10px;padding:1px 5px}
 .anote.unread{border-left:3px solid var(--acc,#f90);padding-left:8px}
 .prefnote{margin:-4px 0 8px}
+
+.instbox{border:1px solid var(--line,#333);border-radius:10px;padding:10px 12px;margin-top:10px}.instbox.mine{border-color:var(--acc,#f90)}.instbox h3{margin:0 0 6px}.instbox ol{padding-left:18px;margin:0;line-height:1.7;font-size:14px}
