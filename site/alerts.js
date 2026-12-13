@@ -103,9 +103,64 @@
     if (!fresh.length) return paint();
     N = [...fresh, ...N].slice(0, 150); store.set(KEY, N); paint();
     const S = settings(), loud = fresh.filter(n => n.sev !== 'low');
-    if (loud.length) G.toast?.(`${loud.length === 1 ? loud[0].title : loud.length + ' new alerts on what you own or follow'}`);
-    if (S.pop && 'Notification' in window && Notification.permission === 'granted') loud.slice(0, 3).forEach(n => { try { const x = new Notification('Invest Desk: ' + n.title, {body: n.body, tag: n.k}); x.onclick = () => { focus(); location.hash = n.href.startsWith('#') ? n.href : '#alerts'; }; } catch {} });
+    loud.slice(0, 3).forEach((n, i) => setTimeout(() => popup(n), i * 600));
+    if (loud.length > 3) setTimeout(() => popup({sev: 'med', title: `${loud.length - 3} more new alerts`, body: 'Open the bell to see them all.', href: '#alerts'}), 1900);
+    syncPush();
   }
+  // ---- in-app pop-ups at the top right, under the bell (tap to open, swipe or ✕ to dismiss, fade after 9 seconds)
+  function popup(n) {
+    let box = document.getElementById('apops'); if (!box) { box = document.createElement('div'); box.id = 'apops'; document.body.appendChild(box); }
+    const el = document.createElement('a'); el.className = 'apop ' + (n.sev || 'med'); el.href = n.href || '#alerts'; if (/^https?:/.test(el.href) && !String(n.href).startsWith('#')) { el.target = '_blank'; el.rel = 'noopener'; }
+    el.innerHTML = `<span class="apic">${n.sev === 'high' ? '!' : '🔔'}</span><span class="aptx"><b>${esc(n.title)}</b><span>${esc(n.body || '')}</span></span><button class="apx" aria-label="Dismiss">✕</button>`;
+    const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 250); };
+    el.querySelector('.apx').onclick = e => { e.preventDefault(); e.stopPropagation(); kill(); };
+    el.addEventListener('click', () => setTimeout(kill, 50));
+    let x0 = null; el.addEventListener('touchstart', e => x0 = e.touches[0].clientX, {passive: true}); el.addEventListener('touchend', e => { if (x0 != null && Math.abs(e.changedTouches[0].clientX - x0) > 60) kill(); x0 = null; });
+    box.prepend(el); while (box.children.length > 4) box.lastChild.remove();
+    setTimeout(kill, 9000);
+  }
+  G.alertPopup = popup;
+
+  // ---- phone notifications (Web Push): alerts arrive on the lock screen even when the app is closed
+  const PUSH_URL = () => (window.ID_CONFIG?.supabaseUrl || '') + '/functions/v1/push';
+  const VAPID = 'BEyseW0R0l9Cl99tZbKIeHVhdzgdKydUjXldSs12LOIuleygCiph2vfUTnb7auoHvZeAShKdMj2VLLDVbP9mbxg';
+  const b64 = s => { const p = '='.repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+  const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const iosNeedsInstall = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || ((navigator.platform === 'MacIntel' || /Macintosh/.test(navigator.userAgent)) && navigator.maxTouchPoints > 1) ? !(matchMedia('(display-mode: standalone)').matches || navigator.standalone) : false;
+  function pushList() {
+    const H = holdings(), B = BY() || {};
+    return Object.values(H).map(h => { const r = B[h.t] || {}, dv = (r.vol || 30) / Math.sqrt(252), k = settings().sens || 2.5;
+      return {t: h.t, n: r.n || h.t, thr: +Math.max(k * 1.6, k * dv).toFixed(2), own: !(h.where.size === 1 && h.where.has('watchlist')), rt: r.rt || ''}; })
+      .sort((a, b) => b.own - a.own).slice(0, 60);
+  }
+  async function postPush(action, sub) {
+    const S = settings(), r = await fetch(PUSH_URL(), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action, sub: sub.toJSON ? sub.toJSON() : sub, tickers: pushList(), settings: {move: S.move, rating: S.rating, news: S.news, port: S.port}})});
+    return r.json().catch(() => ({}));
+  }
+  async function currentSub() { if (!pushOK()) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+  async function pushOn() {
+    if (!pushOK()) { G.toast?.('This browser can\'t do phone notifications'); return false; }
+    if (iosNeedsInstall()) { G.toast?.('On iPhone and iPad, install the app first (Install app, top right)'); return false; }
+    const perm = await Notification.requestPermission(); if (perm !== 'granted') { G.toast?.('Notifications are blocked. Allow them in your phone\'s settings for this app.'); return false; }
+    const reg = await navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready);
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64(VAPID)});
+    const res = await postPush('subscribe', sub);
+    if (res.error) { G.toast?.('Couldn\'t turn on notifications: ' + res.error); return false; }
+    const S = settings(); S.push = true; store.set(SET, S); store.set('id_push_sig', JSON.stringify(pushList()));
+    G.toast?.('Phone notifications are on. A test notification is on its way.'); return true;
+  }
+  async function pushOff() {
+    const sub = await currentSub(); if (sub) { await postPush('unsubscribe', sub).catch(() => {}); await sub.unsubscribe().catch(() => {}); }
+    const S = settings(); S.push = false; store.set(SET, S); G.toast?.('Phone notifications are off');
+  }
+  // keep the server's list in step with what you own or watch (only sends when it changed)
+  async function syncPush() {
+    if (!settings().push) return; const sig = JSON.stringify(pushList()); if (sig === store.get('id_push_sig', '')) return;
+    const sub = await currentSub().catch(() => null); if (!sub) return;
+    const r = await postPush('update', sub).catch(() => null); if (r && !r.error) store.set('id_push_sig', sig);
+  }
+  G.pushOn = pushOn; G.pushOff = pushOff;
+
   function paint() {
     let b = document.getElementById('bell');
     if (!b) { const host = document.querySelector('.hright'); if (!host) return; b = document.createElement('a'); b.id = 'bell'; b.href = '#alerts'; b.className = 'acct bell'; b.setAttribute('aria-label', 'Alerts');
@@ -129,7 +184,11 @@
         <div class="adrop-list">${L.map(([k, l]) => `<label><input type="checkbox" data-k="${k}" ${S[k] ? 'checked' : ''}> ${esc(l)}</label>`).join('')}
         <div class="row" style="gap:6px;margin-top:6px"><button type="button" data-all="1">Select all</button><button type="button" data-all="0">Clear all</button></div></div></details>
       <label class="sm">Price moves: <select id="asens"><option value="2"${S.sens == 2 ? ' selected' : ''}>Sensitive (smaller moves too)</option><option value="2.5"${!S.sens || S.sens == 2.5 ? ' selected' : ''}>Normal</option><option value="4"${S.sens == 4 ? ' selected' : ''}>Only big moves</option></select></label></div>
-      <p class="sm" style="margin-top:8px">${'Notification' in window ? `<button class="pri" id="apop">${S.pop && Notification.permission === 'granted' ? 'Pop-up notifications are on (turn off)' : 'Turn on pop-up notifications'}</button> <span class="xs mut">Shows a notification on this computer or phone while the site is open in a tab. On iPhone, add the site to your Home Screen first.</span>` : '<span class="xs mut">This browser can\'t show pop-up notifications; alerts still appear here and on the bell.</span>'}</p>`;
+      <div class="pushbox"><b>Phone notifications</b> <span class="xs mut">${S.push ? 'On for this device' : 'Off'}</span>
+       <p class="sm" style="margin:4px 0 8px">Get big price moves, verdict changes and important news on your stocks as normal phone notifications, <b>even when the app is closed</b>. While the app is open they also pop up at the top right.</p>
+       ${pushOK() ? (iosNeedsInstall() ? `<p class="sm"><b>On iPhone and iPad:</b> install the app first (the <b>Install app</b> button at the top), open it from your home screen, then come back here.</p>` : `<button class="pri" id="apush">${S.push ? 'Turn off phone notifications' : 'Turn on phone notifications'}</button>${S.push ? ' <button class="ghost" id="aptest">Send a test</button>' : ''}`)
+         : '<p class="xs mut">This browser can\'t do phone notifications. Alerts still pop up at the top right while the app is open.</p>'}
+       <p class="xs mut" style="margin-top:6px">To send these, the server keeps this device's notification address and the tickers you own or watch (no amounts, nothing from your account). Turning them off deletes it.</p></div>`;
   }
   // the Alerts page: automatic alerts first, then the price/verdict alerts you set yourself
   const manual = G.ROUTES.alerts;
@@ -142,14 +201,13 @@
       ${settingsHTML()}<div class="row" style="gap:6px;margin:8px 0"><button id="aread">Mark all read</button><button id="aclear">Clear all</button></div><div id="afeed">${feedHTML()}</div>
       <h2 style="margin-top:16px">Your own price and verdict alerts</h2>`;
     const h1 = main.querySelector('h1'), p = h1?.nextElementSibling; (p || h1).after(sec);
-    const sum = () => { const L = [...RULES.map(r => r[0]), 'watch'], S = settings(), n = L.filter(k => S[k]).length; sec.querySelector('#aset summary b').textContent = n === L.length ? 'Everything' : n + ' of ' + L.length + ' selected'; };
+    const sum = () => { store.set('id_push_sig', ''); syncPush(); const L = [...RULES.map(r => r[0]), 'watch'], S = settings(), n = L.filter(k => S[k]).length; sec.querySelector('#aset summary b').textContent = n === L.length ? 'Everything' : n + ' of ' + L.length + ' selected'; };
     sec.querySelectorAll('#aset input[data-k]').forEach(b => b.onchange = () => { const S = settings(); S[b.dataset.k] = b.checked; store.set(SET, S); sum(); });
     sec.querySelectorAll('#aset [data-all]').forEach(b => b.onclick = () => { const S = settings(), on = b.dataset.all === '1'; sec.querySelectorAll('#aset input[data-k]').forEach(x => { x.checked = on; S[x.dataset.k] = on; }); store.set(SET, S); sum(); });
-    sec.querySelector('#asens').onchange = e => { const S = settings(); S.sens = +e.target.value; store.set(SET, S); };
+    sec.querySelector('#asens').onchange = e => { const S = settings(); S.sens = +e.target.value; store.set(SET, S); syncPush(); };
     document.addEventListener('click', e => { const d = sec.querySelector('#aset'); if (d?.open && !d.contains(e.target)) d.open = false; });
-    const pop = sec.querySelector('#apop'); if (pop) pop.onclick = async () => { const S = settings();
-      if (S.pop && Notification.permission === 'granted') { S.pop = false; } else { const r = await Notification.requestPermission(); S.pop = r === 'granted'; if (r !== 'granted') G.toast?.('Notifications were blocked in this browser'); }
-      store.set(SET, S); G.ROUTES.alerts(); };
+    const pb = sec.querySelector('#apush'); if (pb) pb.onclick = async () => { pb.disabled = true; pb.textContent = 'Working…'; try { settings().push ? await pushOff() : await pushOn(); } catch (e) { G.toast?.('Couldn\'t change notifications: ' + (e.message || e)); } G.ROUTES.alerts(); };
+    const pt = sec.querySelector('#aptest'); if (pt) pt.onclick = async () => { const sub = await currentSub(); if (!sub) return G.toast?.('Turn notifications on first'); const r = await postPush('test', sub); G.toast?.(r.warn ? 'Test failed: ' + r.warn : 'Test sent: check your notifications'); };
     sec.querySelector('#aread').onclick = () => { store.set(KEY, notes().map(n => ({...n, read: true}))); paint(); G.ROUTES.alerts(); };
     sec.querySelector('#aclear').onclick = () => { if (confirm('Clear all automatic alerts?')) { store.set(KEY, []); paint(); G.ROUTES.alerts(); } };
     // opening the page counts as seeing them

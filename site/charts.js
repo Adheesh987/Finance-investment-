@@ -196,7 +196,7 @@ window.Charts = (() => {
       const colr = c => { if (c == null) return 'var(--soft2)'; const t = Math.max(-1, Math.min(1, c / sc)); return t >= 0 ? `color-mix(in srgb, var(--up) ${Math.round(25 + t * 70)}%, var(--soft2))` : `color-mix(in srgb, var(--dn) ${Math.round(25 - t * 70)}%, var(--soft2))`; };
       box.innerHTML = rects.map(r => {
         const big = r.w > 70 && r.h > 38, mid = r.w > 44 && r.h > 22;
-        return `<div class="tm" data-k="${String(r.name).replace(/"/g, '&quot;')}" title="${String(r.name).replace(/"/g, '&quot;')}: ${r.c == null ? '–' : (r.c > 0 ? '+' : '') + r.c.toFixed(2) + '%'}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${colr(r.c)}">${mid ? `<b>${r.label || r.name}</b>` : ''}${big ? `<span>${r.c == null ? '–' : (r.c > 0 ? '+' : '') + r.c.toFixed(2) + '%'}</span>` : ''}</div>`;
+        return `<div class="tm${opts.sel ? (r.name === opts.sel ? ' tmsel' : ' tmdim') : ''}" data-k="${String(r.name).replace(/"/g, '&quot;')}" title="${String(r.name).replace(/"/g, '&quot;')}: ${r.c == null ? '–' : (r.c > 0 ? '+' : '') + r.c.toFixed(2) + '%'}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;background:${colr(r.c)}">${mid ? `<b>${r.label || r.name}</b>` : ''}${big ? `<span>${r.c == null ? '–' : (r.c > 0 ? '+' : '') + r.c.toFixed(2) + '%'}</span>` : ''}</div>`;
       }).join('');
     };
     if (opts.click) box.onclick = e => { const k = e.target.closest('[data-k]'); if (k) opts.click(k.dataset.k); };
